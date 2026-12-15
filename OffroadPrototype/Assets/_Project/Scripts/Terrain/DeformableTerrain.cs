@@ -81,13 +81,7 @@ namespace Offroad.Terrain
                 Grid.Alpha[(z * Grid.AlphaRes + x) * layers + l] = am[z, x, l];
 
             layerParams = new SoilParams[layers];
-            for (int l = 0; l < layers; l++)
-            {
-                SoilType st = l < layerSoils.Length ? layerSoils[l] : null;
-                layerParams[l] = (st != null ? st : baseSoil).ToParams();
-                Grid.RutRepaint[l] = st != null ? st.rutRepaintLayer : -1;
-            }
-            baseParams = baseSoil.ToParams();
+            RefreshSoils();
             weights = new float[layers];
 
             // Firm base height under every sample = surface minus the painted layers' depth.
@@ -113,6 +107,18 @@ namespace Offroad.Terrain
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        /// <summary>Re-read the soil assets (call after changing their numbers while playing).</summary>
+        public void RefreshSoils()
+        {
+            for (int l = 0; l < layerParams.Length; l++)
+            {
+                SoilType st = l < layerSoils.Length ? layerSoils[l] : null;
+                layerParams[l] = (st != null ? st : baseSoil).ToParams();
+                Grid.RutRepaint[l] = st != null ? st.rutRepaintLayer : -1;
+            }
+            baseParams = baseSoil.ToParams();
         }
 
         public bool IsMyCollider(Collider c) => c == Collider;

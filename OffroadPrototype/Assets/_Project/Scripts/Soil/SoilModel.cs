@@ -12,6 +12,7 @@ namespace Offroad.Soil
         public float treadBite;
         public float tyreFriction, tyreRolling;
         public float displaced, excavation, bulldoze;
+        public float sticky;               // 0..1, how much it clogs tyre treads
 
         public static SoilParams Blend(SoilParams[] items, float[] weights, int count)
         {
@@ -28,6 +29,7 @@ namespace Offroad.Soil
                 r.cohesion += s.cohesion * w; r.frictionAngle += s.frictionAngle * w; r.shearK += s.shearK * w;
                 r.treadBite += s.treadBite * w; r.tyreFriction += s.tyreFriction * w; r.tyreRolling += s.tyreRolling * w;
                 r.displaced += s.displaced * w; r.excavation += s.excavation * w; r.bulldoze += s.bulldoze * w;
+                r.sticky += s.sticky * w;
             }
             return r;
         }
@@ -43,6 +45,7 @@ namespace Offroad.Soil
                 tyreFriction = Mathf.Lerp(a.tyreFriction, b.tyreFriction, t), tyreRolling = Mathf.Lerp(a.tyreRolling, b.tyreRolling, t),
                 displaced = Mathf.Lerp(a.displaced, b.displaced, t), excavation = Mathf.Lerp(a.excavation, b.excavation, t),
                 bulldoze = Mathf.Lerp(a.bulldoze, b.bulldoze, t),
+                sticky = Mathf.Lerp(a.sticky, b.sticky, t),
             };
         }
     }

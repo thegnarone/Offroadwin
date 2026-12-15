@@ -59,8 +59,8 @@ namespace Offroad.UI
                 const string help =
                     "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
                     "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels\n" +
-                    "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    H  hide help";
-                GUI.Box(new Rect(12, Screen.height - 82, 660, 70), help, box);
+                    "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu    H  hide help";
+                GUI.Box(new Rect(12, Screen.height - 82, 760, 70), help, box);
             }
         }
 

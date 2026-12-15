@@ -19,6 +19,12 @@ namespace Offroad.Vehicle
         public RaycastWheel rearLeft;
         public RaycastWheel rearRight;
 
+        [Header("Tyres (index into TyreCatalog)")]
+        public int tyreSize = TyreCatalog.StockSize;
+        public int tyreTread = TyreCatalog.StockTread;
+        [Tooltip("Inflation pressure, kPa (240 = 35 psi). Air down for soft ground.")]
+        public float tyrePressureKPa = 240f;
+
         [Header("Body")]
         public float mass = 2400f;
         [Tooltip("Centre of mass, relative to the truck's origin (origin = ground level under the middle of the wheelbase).")]
@@ -33,6 +39,8 @@ namespace Offroad.Vehicle
         public float[] torqueRpm = { 700f, 1500f, 2500f, 4000f, 5500f, 6500f };
         [Tooltip("Engine torque (Nm) at each of those speeds, full throttle.")]
         public float[] torqueNm = { 330f, 430f, 500f, 555f, 525f, 450f };
+        [Tooltip("Multiplies the whole torque table: a quick way to try a weaker or stronger engine.")]
+        public float engineTorqueScale = 1f;
         public float idleRpm = 700f;
         public float redlineRpm = 6300f;
         [Tooltip("Engine speed the torque converter lets the engine reach at full throttle with the wheels held still.")]
@@ -87,14 +95,12 @@ namespace Offroad.Vehicle
         float shiftTimer;
         float reverseHold;
         float inGearTime;
+        float stockRadius, stockWidth, stockInertia;
 
         void Awake()
         {
             rb = GetComponent<Rigidbody>();
-            rb.mass = mass;
-            rb.centerOfMass = centerOfMass;
-            rb.inertiaTensor = inertia;
-            rb.inertiaTensorRotation = Quaternion.identity;
+            ApplyBody();
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             rb.solverIterations = 12;
@@ -102,7 +108,48 @@ namespace Offroad.Vehicle
             rb.angularDamping = 0.05f;
             wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
             foreach (var w in wheels) w.Init(rb);
+            Treads = new TyreTread[TyreCatalog.Treads.Length];
+            for (int i = 0; i < Treads.Length; i++) Treads[i] = TyreCatalog.Treads[i].Copy();
+            stockRadius = frontLeft.radius; stockWidth = frontLeft.width; stockInertia = frontLeft.inertia;
+            ApplyTyres();
             EngineRpm = idleRpm;
+        }
+
+        /// <summary>Push mass, centre of mass and inertia to the physics body (after changing them).</summary>
+        public void ApplyBody()
+        {
+            rb.mass = mass;
+            rb.centerOfMass = centerOfMass;
+            rb.inertiaTensor = inertia;
+            rb.inertiaTensorRotation = Quaternion.identity;
+        }
+
+        public TyreSize CurrentSize => TyreCatalog.Sizes[Mathf.Clamp(tyreSize, 0, TyreCatalog.Sizes.Length - 1)];
+        /// <summary>This truck's own copy of the tread list, so tuning one in the dev menu never changes the catalog.</summary>
+        public TyreTread[] Treads { get; private set; }
+        public TyreTread CurrentTread => Treads[Mathf.Clamp(tyreTread, 0, Treads.Length - 1)];
+
+        /// <summary>
+        /// Fit the chosen tyres to all four wheels. Bigger tyres lift the truck (the wheel centres sit
+        /// higher off the ground), gear it taller and are heavier to spin; wider ones sink less.
+        /// </summary>
+        public void ApplyTyres()
+        {
+            TyreSize size = CurrentSize;
+            TyreTread tread = CurrentTread;
+            var stock = TyreCatalog.Sizes[TyreCatalog.StockSize];
+            float r = size.Radius, w = size.Width;
+            float inertiaScale = size.massKg / stock.massKg * (r * r) / (stock.Radius * stock.Radius);
+            foreach (var wheel in wheels)
+            {
+                wheel.radius = r;
+                wheel.width = w;
+                wheel.inertia = stockInertia * inertiaScale;
+                wheel.tyrePressureKPa = tyrePressureKPa;
+                wheel.Tread = tread;
+                if (wheel.visual != null)
+                    wheel.visual.localScale = new Vector3(w / stockWidth, r / stockRadius, r / stockRadius);
+            }
         }
 
         void Update()
@@ -217,11 +264,11 @@ namespace Offroad.Vehicle
 
         float TorqueAt(float rpm)
         {
-            if (rpm <= torqueRpm[0]) return torqueNm[0];
+            if (rpm <= torqueRpm[0]) return torqueNm[0] * engineTorqueScale;
             for (int i = 1; i < torqueRpm.Length; i++)
                 if (rpm <= torqueRpm[i])
-                    return Mathf.Lerp(torqueNm[i - 1], torqueNm[i], (rpm - torqueRpm[i - 1]) / (torqueRpm[i] - torqueRpm[i - 1]));
-            return torqueNm[torqueNm.Length - 1];
+                    return Mathf.Lerp(torqueNm[i - 1], torqueNm[i], (rpm - torqueRpm[i - 1]) / (torqueRpm[i] - torqueRpm[i - 1])) * engineTorqueScale;
+            return torqueNm[torqueNm.Length - 1] * engineTorqueScale;
         }
 
         void UpdateGearbox(float throttle, float wheelRpm, float shaftRpm, float dt)

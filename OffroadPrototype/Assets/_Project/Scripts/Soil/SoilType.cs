@@ -33,6 +33,8 @@ namespace Offroad.Soil
         public float tyreFriction = 0.8f;
         [Tooltip("Tyre's own rolling resistance coefficient (flexing rubber).")]
         public float tyreRollingResistance = 0.02f;
+        [Tooltip("How much this soil clogs tyre treads (0 = never, 1 = wet clay). Mud tyres shrug it off, road tyres go slick.")]
+        [Range(0, 1)] public float stickiness = 0.2f;
 
         [Header("Layer and deformation")]
         [Tooltip("How deep this layer is before you reach firm base soil, metres.")]
@@ -62,6 +64,7 @@ namespace Offroad.Soil
             displaced = displacedFraction,
             excavation = excavationRate,
             bulldoze = bulldozeFactor,
+            sticky = stickiness,
         };
     }
 }

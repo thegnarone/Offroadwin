@@ -18,6 +18,9 @@ namespace Offroad.Player
         float yaw;
         float idle;
         public bool FreeCursor { get; set; }
+        /// <summary>Set by the dev menu: frees the mouse and stops the camera reacting to it.</summary>
+        public bool MenuOpen { get; set; }
+        bool Free => FreeCursor || MenuOpen;
 
         void Start()
         {
@@ -28,11 +31,11 @@ namespace Offroad.Player
         {
             if (target == null) return;
             var input = InputReader.Instance;
-            Vector2 look = input != null && !FreeCursor ? input.Look : Vector2.zero;
-            float zoom = input != null && !FreeCursor ? input.Zoom : 0f;
+            Vector2 look = input != null && !Free ? input.Look : Vector2.zero;
+            float zoom = input != null && !Free ? input.Zoom : 0f;
 
-            Cursor.lockState = FreeCursor ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = FreeCursor;
+            Cursor.lockState = Free ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = Free;
 
             if (look.sqrMagnitude > 0.0001f) { yaw += look.x; pitch = Mathf.Clamp(pitch - look.y, -10f, 70f); idle = 0f; }
             else idle += Time.deltaTime;

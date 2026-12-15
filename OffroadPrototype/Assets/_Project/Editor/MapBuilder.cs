@@ -124,7 +124,7 @@ namespace Offroad.EditorTools
             {
                 // Grass over firm loam: a bit softer and slipperier, and ruts tear it to dirt.
                 s.n = 0.3f; s.kc = 12f; s.kphi = 2500f; s.cohesionKPa = 30f; s.frictionAngleDeg = 22f;
-                s.shearModulusK = 0.025f; s.treadBite = 1.3f; s.tyreFriction = 0.75f; s.tyreRollingResistance = 0.025f;
+                s.shearModulusK = 0.025f; s.treadBite = 1.3f; s.tyreFriction = 0.75f; s.tyreRollingResistance = 0.025f; s.stickiness = 0.35f;
                 s.layerDepth = 0.25f; s.displacedFraction = 0.2f; s.excavationRate = 0.006f; s.bulldozeFactor = 0f;
                 s.rutRepaintLayer = 1;
             });
@@ -132,7 +132,7 @@ namespace Offroad.EditorTools
             {
                 // Saturated clay, a bit firmer than Wong's heavy clay at 40% moisture so a 4x4 can push through: sinks, sticks, and digs out under wheelspin.
                 s.n = 0.15f; s.kc = 2.5f; s.kphi = 150f; s.cohesionKPa = 25f; s.frictionAngleDeg = 12f;
-                s.shearModulusK = 0.03f; s.treadBite = 1.5f; s.tyreFriction = 0.45f; s.tyreRollingResistance = 0.03f;
+                s.shearModulusK = 0.03f; s.treadBite = 1.5f; s.tyreFriction = 0.45f; s.tyreRollingResistance = 0.03f; s.stickiness = 1f;
                 s.layerDepth = 0.3f; s.displacedFraction = 0.6f; s.excavationRate = 0.004f; s.bulldozeFactor = 0.25f;
                 s.rutRepaintLayer = -1;
             });

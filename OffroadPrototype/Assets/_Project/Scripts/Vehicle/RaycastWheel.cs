@@ -23,8 +23,11 @@ namespace Offroad.Vehicle
         public float tyrePressureKPa = 240f;
         [Tooltip("Length of the tyre's flat contact patch on hard ground at normal load, metres.")]
         public float flatPatchLength = 0.18f;
-        [Tooltip("Sideways grip per radian of slip angle, as a multiple of load.")]
+        [Tooltip("Sideways grip per radian of slip angle, as a multiple of load (set by the tread when the truck fits tyres).")]
         public float corneringStiffness = 9f;
+
+        /// <summary>Tread pattern fitted by the truck. Null = all-terrain baseline.</summary>
+        [System.NonSerialized] public TyreTread Tread;
 
         [Header("Suspension")]
         public float travel = 0.25f;
@@ -180,7 +183,9 @@ namespace Offroad.Vehicle
 
             float W = Load;
             float WkN = W * 0.001f;
-            float patch = flatPatchLength * Mathf.Sqrt(Mathf.Clamp(W / 5500f, 0.2f, 2.5f));
+            // Airing down makes the tyre bulge: a longer footprint (more soil to push on) but a vaguer, draggier tyre.
+            float softness = Mathf.Sqrt(240f / Mathf.Max(tyrePressureKPa, 50f));
+            float patch = flatPatchLength * softness * Mathf.Sqrt(Mathf.Clamp(W / 5500f, 0.2f, 2.5f));
 
             // ---- Soil under the tyre ----
             SoilParams s = HardSurface;
@@ -203,6 +208,23 @@ namespace Offroad.Vehicle
             }
             else Surface = groundBody != null ? "object" : "hard";
             Sinkage = z0;
+
+            // ---- What the tread does with this ground ----
+            TyreTread tread = Tread;
+            float mudClog = 1f;
+            if (tread != null)
+            {
+                // Lugs only dig in once the tyre has sunk a little; on firm ground it is rubber against dirt.
+                float lugsIn = Mathf.Clamp01(z0 / 0.02f);
+                s.treadBite = Mathf.Lerp(1f, s.treadBite * tread.softBite, lugsIn);
+                s.tyreRolling *= tread.rolling;
+                // Rubber grip on hard ground; once the lugs are in, it is the lugs that hold (or don't).
+                s.tyreFriction *= Mathf.Lerp(tread.dryGrip, tread.softBite, lugsIn);
+                // Sticky soil fills the tread when it is spinning in it; open lugs fling it back out.
+                mudClog = Mathf.Lerp(1f, tread.mudClean, s.sticky);
+            }
+            s.tyreRolling *= softness;
+            float cornering = (tread != null ? tread.cornering : corneringStiffness) / softness;
 
             // ---- Rolling drag: tyre flexing + compacting new soil + a little rut-wall drag + soil heaped in front ----
             float soilDragKN = 0f;
@@ -231,7 +253,7 @@ namespace Offroad.Vehicle
             float mShare = Mathf.Max(W / 9.81f, rb.mass * 0.04f);
             float fxStick = slipV / ((1f / mShare + radius * radius / inertia) * dt);
             float fyStick = -vy * mShare / dt;
-            float fyTyre = -corneringStiffness * W * alpha;
+            float fyTyre = -cornering * W * alpha;
             float fx = fxStick;
             float fy = Mathf.Abs(fyTyre) < Mathf.Abs(fyStick) ? fyTyre : fyStick;
 
@@ -244,6 +266,7 @@ namespace Offroad.Vehicle
                               * SoilModel.SlipFactor(Mathf.Max(slipMag, 0.04f), contactLen, s.shearK);
                 cap = Mathf.Min(cap, soilCap);
             }
+            cap *= mudClog;
             GripLimit = cap;
             float mag = Mathf.Sqrt(fx * fx + fy * fy);
             if (mag > cap && mag > 0f) { float scale = cap / mag; fx *= scale; fy *= scale; }

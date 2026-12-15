@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Offroad.Player;
+using Offroad.Soil;
+using Offroad.Terrain;
+using Offroad.Vehicle;
+using UnityEngine;
+
+namespace Offroad.UI
+{
+    /// <summary>
+    /// In-game tuning panel (F2, the ` key, or Start on a controller). Every number on it changes the
+    /// game live while you drive. "Save" writes the truck, tyre and world numbers to
+    /// OffroadPrototype/Tweaks/devmenu.json, and they load again every time you press Play.
+    /// Soil changes edit the soil files themselves, so they stay without saving.
+    /// To add a new slider, add one line in BuildTweaks().
+    /// </summary>
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public partial class DevMenu : MonoBehaviour
+    {
+        /// <summary>Tests turn this off so your saved tweaks never change their results.</summary>
+        public static bool LoadSavedOnStart = true;
+
+        public PickupTruck truck;
+        public TerrainTool tool;
+        public ChaseCamera chaseCamera;
+
+        public bool Open { get; private set; }
+
+        class Tweak
+        {
+            public string tab, key, label, format;
+            public float min, max;
+            public bool whole, persist = true;
+            public string[] options;           // set = draw as buttons, value is the chosen index
+            public Func<bool> visible;
+            public Func<float> get;
+            public Action<float> set;
+            public float defaultValue;
+        }
+
+        [Serializable]
+        class SavedTweaks
+        {
+            public List<string> keys = new List<string>();
+            public List<float> values = new List<float>();
+        }
+
+        static readonly string[] Tabs = { "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
+        readonly List<Tweak> tweaks = new List<Tweak>();
+        int tab;
+        Vector2 scroll;
+        Rect window = new Rect(0, 0, 470, 640);
+        string status = "";
+        float statusTime;
+        GUIStyle small;
+
+        static string SavePath => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Tweaks", "devmenu.json"));
+
+        void Start()
+        {
+            if (truck == null) truck = FindAnyObjectByType<PickupTruck>();
+            if (tool == null) tool = FindAnyObjectByType<TerrainTool>();
+            if (chaseCamera == null) chaseCamera = FindAnyObjectByType<ChaseCamera>();
+            window.x = Screen.width - window.width - 12;
+            window.y = 12;
+            BuildTweaks();
+            foreach (var t in tweaks) t.defaultValue = t.get();
+            if (LoadSavedOnStart) LoadSaved(quiet: true);
+        }
+
+        void OnDestroy() => Time.timeScale = 1f;
+
+        /// <summary>Adds the menu to any scene with a truck, so old scenes get it without being rebuilt.</summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void AutoInstall()
+        {
+            if (FindAnyObjectByType<DevMenu>() != null || FindAnyObjectByType<PickupTruck>() == null) return;
+            new GameObject("DevMenu").AddComponent<DevMenu>();
+        }
+
+        void Update()
+        {
+            var input = InputReader.Instance;
+            if (input != null && input.DevMenuPressed) Open = !Open;
+            if (chaseCamera != null) chaseCamera.MenuOpen = Open;
+            if (tool != null) tool.Blocked = Open;
+        }
+
+        // ------------------------------------------------------------------ the list of everything tunable
+
+        void BuildTweaks()
+        {
+            var t = truck;
+            if (t == null) return;
+
+            // ---- Tyres ----
+            Options("Tyres", "tyres.size", "Size", Names(TyreCatalog.Sizes), () => t.tyreSize, v => { t.tyreSize = (int)v; t.ApplyTyres(); });
+            Options("Tyres", "tyres.tread", "Tread", Names(t.Treads), () => t.tyreTread, v => { t.tyreTread = (int)v; t.ApplyTyres(); });
+            Add("Tyres", "tyres.psi", "Pressure (psi)", 8f, 45f, "0", () => t.tyrePressureKPa / 6.895f,
+                v => { t.tyrePressureKPa = v * 6.895f; t.ApplyTyres(); });
+            for (int i = 0; i < t.Treads.Length; i++)
+            {
+                var tr = t.Treads[i];
+                int index = i;
+                string k = "tread." + tr.name + ".";
+                Func<bool> shown = () => t.tyreTread == index;
+                Add("Tyres", k + "dry", "  Grip on hard ground", 0.5f, 1.5f, "0.00", () => tr.dryGrip, v => tr.dryGrip = v).visible = shown;
+                Add("Tyres", k + "bite", "  Bite in soft ground", 0.3f, 2f, "0.00", () => tr.softBite, v => tr.softBite = v).visible = shown;
+                Add("Tyres", k + "clean", "  Mud cleaning (1 = never clogs)", 0.2f, 1f, "0.00", () => tr.mudClean, v => tr.mudClean = v).visible = shown;
+                Add("Tyres", k + "roll", "  Rolling drag", 0.5f, 2f, "0.00", () => tr.rolling, v => tr.rolling = v).visible = shown;
+                Add("Tyres", k + "corner", "  Cornering stiffness", 4f, 14f, "0.0", () => tr.cornering, v => tr.cornering = v).visible = shown;
+            }
+
+            // ---- Truck ----
+            Add("Truck", "body.mass", "Mass (kg)", 1500f, 4500f, "0", () => t.mass, v => { t.mass = v; t.ApplyBody(); });
+            Add("Truck", "body.comY", "Centre of mass height (m)", 0.4f, 1.3f, "0.00", () => t.centerOfMass.y,
+                v => { t.centerOfMass.y = v; t.ApplyBody(); });
+            Add("Truck", "body.comZ", "Centre of mass forward (m)", -0.6f, 0.9f, "0.00", () => t.centerOfMass.z,
+                v => { t.centerOfMass.z = v; t.ApplyBody(); });
+            Add("Truck", "body.drag", "Air drag area", 0.5f, 3f, "0.00", () => t.dragArea, v => t.dragArea = v);
+            Add("Truck", "steer.max", "Max steering angle", 20f, 45f, "0", () => t.maxSteerAngle, v => t.maxSteerAngle = v);
+            Add("Truck", "steer.speed", "Steering speed (deg/s)", 40f, 300f, "0", () => t.steerSpeed, v => t.steerSpeed = v);
+            Add("Truck", "steer.fast", "Steering left at 100 km/h", 0.1f, 1f, "0.00", () => t.highSpeedSteer, v => t.highSpeedSteer = v);
+            Add("Truck", "brake.front", "Front brake torque", 1000f, 8000f, "0", () => t.frontLeft.maxBrakeTorque,
+                v => t.frontLeft.maxBrakeTorque = t.frontRight.maxBrakeTorque = v);
+            Add("Truck", "brake.rear", "Rear brake torque", 500f, 6000f, "0", () => t.rearLeft.maxBrakeTorque,
+                v => t.rearLeft.maxBrakeTorque = t.rearRight.maxBrakeTorque = v);
+            Add("Truck", "brake.share", "Brake balance (front share)", 0.4f, 0.8f, "0.00", () => t.brakeFrontShare, v => t.brakeFrontShare = v);
+            Add("Truck", "brake.hand", "Handbrake torque", 0f, 8000f, "0", () => t.handbrakeTorque, v => t.handbrakeTorque = v);
+
+            // ---- Engine and gearbox ----
+            Add("Engine", "eng.scale", "Engine torque x", 0.3f, 3f, "0.00", () => t.engineTorqueScale, v => t.engineTorqueScale = v);
+            Add("Engine", "eng.redline", "Redline (rpm)", 4000f, 8000f, "0", () => t.redlineRpm, v => t.redlineRpm = v);
+            Add("Engine", "eng.stall", "Converter stall (rpm)", 1200f, 3500f, "0", () => t.stallRpm, v => t.stallRpm = v);
+            Add("Engine", "eng.mult", "Converter torque boost", 1f, 3f, "0.00", () => t.stallTorqueRatio, v => t.stallTorqueRatio = v);
+            Add("Engine", "eng.brake", "Engine braking", 0f, 250f, "0", () => t.engineBraking, v => t.engineBraking = v);
+            Add("Engine", "gear.final", "Axle ratio", 3f, 5.5f, "0.00", () => t.finalDrive, v => t.finalDrive = v);
+            Add("Engine", "gear.low", "Low range ratio", 1.5f, 5f, "0.00", () => t.lowRangeRatio, v => t.lowRangeRatio = v);
+            Add("Engine", "gear.eff", "Driveline efficiency", 0.6f, 1f, "0.00", () => t.drivelineEfficiency, v => t.drivelineEfficiency = v);
+            Add("Engine", "gear.shift", "Shift time (s)", 0.05f, 1f, "0.00", () => t.shiftTime, v => t.shiftTime = v);
+            Add("Engine", "gear.hold", "Min time in a gear (s)", 0f, 2f, "0.00", () => t.minTimeInGear, v => t.minTimeInGear = v);
+            Add("Engine", "gear.lowTop", "Top gear in 4L", 1f, 10f, "0", () => t.maxGearInLow, v => t.maxGearInLow = (int)v).whole = true;
+
+            // ---- Suspension ----
+            AxlePair("front", "Front", t.frontLeft, t.frontRight);
+            AxlePair("rear", "Rear", t.rearLeft, t.rearRight);
+            Add("Suspension", "arb.front", "Front anti-roll bar", 0f, 80000f, "0", () => t.frontAntiRoll, v => t.frontAntiRoll = v);
+            Add("Suspension", "arb.rear", "Rear anti-roll bar", 0f, 80000f, "0", () => t.rearAntiRoll, v => t.rearAntiRoll = v);
+
+            // ---- Soils (edit the soil assets directly) ----
+            var ground = DeformableTerrain.Instance;
+            if (ground != null)
+            {
+                var seen = new HashSet<SoilType>();
+                foreach (var soil in ground.layerSoils) if (soil != null && seen.Add(soil)) SoilTweaks(soil, ground);
+                if (ground.baseSoil != null && seen.Add(ground.baseSoil)) SoilTweaks(ground.baseSoil, ground);
+            }
+
+            // ---- World ----
+            Add("World", "world.timescale", "Game speed (slow motion < 1)", 0.1f, 1f, "0.00", () => Time.timeScale, v => Time.timeScale = v).persist = false;
+            if (tool != null)
+            {
+                Add("World", "tool.rate", "Shovel speed (m/s)", 0.1f, 3f, "0.00", () => tool.rate, v => tool.rate = v);
+                Add("World", "tool.radius", "Shovel size (m)", tool.minRadius, tool.maxRadius, "0.0", () => tool.radius, v => tool.radius = v);
+            }
+            if (chaseCamera != null)
+                Add("World", "cam.dist", "Camera distance", chaseCamera.minDistance, chaseCamera.maxDistance, "0.0",
+                    () => chaseCamera.distance, v => chaseCamera.distance = v);
+        }
+
+        void AxlePair(string key, string name, RaycastWheel l, RaycastWheel r)
+        {
+            string k = "susp." + key + ".";
+            Add("Suspension", k + "spring", name + " spring (N/m)", 10000f, 120000f, "0", () => l.springRate, v => l.springRate = r.springRate = v);
+            Add("Suspension", k + "bump", name + " bump damping", 500f, 15000f, "0", () => l.bumpDamping, v => l.bumpDamping = r.bumpDamping = v);
+            Add("Suspension", k + "rebound", name + " rebound damping", 500f, 20000f, "0", () => l.reboundDamping, v => l.reboundDamping = r.reboundDamping = v);
+            Add("Suspension", k + "travel", name + " travel (m)", 0.1f, 0.6f, "0.00", () => l.travel, v => l.travel = r.travel = v);
+        }
+
+        void SoilTweaks(SoilType s, DeformableTerrain ground)
+        {
+            string k = "soil." + s.name + ".";
+            void S(string f, string label, float min, float max, string fmt, Func<float> get, Action<float> set) =>
+                Add("Soils", k + f, s.name + ": " + label, min, max, fmt, get, v => { set(v); ground.RefreshSoils(); }).persist = false;
+            S("kphi", "stiffness k-phi", 50f, 6000f, "0", () => s.kphi, v => s.kphi = v);
+            S("kc", "stiffness kc", 0f, 100f, "0.0", () => s.kc, v => s.kc = v);
+            S("n", "sinkage exponent n", 0.05f, 1.2f, "0.00", () => s.n, v => s.n = v);
+            S("c", "cohesion (kPa)", 0f, 100f, "0.0", () => s.cohesionKPa, v => s.cohesionKPa = v);
+            S("phi", "friction angle", 0f, 45f, "0", () => s.frictionAngleDeg, v => s.frictionAngleDeg = v);
+            S("bite", "tread bite", 0.5f, 3f, "0.00", () => s.treadBite, v => s.treadBite = v);
+            S("mu", "rubber grip", 0.2f, 1.2f, "0.00", () => s.tyreFriction, v => s.tyreFriction = v);
+            S("roll", "rolling drag", 0f, 0.1f, "0.000", () => s.tyreRollingResistance, v => s.tyreRollingResistance = v);
+            S("sticky", "stickiness", 0f, 1f, "0.00", () => s.stickiness, v => s.stickiness = v);
+            S("dig", "spin digging", 0f, 0.03f, "0.000", () => s.excavationRate, v => s.excavationRate = v);
+            S("dozer", "bulldozing drag", 0f, 1.5f, "0.00", () => s.bulldozeFactor, v => s.bulldozeFactor = v);
+            S("side", "soil pushed aside", 0f, 1f, "0.00", () => s.displacedFraction, v => s.displacedFraction = v);
+        }
+
+        Tweak Add(string tabName, string key, string label, float min, float max, string format, Func<float> get, Action<float> set)
+        {
+            var tw = new Tweak { tab = tabName, key = key, label = label, min = min, max = max, format = format, get = get, set = set };
+            tweaks.Add(tw);
+            return tw;
+        }
+
+        void Options(string tabName, string key, string label, string[] options, Func<float> get, Action<float> set)
+        {
+            var tw = Add(tabName, key, label, 0, options.Length - 1, "0", get, set);
+            tw.options = options;
+            tw.whole = true;
+        }
+
+        static string[] Names(TyreSize[] list) { var r = new string[list.Length]; for (int i = 0; i < r.Length; i++) r[i] = list[i].name; return r; }
+        static string[] Names(TyreTread[] list) { var r = new string[list.Length]; for (int i = 0; i < r.Length; i++) r[i] = list[i].name; return r; }
+
+        // ------------------------------------------------------------------ drawing
+
+        void OnGUI()
+        {
+            if (!Open || truck == null) return;
+            small ??= new GUIStyle(GUI.skin.label) { wordWrap = true, fontSize = 12 };
+            window = GUI.Window(4242, window, DrawWindow, "Dev menu  (F2 to close)");
+        }
+
+        void DrawWindow(int id)
+        {
+            tab = GUILayout.Toolbar(tab, Tabs);
+            GUILayout.Space(4);
+            scroll = GUILayout.BeginScrollView(scroll);
+
+            if (Tabs[tab] == "Tyres") TyreInfo();
+            if (Tabs[tab] == "Soils") GUILayout.Label("Soil changes edit the soil files directly and stay after you stop playing.", small);
+
+            foreach (var t in tweaks)
+            {
+                if (t.tab != Tabs[tab] || (t.visible != null && !t.visible())) continue;
+                float value = t.get();
+                if (t.options != null)
+                {
+                    GUILayout.Label(t.label);
+                    int pick = GUILayout.SelectionGrid(Mathf.RoundToInt(value), t.options, 3);
+                    if (pick != Mathf.RoundToInt(value)) t.set(pick);
+                    GUILayout.Space(4);
+                    continue;
+                }
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(t.label, GUILayout.Width(240));
+                GUILayout.Label(value.ToString(t.format), GUILayout.Width(60));
+                if (GUILayout.Button("reset", GUILayout.Width(48))) { t.set(t.defaultValue); value = t.defaultValue; }
+                GUILayout.EndHorizontal();
+                float next = GUILayout.HorizontalSlider(value, t.min, t.max);
+                if (t.whole) next = Mathf.Round(next);
+                if (!Mathf.Approximately(next, value)) t.set(next);
+                GUILayout.Space(2);
+            }
+            GUILayout.EndScrollView();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Save")) Save();
+            if (GUILayout.Button("Load saved")) LoadSaved(quiet: false);
+            if (GUILayout.Button("Reset all")) ResetAll();
+            if (GUILayout.Button("Recover truck")) truck.Recover();
+            GUILayout.EndHorizontal();
+            if (Time.unscaledTime - statusTime < 4f) GUILayout.Label(status, small);
+            GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        void TyreInfo()
+        {
+            var size = truck.CurrentSize;
+            var tread = truck.CurrentTread;
+            float revsPerKm = 1000f / (2f * Mathf.PI * size.Radius);
+            GUILayout.Label($"{size.name}:  {size.diameterIn:0.0}\" tall, {size.widthIn:0.0}\" wide, {size.massKg:0} kg each, {revsPerKm:0} turns per km. " +
+                            $"Bigger tyres lift the truck and gear it taller; wider ones sink less.", small);
+            GUILayout.Label($"{tread.name}: {tread.description}", small);
+            GUILayout.Label("Low pressure = longer footprint for soft ground, but more drag and vaguer steering.", small);
+            GUILayout.Space(4);
+        }
+
+        // ------------------------------------------------------------------ saving
+
+        void Save()
+        {
+            var data = new SavedTweaks();
+            foreach (var t in tweaks)
+            {
+                if (!t.persist) continue;
+                data.keys.Add(t.key);
+                data.values.Add(t.get());
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(SavePath));
+            File.WriteAllText(SavePath, JsonUtility.ToJson(data, true));
+            Say("Saved. These load every time you press Play.");
+        }
+
+        void LoadSaved(bool quiet)
+        {
+            if (!File.Exists(SavePath)) { if (!quiet) Say("Nothing saved yet."); return; }
+            var data = JsonUtility.FromJson<SavedTweaks>(File.ReadAllText(SavePath));
+            if (data == null) return;
+            var lookup = new Dictionary<string, float>();
+            for (int i = 0; i < data.keys.Count && i < data.values.Count; i++) lookup[data.keys[i]] = data.values[i];
+            foreach (var t in tweaks)
+                if (t.persist && lookup.TryGetValue(t.key, out float v)) t.set(v);
+            Say("Loaded saved tweaks.");
+        }
+
+        void ResetAll()
+        {
+            foreach (var t in tweaks) t.set(t.defaultValue);
+            Say("Back to the values the game started with. Press Save to keep them.");
+        }
+
+        void Say(string text) { status = text; statusTime = Time.unscaledTime; Debug.Log("[DevMenu] " + text); }
+    }
+}

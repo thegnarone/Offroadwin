@@ -14,7 +14,7 @@ namespace Offroad.Player
         public static InputReader Instance { get; private set; }
 
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
-        InputAction driveMode, locker, reset, debug, tool, help, pointer;
+        InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
 
         /// <summary>Automated tests set this to drive the truck without a keyboard.</summary>
         public bool Scripted;
@@ -36,6 +36,7 @@ namespace Offroad.Player
         public bool DebugPressed => debug.WasPressedThisFrame();
         public bool ToolPressed => tool.WasPressedThisFrame();
         public bool HelpPressed => help.WasPressedThisFrame();
+        public bool DevMenuPressed => devMenu.WasPressedThisFrame();
 
         void Awake()
         {
@@ -78,9 +79,11 @@ namespace Offroad.Player
             debug = new InputAction("Debug", binding: "<Keyboard>/f1");
             tool = new InputAction("Tool", binding: "<Keyboard>/t");
             help = new InputAction("Help", binding: "<Keyboard>/h");
+            devMenu = new InputAction("DevMenu");
+            devMenu.AddBinding("<Keyboard>/f2"); devMenu.AddBinding("<Keyboard>/backquote"); devMenu.AddBinding("<Gamepad>/start");
 
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help })
+                                      driveMode, locker, reset, debug, tool, help, devMenu })
                 a.Enable();
         }
 
@@ -88,7 +91,7 @@ namespace Offroad.Player
         {
             if (Instance == this) Instance = null;
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help })
+                                      driveMode, locker, reset, debug, tool, help, devMenu })
                 a?.Dispose();
         }
     }

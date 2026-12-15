@@ -21,6 +21,7 @@ MonoBehaviour:
   treadBite: 1.5
   tyreFriction: 0.45
   tyreRollingResistance: 0.03
+  stickiness: 1
   layerDepth: 0.3
   displacedFraction: 0.6
   excavationRate: 0.004

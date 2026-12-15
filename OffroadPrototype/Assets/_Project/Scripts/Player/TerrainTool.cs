@@ -19,6 +19,8 @@ namespace Offroad.Player
         public int fillLayer = 1;
 
         public bool Active { get; private set; }
+        /// <summary>Set while the dev menu is open so clicks on it don't dig.</summary>
+        public bool Blocked { get; set; }
         public bool HasTarget { get; private set; }
         public Vector3 TargetPoint { get; private set; }
 
@@ -55,7 +57,7 @@ namespace Offroad.Player
             if (chaseCamera != null) chaseCamera.FreeCursor = Active;
             ring.enabled = false;
             HasTarget = false;
-            if (!Active) return;
+            if (!Active || Blocked) return;
 
             radius = Mathf.Clamp(radius + input.Zoom * 4f, minRadius, maxRadius);
 
