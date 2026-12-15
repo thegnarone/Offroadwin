@@ -1,0 +1,9 @@
+﻿{
+    "name": "Offroad.Art.Pickup.Editor",
+    "rootNamespace": "Offroad.Art.Pickup",
+    "references": [
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.HighDefinition.Runtime"
+    ],
+    "includePlatforms": [ "Editor" ]
+}
