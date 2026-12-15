@@ -1,0 +1,290 @@
+using Offroad.Player;
+using UnityEngine;
+
+namespace Offroad.Vehicle
+{
+    public enum DriveMode { TwoHigh, FourHigh, FourLow }
+
+    /// <summary>
+    /// A full-size half-ton pickup: V8, 10-speed automatic with a torque converter, part-time 4x4
+    /// with low range, open diffs and a selectable rear locker. Numbers are typical of the class,
+    /// not one exact model. All of them are on this component so they can be tuned while driving.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    public class PickupTruck : MonoBehaviour
+    {
+        [Header("Wheels")]
+        public RaycastWheel frontLeft;
+        public RaycastWheel frontRight;
+        public RaycastWheel rearLeft;
+        public RaycastWheel rearRight;
+
+        [Header("Body")]
+        public float mass = 2400f;
+        [Tooltip("Centre of mass, relative to the truck's origin (origin = ground level under the middle of the wheelbase).")]
+        public Vector3 centerOfMass = new Vector3(0f, 0.78f, 0.25f);
+        [Tooltip("Rotational inertia: pitch, yaw, roll (kg m^2).")]
+        public Vector3 inertia = new Vector3(5600f, 6200f, 1250f);
+        [Tooltip("Drag coefficient x frontal area (m^2).")]
+        public float dragArea = 1.55f;
+
+        [Header("Engine (5.0 V8 class)")]
+        [Tooltip("Engine speeds (rpm) for the torque table below.")]
+        public float[] torqueRpm = { 700f, 1500f, 2500f, 4000f, 5500f, 6500f };
+        [Tooltip("Engine torque (Nm) at each of those speeds, full throttle.")]
+        public float[] torqueNm = { 330f, 430f, 500f, 555f, 525f, 450f };
+        public float idleRpm = 700f;
+        public float redlineRpm = 6300f;
+        [Tooltip("Engine speed the torque converter lets the engine reach at full throttle with the wheels held still.")]
+        public float stallRpm = 2400f;
+        [Tooltip("Torque converter multiplication at stall.")]
+        public float stallTorqueRatio = 2.0f;
+        [Tooltip("Engine braking torque at 3000 rpm with throttle closed, Nm.")]
+        public float engineBraking = 70f;
+
+        [Header("Transmission")]
+        public float[] gearRatios = { 4.70f, 2.99f, 2.15f, 1.80f, 1.52f, 1.28f, 1.00f, 0.85f, 0.69f, 0.64f };
+        public float reverseRatio = 4.87f;
+        public float finalDrive = 3.55f;
+        public float lowRangeRatio = 2.64f;
+        public float drivelineEfficiency = 0.85f;
+        public float shiftTime = 0.25f;
+        [Tooltip("Shortest time the automatic stays in a gear before shifting again.")]
+        public float minTimeInGear = 0.8f;
+
+        [Header("4x4")]
+        public DriveMode driveMode = DriveMode.TwoHigh;
+        public bool rearLocker;
+        [Tooltip("Highest gear the automatic uses in 4L (low range is for crawling).")]
+        public int maxGearInLow = 4;
+
+        [Header("Steering")]
+        public float maxSteerAngle = 34f;
+        public float steerSpeed = 110f;
+        [Tooltip("Share of full steering left at 100 km/h.")]
+        public float highSpeedSteer = 0.35f;
+
+        [Header("Anti-roll bars, N/m")]
+        public float frontAntiRoll = 24000f;
+        public float rearAntiRoll = 9000f;
+
+        [Header("Brakes")]
+        public float brakeFrontShare = 0.62f;
+        public float handbrakeTorque = 3500f;
+
+        // ---- Readouts ----
+        public int Gear { get; private set; } = 1;     // -1 reverse, 1..10 forward
+        public float EngineRpm { get; private set; }
+        public float SpeedKmh { get; private set; }
+        public float ThrottleOut { get; private set; }
+        public float EngineTorqueOut { get; private set; }
+        public float WheelTorqueOut { get; private set; }
+        public bool Shifting => shiftTimer > 0f;
+
+        Rigidbody rb;
+        RaycastWheel[] wheels;
+        float steer;
+        float shiftTimer;
+        float reverseHold;
+        float inGearTime;
+
+        void Awake()
+        {
+            rb = GetComponent<Rigidbody>();
+            rb.mass = mass;
+            rb.centerOfMass = centerOfMass;
+            rb.inertiaTensor = inertia;
+            rb.inertiaTensorRotation = Quaternion.identity;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            rb.solverIterations = 12;
+            rb.linearDamping = 0f;
+            rb.angularDamping = 0.05f;
+            wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
+            foreach (var w in wheels) w.Init(rb);
+            EngineRpm = idleRpm;
+        }
+
+        void Update()
+        {
+            var input = InputReader.Instance;
+            if (input == null) return;
+            if (input.DriveModePressed)
+                driveMode = (DriveMode)(((int)driveMode + 1) % 3);
+            if (input.LockerPressed) rearLocker = !rearLocker;
+            if (input.ResetPressed) Recover();
+        }
+
+        void FixedUpdate()
+        {
+            float dt = Time.fixedDeltaTime;
+            var input = InputReader.Instance;
+            float throttleIn = input != null ? input.Throttle : 0f;
+            float brakeIn = input != null ? input.Brake : 0f;
+            float steerIn = input != null ? input.Steer : 0f;
+            bool handbrake = input != null && input.Handbrake;
+
+            float fwdSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
+            SpeedKmh = rb.linearVelocity.magnitude * 3.6f;
+
+            // ---- Forward / reverse like a game automatic: hold brake when stopped to back up ----
+            if (Gear > 0 && brakeIn > 0.1f && throttleIn < 0.05f && fwdSpeed < 0.5f)
+            {
+                reverseHold += dt;
+                if (reverseHold > 0.25f) { Gear = -1; reverseHold = 0f; }
+            }
+            else if (Gear < 0 && throttleIn > 0.1f && brakeIn < 0.05f && fwdSpeed > -0.5f)
+            {
+                reverseHold += dt;
+                if (reverseHold > 0.25f) { Gear = 1; reverseHold = 0f; }
+            }
+            else reverseHold = 0f;
+
+            float throttle = Gear > 0 ? throttleIn : brakeIn;
+            float brake = Gear > 0 ? brakeIn : throttleIn;
+            ThrottleOut = throttle;
+
+            // ---- Steering (Ackermann: inside wheel turns more) ----
+            float speedFactor = Mathf.Lerp(1f, highSpeedSteer, Mathf.Clamp01(Mathf.Abs(fwdSpeed) / 27.8f));
+            steer = Mathf.MoveTowards(steer, steerIn * maxSteerAngle * speedFactor, steerSpeed * dt);
+            ApplyAckermann(steer);
+
+            // ---- Suspension for all wheels first, then anti-roll bars ----
+            foreach (var w in wheels) w.StepSuspension(dt);
+            AntiRoll(frontLeft, frontRight, frontAntiRoll);
+            AntiRoll(rearLeft, rearRight, rearAntiRoll);
+
+            // ---- Engine, converter and gearbox ----
+            bool fourWd = driveMode != DriveMode.TwoHigh;
+            float ratio = (Gear < 0 ? -reverseRatio : gearRatios[Gear - 1]) * finalDrive
+                          * (driveMode == DriveMode.FourLow ? lowRangeRatio : 1f);
+
+            float wheelOmega = fourWd
+                ? (frontLeft.Omega + frontRight.Omega + rearLeft.Omega + rearRight.Omega) * 0.25f
+                : (rearLeft.Omega + rearRight.Omega) * 0.5f;
+            float shaftRpm = Mathf.Abs(wheelOmega * ratio) * 60f / (2f * Mathf.PI);
+            float stall = idleRpm + throttle * (stallRpm - idleRpm);
+            float targetRpm = Mathf.Min(Mathf.Max(shaftRpm, stall), redlineRpm + 300f);
+            EngineRpm = Mathf.Lerp(EngineRpm, targetRpm, 1f - Mathf.Exp(-dt * 10f));
+
+            float coupling = Mathf.Clamp01(shaftRpm / Mathf.Max(stall, 1f));
+            float multiply = Mathf.Lerp(stallTorqueRatio, 1f, coupling);
+            float engineTorque = EngineRpm < redlineRpm ? throttle * TorqueAt(EngineRpm) : 0f;
+            if (Shifting) engineTorque *= 0.5f;
+
+            float wheelTorque = engineTorque * multiply * ratio * drivelineEfficiency;
+            if (throttle < 0.05f && shaftRpm > idleRpm * 1.1f)
+                wheelTorque -= Mathf.Sign(wheelOmega) * engineBraking * (shaftRpm / 3000f) * Mathf.Abs(ratio);
+
+            EngineTorqueOut = engineTorque * multiply;
+            WheelTorqueOut = wheelTorque;
+            // Upshift on wheel speed (like a real gearbox), downshift on road speed so wheelspin doesn't make it hunt.
+            float roadRpm = Mathf.Abs(fwdSpeed) / frontLeft.radius * Mathf.Abs(ratio) * 60f / (2f * Mathf.PI);
+            UpdateGearbox(throttle, shaftRpm, roadRpm, dt);
+
+            // ---- Split torque: open diffs give each wheel on an axle the same torque ----
+            float frontShare = fourWd ? 0.5f : 0f;
+            float tf = wheelTorque * frontShare * 0.5f;
+            float tr = wheelTorque * (1f - frontShare) * 0.5f;
+
+            float brakeTotal = brake * (frontLeft.maxBrakeTorque + rearLeft.maxBrakeTorque);
+            float bf = brakeTotal * brakeFrontShare * 0.5f;
+            float br = brakeTotal * (1f - brakeFrontShare) * 0.5f + (handbrake ? handbrakeTorque : 0f);
+            // Keep the truck parked: hold the brakes when there's no throttle and it's almost stopped.
+            if (throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f) { bf = Mathf.Max(bf, 800f); br = Mathf.Max(br, 800f); }
+
+            frontLeft.StepTyre(tf, bf, dt);
+            frontRight.StepTyre(tf, bf, dt);
+            rearLeft.StepTyre(tr, br, dt);
+            rearRight.StepTyre(tr, br, dt);
+
+            // ---- Locked parts make wheels turn together ----
+            if (rearLocker) LockPair(rearLeft, rearRight);
+            if (fourWd)
+            {
+                // Part-time transfer case: front and rear driveshafts are locked together.
+                float front = (frontLeft.Omega + frontRight.Omega) * 0.5f;
+                float rear = (rearLeft.Omega + rearRight.Omega) * 0.5f;
+                float shared = (front + rear) * 0.5f;
+                frontLeft.Omega += shared - front; frontRight.Omega += shared - front;
+                rearLeft.Omega += shared - rear; rearRight.Omega += shared - rear;
+            }
+
+            // ---- Air drag ----
+            Vector3 v = rb.linearVelocity;
+            rb.AddForce(-0.5f * 1.2f * dragArea * v.magnitude * v);
+        }
+
+        float TorqueAt(float rpm)
+        {
+            if (rpm <= torqueRpm[0]) return torqueNm[0];
+            for (int i = 1; i < torqueRpm.Length; i++)
+                if (rpm <= torqueRpm[i])
+                    return Mathf.Lerp(torqueNm[i - 1], torqueNm[i], (rpm - torqueRpm[i - 1]) / (torqueRpm[i] - torqueRpm[i - 1]));
+            return torqueNm[torqueNm.Length - 1];
+        }
+
+        void UpdateGearbox(float throttle, float wheelRpm, float shaftRpm, float dt)
+        {
+            inGearTime += dt;
+            if (shiftTimer > 0f) { shiftTimer -= dt; return; }
+            if (inGearTime < minTimeInGear) return;
+            if (Gear < 1) return;
+            float up = Mathf.Lerp(2000f, 5800f, throttle);
+            float down = Mathf.Lerp(1100f, 2800f, throttle);
+            int topGear = driveMode == DriveMode.FourLow ? Mathf.Min(maxGearInLow, gearRatios.Length) : gearRatios.Length;
+            if (Gear > topGear) { Gear = topGear; shiftTimer = shiftTime; return; }
+            if (wheelRpm > up && shaftRpm > up * 0.6f && Gear < topGear) { Gear++; shiftTimer = shiftTime; inGearTime = 0f; }
+            else if (shaftRpm < down && Gear > 1)
+            {
+                float rpmAfter = shaftRpm * gearRatios[Gear - 2] / gearRatios[Gear - 1];
+                if (rpmAfter < up * 0.9f) { Gear--; shiftTimer = shiftTime; inGearTime = 0f; }
+            }
+        }
+
+        void ApplyAckermann(float angle)
+        {
+            if (Mathf.Abs(angle) < 0.01f) { frontLeft.SteerAngle = frontRight.SteerAngle = 0f; return; }
+            float wheelbase = Vector3.Distance(frontLeft.transform.localPosition, rearLeft.transform.localPosition);
+            float track = Vector3.Distance(frontLeft.transform.localPosition, frontRight.transform.localPosition);
+            float r = wheelbase / Mathf.Tan(Mathf.Abs(angle) * Mathf.Deg2Rad);
+            float inner = Mathf.Atan(wheelbase / (r - track * 0.5f)) * Mathf.Rad2Deg;
+            float outer = Mathf.Atan(wheelbase / (r + track * 0.5f)) * Mathf.Rad2Deg;
+            float sign = Mathf.Sign(angle);
+            frontLeft.SteerAngle = sign * (angle > 0 ? outer : inner);
+            frontRight.SteerAngle = sign * (angle > 0 ? inner : outer);
+        }
+
+        void AntiRoll(RaycastWheel left, RaycastWheel right, float stiffness)
+        {
+            if (!left.Grounded && !right.Grounded) return;
+            float diff = (left.Compression - right.Compression) * stiffness;
+            Vector3 up = transform.up;
+            if (left.Grounded) rb.AddForceAtPosition(up * diff, left.transform.position);
+            if (right.Grounded) rb.AddForceAtPosition(-up * diff, right.transform.position);
+        }
+
+        static void LockPair(RaycastWheel a, RaycastWheel b)
+        {
+            float avg = (a.Omega + b.Omega) * 0.5f;
+            a.Omega = avg; b.Omega = avg;
+        }
+
+        /// <summary>Test helper until the winch exists: put the truck back on its wheels where it is.</summary>
+        public void Recover()
+        {
+            Vector3 pos = transform.position + Vector3.up * 1.5f;
+            if (Terrain.DeformableTerrain.Instance != null)
+                pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.Instance.SampleHeight(pos) + 1.2f);
+            Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            rb.position = pos;
+            rb.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+            foreach (var w in wheels) w.Omega = 0f;
+        }
+
+        public RaycastWheel[] Wheels => wheels;
+    }
+}

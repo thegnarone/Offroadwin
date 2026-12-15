@@ -1,0 +1,344 @@
+using Offroad.Soil;
+using Offroad.Terrain;
+using UnityEngine;
+
+namespace Offroad.Vehicle
+{
+    /// <summary>
+    /// One wheel: suspension, tyre and the tyre's fight with the soil.
+    /// The wheel is not a physics collider. Each physics step it feels the ground with 15 short rays
+    /// spread over the tyre's shape (so it rides over rocks and gets caught by rut walls), pushes the
+    /// truck up with a spring and damper, then works out grip and drag from the soil underneath.
+    /// It also presses ruts into the ground and digs when it spins.
+    /// This object sits where the wheel centre is when the suspension is fully compressed.
+    /// </summary>
+    public class RaycastWheel : MonoBehaviour
+    {
+        [Header("Tyre (size and pressure drive sinkage and grip)")]
+        public float radius = 0.407f;
+        public float width = 0.275f;
+        [Tooltip("Spin inertia of tyre, wheel, brake and axle share, kg m^2.")]
+        public float inertia = 2.2f;
+        [Tooltip("Inflation pressure, kPa (240 = 35 psi). Lower = presses less hard on soft ground.")]
+        public float tyrePressureKPa = 240f;
+        [Tooltip("Length of the tyre's flat contact patch on hard ground at normal load, metres.")]
+        public float flatPatchLength = 0.18f;
+        [Tooltip("Sideways grip per radian of slip angle, as a multiple of load.")]
+        public float corneringStiffness = 9f;
+
+        [Header("Suspension")]
+        public float travel = 0.25f;
+        public float springRate = 42000f;
+        public float bumpDamping = 3000f;
+        public float reboundDamping = 5200f;
+        public float bumpStopLength = 0.03f;
+        public float bumpStopRate = 400000f;
+
+        [Header("Brakes")]
+        public float maxBrakeTorque = 3500f;
+        public bool hasHandbrake;
+
+        [Header("Visual")]
+        public Transform visual;
+
+        // ---- Live state (read by the truck and the debug readout) ----
+        public bool Grounded { get; private set; }
+        public float Load { get; private set; }               // N, pushing into the ground
+        public float Extension { get; private set; }          // 0 = fully compressed, travel = hanging
+        public float Omega;                                   // wheel spin, rad/s
+        public float SteerAngle;                              // degrees
+        public float SlipRatio { get; private set; }
+        public float SlipAngleDeg { get; private set; }
+        public float Sinkage { get; private set; }            // m, how deep the soil lets this load sink
+        public float Traction { get; private set; }           // N, forward push from the ground
+        public float Resistance { get; private set; }         // N, rolling drag (tyre + soil)
+        public float GripLimit { get; private set; }          // N, most force the ground can give right now
+        public string Surface { get; private set; } = "-";
+        public Vector3 ContactPoint { get; private set; }
+        public Vector3 ContactNormal { get; private set; }
+        public float Compression => travel - Extension;
+
+        static readonly float[] AlongSamples = { -0.65f, -0.35f, 0f, 0.35f, 0.65f };
+        static readonly float[] AcrossSamples = { -0.4f, 0f, 0.4f };
+        static readonly RaycastHit[] HitBuffer = new RaycastHit[8];
+        static readonly SoilParams HardSurface = new SoilParams { tyreFriction = 0.85f, tyreRolling = 0.015f };
+        const float CastAbove = 0.5f;
+
+        Rigidbody rb;
+        Rigidbody groundBody;
+        bool onDeformable;
+        Vector3 steeredForward;
+        float prevCompression;
+        float spinAngle;
+        readonly float[] rayExt = new float[15];
+        readonly RaycastHit[] rayHits = new RaycastHit[15];
+
+        public void Init(Rigidbody body) => rb = body;
+
+        /// <summary>Step 1: find the ground and push the truck up. Call for all wheels before StepTyre.</summary>
+        public void StepSuspension(float dt)
+        {
+            Transform body = rb.transform;
+            Vector3 up = body.up;
+            steeredForward = Quaternion.AngleAxis(SteerAngle, up) * body.forward;
+            Vector3 right = Vector3.Cross(up, steeredForward);
+            Vector3 mount = transform.position;
+            float maxDist = CastAbove + travel + radius + 0.15f;
+
+            float bestL = float.MaxValue;
+            Vector3 pointSum = Vector3.zero, normalSum = Vector3.zero;
+            int contactCount = 0;
+            Collider bestCollider = null;
+
+            // First pass: find the highest contact (smallest extension).
+            float[] ls = rayExt;
+            RaycastHit[] hs = rayHits;
+            int k = 0;
+            foreach (float a01 in AlongSamples)
+            foreach (float w01 in AcrossSamples)
+            {
+                float a = a01 * radius, w = w01 * width;
+                Vector3 origin = mount + steeredForward * a + right * w + up * CastAbove;
+                ls[k] = float.MaxValue;
+                if (CastNearest(origin, -up, maxDist, out RaycastHit hit))
+                {
+                    float drop = Mathf.Sqrt(radius * radius - a * a);
+                    ls[k] = hit.distance - CastAbove - drop;
+                    hs[k] = hit;
+                    if (ls[k] < bestL) { bestL = ls[k]; bestCollider = hit.collider; }
+                }
+                k++;
+            }
+
+            if (bestL > travel)
+            {
+                Grounded = false;
+                Extension = travel;
+                Load = 0f;
+                prevCompression = 0f;
+                groundBody = null;
+                onDeformable = false;
+                return;
+            }
+
+            // Average the contacts that are (nearly) touching: gives a contact point and a ground normal
+            // that tilts when a tyre edge rides up a rut wall or rock.
+            for (int i = 0; i < 15; i++)
+            {
+                if (ls[i] > bestL + 0.015f) continue;
+                pointSum += hs[i].point;
+                normalSum += hs[i].normal;
+                contactCount++;
+            }
+            ContactPoint = pointSum / contactCount;
+            Vector3 n = normalSum.normalized;
+            ContactNormal = n;
+            Grounded = true;
+            groundBody = bestCollider.attachedRigidbody;
+            onDeformable = DeformableTerrain.Instance != null && DeformableTerrain.Instance.IsMyCollider(bestCollider);
+
+            float penetration = Mathf.Max(0f, -bestL);
+            Extension = Mathf.Clamp(bestL, 0f, travel);
+            float x = travel - Extension;
+
+            float spring = springRate * x;
+            float stopStart = travel - bumpStopLength;
+            if (x > stopStart) spring += bumpStopRate * (x - stopStart);
+            spring += bumpStopRate * penetration * 2f;
+
+            float v = (x - prevCompression) / dt;
+            prevCompression = x;
+            float damper = v > 0f ? bumpDamping * v : reboundDamping * v;
+
+            float f = Mathf.Max(0f, spring + damper);
+            float upDot = Mathf.Max(Vector3.Dot(n, up), 0.4f);
+            Load = f / upDot;
+            Vector3 force = n * Load;
+            rb.AddForceAtPosition(force, ContactPoint);
+            if (groundBody != null) groundBody.AddForceAtPosition(-force, ContactPoint);
+        }
+
+        /// <summary>Step 2: spin the wheel with drive and brake torque, and get grip and drag from the ground.</summary>
+        public void StepTyre(float driveTorque, float brakeTorque, float dt)
+        {
+            if (!Grounded)
+            {
+                Omega += driveTorque / inertia * dt;
+                Omega = FrictionTowardZero(Omega, brakeTorque + 5f, dt);
+                SlipRatio = 0f; SlipAngleDeg = 0f; Traction = 0f; Resistance = 0f; Sinkage = 0f; GripLimit = 0f;
+                Surface = "air";
+                return;
+            }
+
+            Vector3 n = ContactNormal;
+            Vector3 fwd = Vector3.ProjectOnPlane(steeredForward, n).normalized;
+            Vector3 side = Vector3.Cross(n, fwd);
+            Vector3 vel = rb.GetPointVelocity(ContactPoint);
+            if (groundBody != null) vel -= groundBody.GetPointVelocity(ContactPoint);
+            float vx = Vector3.Dot(vel, fwd);
+            float vy = Vector3.Dot(vel, side);
+
+            float W = Load;
+            float WkN = W * 0.001f;
+            float patch = flatPatchLength * Mathf.Sqrt(Mathf.Clamp(W / 5500f, 0.2f, 2.5f));
+
+            // ---- Soil under the tyre ----
+            SoilParams s = HardSurface;
+            float z0 = 0f, zNew = 0f, toBase = 0f, contactLen = patch;
+            DeformableTerrain terrain = onDeformable ? DeformableTerrain.Instance : null;
+            if (terrain != null)
+            {
+                // Read the soil just ahead of the tyre: that is the ground about to be pressed.
+                float dir = Mathf.Abs(vx) > 0.05f ? Mathf.Sign(vx) : 0f;
+                Vector3 lead = ContactPoint + fwd * (dir * (patch * 0.5f + terrain.Grid.Cell));
+                SoilSample sample = terrain.SampleSoil(lead);
+                s = sample.Soil;
+                toBase = sample.DepthToBase;
+                float pMax = tyrePressureKPa * 1.15f + 25f; // carcass stiffness adds a little to inflation pressure
+                // Hard landings briefly multiply the load; past half the tyre's radius the axle and body take over.
+                z0 = Mathf.Min(SoilModel.Sinkage(s, Mathf.Min(WkN, 15f), radius, width, pMax), radius * 0.45f);
+                zNew = Mathf.Clamp(z0 - sample.Packed, 0f, toBase);
+                contactLen = SoilModel.ContactLength(radius, z0, patch);
+                Surface = sample.Name;
+            }
+            else Surface = groundBody != null ? "object" : "hard";
+            Sinkage = z0;
+
+            // ---- Rolling drag: tyre flexing + compacting new soil + a little rut-wall drag + soil heaped in front ----
+            float soilDragKN = 0f;
+            if (terrain != null)
+            {
+                soilDragKN = SoilModel.CompactionResistance(s, width, zNew)
+                           + 0.1f * SoilModel.CompactionResistance(s, width, z0)
+                           + SoilModel.BulldozeResistance(s, width, z0);
+            }
+            float tyreDrag = W * s.tyreRolling;
+            float soilDrag = Mathf.Min(soilDragKN * 1000f, W * 0.6f);
+            Resistance = tyreDrag + soilDrag;
+
+            // ---- Spin the wheel ----
+            Omega += driveTorque / inertia * dt;
+            Omega = FrictionTowardZero(Omega, brakeTorque, dt);
+
+            // ---- Grip ----
+            float wr = Omega * radius;
+            float slipV = wr - vx;
+            float denom = Mathf.Max(Mathf.Max(Mathf.Abs(wr), Mathf.Abs(vx)), 1f);
+            SlipRatio = slipV / denom;
+            float alpha = Mathf.Atan2(vy, Mathf.Max(Mathf.Abs(vx), 0.5f));
+            SlipAngleDeg = alpha * Mathf.Rad2Deg;
+
+            float mShare = Mathf.Max(W / 9.81f, rb.mass * 0.04f);
+            float fxStick = slipV / ((1f / mShare + radius * radius / inertia) * dt);
+            float fyStick = -vy * mShare / dt;
+            float fyTyre = -corneringStiffness * W * alpha;
+            float fx = fxStick;
+            float fy = Mathf.Abs(fyTyre) < Mathf.Abs(fyStick) ? fyTyre : fyStick;
+
+            float tanA = Mathf.Tan(Mathf.Min(Mathf.Abs(alpha), 1.2f));
+            float slipMag = Mathf.Min(1f, Mathf.Sqrt(SlipRatio * SlipRatio + tanA * tanA));
+            float cap = s.tyreFriction * W * SoilModel.TyreSlipCurve(slipMag);
+            if (terrain != null)
+            {
+                float soilCap = SoilModel.ShearStrength(s, width * contactLen, WkN) * 1000f
+                              * SoilModel.SlipFactor(Mathf.Max(slipMag, 0.04f), contactLen, s.shearK);
+                cap = Mathf.Min(cap, soilCap);
+            }
+            GripLimit = cap;
+            float mag = Mathf.Sqrt(fx * fx + fy * fy);
+            if (mag > cap && mag > 0f) { float scale = cap / mag; fx *= scale; fy *= scale; }
+
+            Traction = fx;
+            // Rolling drag acts on the truck against its motion. Up to its full size it also holds a
+            // stopped truck still, but it never pushes the truck backwards.
+            // Soil drag is the work of pressing a new rut, so it only acts while rolling; a stopped tyre
+            // sitting in its hole is held by the hole's shape instead (the rays feel the rut's front wall).
+            float roll = -Mathf.Clamp(vx * mShare / dt, -tyreDrag, tyreDrag)
+                         - Mathf.Sign(vx) * soilDrag * Mathf.Clamp01(Mathf.Abs(vx) / 0.5f);
+            Vector3 force = fwd * (fx + roll) + side * fy;
+            rb.AddForceAtPosition(force, ContactPoint);
+            if (groundBody != null) groundBody.AddForceAtPosition(-force, ContactPoint);
+            Omega -= fx * radius / inertia * dt;
+
+            // ---- Change the ground ----
+            if (terrain != null) Deform(terrain, s, fwd, vx, z0, zNew, toBase, patch, dt);
+        }
+
+        void Deform(DeformableTerrain terrain, in SoilParams s, Vector3 fwd, float vx, float z0, float zNew,
+                    float toBase, float patch, float dt)
+        {
+            Vector2 heading = new Vector2(fwd.x, fwd.z);
+            if (heading.sqrMagnitude < 1e-4f) return;
+            heading.Normalize();
+            float travelled = Mathf.Abs(vx) * dt;
+
+            // Rut: the soil gives way as the tyre rolls onto it (fast), or slowly creeps if parked.
+            if (zNew > 0.0005f)
+            {
+                float rate = Mathf.Clamp01(travelled / Mathf.Max(patch * 0.5f, 0.05f) + dt * 1.5f);
+                Vector3 centre = ContactPoint - fwd * (Mathf.Sign(vx) * travelled * 0.5f);
+                terrain.ApplyStamp(new TerrainStamp
+                {
+                    Kind = StampKind.Rut,
+                    Center = centre,
+                    Forward = heading,
+                    Length = Mathf.Max(patch, travelled + patch * 0.5f),
+                    Width = width,
+                    Amount = zNew * rate,
+                    Limit = z0,
+                    SideFraction = s.displaced,
+                    SoilLayer = -1,
+                });
+            }
+
+            // Spinning: a tyre turning faster than the ground moves digs itself down and throws soil back.
+            float wr = Omega * radius;
+            float excessSlip = Mathf.Abs(wr - vx) - 0.2f * Mathf.Abs(wr);
+            if (s.excavation > 0f && excessSlip > 0f && toBase > 0.002f)
+            {
+                float dig = Mathf.Min(s.excavation * excessSlip * dt, toBase);
+                Vector2 throwDir = heading * Mathf.Sign(wr);
+                terrain.ApplyStamp(new TerrainStamp
+                {
+                    Kind = StampKind.Spin,
+                    Center = ContactPoint,
+                    Forward = throwDir,
+                    Length = patch,
+                    Width = width,
+                    Amount = dig,
+                    SideFraction = 0.3f,
+                    BackFraction = 0.6f,
+                    SoilLayer = -1,
+                });
+            }
+        }
+
+        bool CastNearest(Vector3 origin, Vector3 dir, float maxDist, out RaycastHit best)
+        {
+            int count = Physics.RaycastNonAlloc(origin, dir, HitBuffer, maxDist, ~0, QueryTriggerInteraction.Ignore);
+            best = default;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                if (HitBuffer[i].rigidbody == rb) continue;
+                if (HitBuffer[i].distance < bestDist) { bestDist = HitBuffer[i].distance; best = HitBuffer[i]; }
+            }
+            return bestDist < float.MaxValue;
+        }
+
+        float FrictionTowardZero(float omega, float torque, float dt)
+        {
+            float d = torque / inertia * dt;
+            if (Mathf.Abs(omega) <= d) return 0f;
+            return omega - Mathf.Sign(omega) * d;
+        }
+
+        void Update()
+        {
+            if (visual == null) return;
+            spinAngle = Mathf.Repeat(spinAngle + Omega * Mathf.Rad2Deg * Time.deltaTime, 360f);
+            visual.localPosition = Vector3.down * Extension;
+            visual.localRotation = Quaternion.Euler(0f, SteerAngle, 0f) * Quaternion.Euler(spinAngle, 0f, 0f);
+        }
+    }
+}

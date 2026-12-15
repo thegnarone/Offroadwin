@@ -1,0 +1,93 @@
+using Offroad.Terrain;
+using UnityEngine;
+
+namespace Offroad.Player
+{
+    /// <summary>
+    /// Quick dig/fill tool for testing (press T). Left mouse digs, right mouse fills with loose dirt,
+    /// scroll changes the size. Uses the same stamps as everything else, so it's the start of the
+    /// shovel/blade and of player-built paths later.
+    /// </summary>
+    public class TerrainTool : MonoBehaviour
+    {
+        public ChaseCamera chaseCamera;
+        public float radius = 2f;
+        public float minRadius = 0.5f, maxRadius = 8f;
+        [Tooltip("Metres per second at the centre of the brush.")]
+        public float rate = 0.6f;
+        [Tooltip("Terrain layer that filled soil is painted as.")]
+        public int fillLayer = 1;
+
+        public bool Active { get; private set; }
+        public bool HasTarget { get; private set; }
+        public Vector3 TargetPoint { get; private set; }
+
+        LineRenderer ring;
+        Camera cam;
+
+        void Start()
+        {
+            cam = Camera.main;
+            var go = new GameObject("ToolRing");
+            go.transform.SetParent(transform, false);
+            ring = go.AddComponent<LineRenderer>();
+            ring.loop = true;
+            ring.positionCount = 48;
+            ring.widthMultiplier = 0.08f;
+            ring.useWorldSpace = true;
+            var shader = Shader.Find("HDRP/Unlit");
+            if (shader != null)
+            {
+                var m = new Material(shader);
+                m.SetColor("_UnlitColor", new Color(1f, 0.75f, 0.2f));
+                ring.material = m;
+            }
+            ring.enabled = false;
+        }
+
+        void Update()
+        {
+            var input = InputReader.Instance;
+            var ground = DeformableTerrain.Instance;
+            if (input == null || ground == null) return;
+
+            if (input.ToolPressed) Active = !Active;
+            if (chaseCamera != null) chaseCamera.FreeCursor = Active;
+            ring.enabled = false;
+            HasTarget = false;
+            if (!Active) return;
+
+            radius = Mathf.Clamp(radius + input.Zoom * 4f, minRadius, maxRadius);
+
+            Ray ray = cam.ScreenPointToRay(input.Pointer);
+            if (!ground.Collider.Raycast(ray, out RaycastHit hit, 500f)) return;
+            HasTarget = true;
+            TargetPoint = hit.point;
+            DrawRing(ground, hit.point);
+
+            bool dig = input.Primary, fill = input.Secondary;
+            if (dig == fill) return;
+            ground.ApplyStamp(new TerrainStamp
+            {
+                Kind = dig ? StampKind.Dig : StampKind.Fill,
+                Center = hit.point,
+                Width = radius,
+                Amount = rate * Time.deltaTime,
+                SoilLayer = dig ? -1 : fillLayer,
+                PaintStrength = 0.1f,
+            });
+        }
+
+        void DrawRing(DeformableTerrain ground, Vector3 c)
+        {
+            ring.enabled = true;
+            for (int i = 0; i < ring.positionCount; i++)
+            {
+                float a = i / (float)ring.positionCount * Mathf.PI * 2f;
+                Vector3 p = c + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * radius;
+                p.y = ground.SampleHeight(p) + 0.06f;
+                ring.SetPosition(i, p);
+            }
+        }
+    }
+}

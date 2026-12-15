@@ -1,0 +1,66 @@
+using Offroad.Terrain;
+using UnityEngine;
+
+namespace Offroad.Player
+{
+    /// <summary>Orbit camera around the truck. Mouse/right stick looks around, scroll zooms,
+    /// and it swings back behind the truck when you drive and leave the mouse alone.</summary>
+    public class ChaseCamera : MonoBehaviour
+    {
+        public Transform target;
+        public Vector3 pivotOffset = new Vector3(0f, 1.6f, 0f);
+        public float distance = 9f;
+        public float minDistance = 4f, maxDistance = 25f;
+        public float pitch = 14f;
+        public float returnDelay = 1.5f;
+        public float returnSpeed = 2.5f;
+
+        float yaw;
+        float idle;
+        public bool FreeCursor { get; set; }
+
+        void Start()
+        {
+            if (target != null) yaw = target.eulerAngles.y;
+        }
+
+        void LateUpdate()
+        {
+            if (target == null) return;
+            var input = InputReader.Instance;
+            Vector2 look = input != null && !FreeCursor ? input.Look : Vector2.zero;
+            float zoom = input != null && !FreeCursor ? input.Zoom : 0f;
+
+            Cursor.lockState = FreeCursor ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = FreeCursor;
+
+            if (look.sqrMagnitude > 0.0001f) { yaw += look.x; pitch = Mathf.Clamp(pitch - look.y, -10f, 70f); idle = 0f; }
+            else idle += Time.deltaTime;
+            distance = Mathf.Clamp(distance * (1f - zoom), minDistance, maxDistance);
+
+            // Swing back behind the truck while driving.
+            var rb = target.GetComponent<Rigidbody>();
+            float speed = rb != null ? rb.linearVelocity.magnitude : 0f;
+            if (idle > returnDelay && speed > 2f)
+            {
+                Vector3 vel = rb.linearVelocity; vel.y = 0f;
+                float travelYaw = Vector3.Dot(vel, target.forward) >= 0f ? target.eulerAngles.y : target.eulerAngles.y + 180f;
+                yaw = Mathf.LerpAngle(yaw, travelYaw, 1f - Mathf.Exp(-returnSpeed * Time.deltaTime));
+            }
+
+            Vector3 pivot = target.position + pivotOffset;
+            Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+            Vector3 wanted = pivot - rot * Vector3.forward * distance;
+
+            // Don't go through hills or below the ground.
+            Vector3 dir = wanted - pivot;
+            if (Physics.SphereCast(pivot, 0.3f, dir.normalized, out RaycastHit hit, dir.magnitude, ~0, QueryTriggerInteraction.Ignore)
+                && hit.rigidbody != rb)
+                wanted = pivot + dir.normalized * Mathf.Max(hit.distance - 0.1f, 1f);
+            if (DeformableTerrain.Instance != null)
+                wanted.y = Mathf.Max(wanted.y, DeformableTerrain.Instance.SampleHeight(wanted) + 0.5f);
+
+            transform.SetPositionAndRotation(wanted, Quaternion.LookRotation(pivot - wanted, Vector3.up));
+        }
+    }
+}

@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a01682adf5ef7841bf61a2ea27c13b0, type: 3}
+  m_Name: GrassTopsoil
+  m_EditorClassIdentifier: Offroad.Runtime::Offroad.Soil.SoilType
+  n: 0.3
+  kc: 12
+  kphi: 2500
+  cohesionKPa: 30
+  frictionAngleDeg: 22
+  shearModulusK: 0.025
+  treadBite: 1.3
+  tyreFriction: 0.75
+  tyreRollingResistance: 0.025
+  layerDepth: 0.25
+  displacedFraction: 0.2
+  excavationRate: 0.006
+  bulldozeFactor: 0
+  rutRepaintLayer: 1

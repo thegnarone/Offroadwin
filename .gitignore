@@ -1,0 +1,22 @@
+# Unity generated
+OffroadPrototype/[Ll]ibrary/
+OffroadPrototype/[Tt]emp/
+OffroadPrototype/[Oo]bj/
+OffroadPrototype/[Bb]uild/
+OffroadPrototype/[Bb]uilds/
+OffroadPrototype/[Ll]ogs/
+OffroadPrototype/[Uu]ser[Ss]ettings/
+OffroadPrototype/MemoryCaptures/
+OffroadPrototype/*.csproj
+OffroadPrototype/*.sln
+OffroadPrototype/*.slnx
+OffroadPrototype/*.user
+OffroadPrototype/.vs/
+OffroadPrototype/.idea/
+OffroadPrototype/*.pidb.meta
+OffroadPrototype/*.pdb.meta
+OffroadPrototype/crashlytics-build.properties
+# Local logs from command-line runs
+logs/
+*.tmp
+.DS_Store

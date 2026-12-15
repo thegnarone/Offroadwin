@@ -1,0 +1,12 @@
+{
+    "name": "Offroad.Editor",
+    "rootNamespace": "Offroad.EditorTools",
+    "references": [
+        "Offroad.Runtime",
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.HighDefinition.Runtime",
+        "Unity.RenderPipelines.HighDefinition.Editor"
+    ],
+    "includePlatforms": [ "Editor" ]
+}

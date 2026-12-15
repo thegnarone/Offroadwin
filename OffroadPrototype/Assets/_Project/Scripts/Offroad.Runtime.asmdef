@@ -1,0 +1,6 @@
+{
+    "name": "Offroad.Runtime",
+    "rootNamespace": "Offroad",
+    "references": [ "Unity.InputSystem" ],
+    "autoReferenced": true
+}
