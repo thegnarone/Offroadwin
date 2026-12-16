@@ -45,6 +45,7 @@ namespace Offroad.World
             PlacePosts();
             PlaceDrop2Props();
             AddWater();
+            AddEdgeWalls();
             RegisterPlaces();
             LastBuildSeconds = (float)watch.Elapsed.TotalSeconds;
             Debug.Log($"[Sandbox] built 4 tiles in {LastBuildSeconds:0.0} s");
@@ -403,6 +404,27 @@ namespace Offroad.World
         }
 
         /// <summary>The ford's water: drag for trucks, and a flat surface to see.</summary>
+        /// <summary>Walls just outside the map's raised rim, so trucks can't drive off the edge.</summary>
+        void AddEdgeWalls()
+        {
+            var holder = new GameObject("Edge walls").transform;
+            const float size = SandboxLayout.Size, thick = 2f, bottom = 0f, top = 34f;
+            void Wall(string name, Vector3 centre, Vector3 scale)
+            {
+                var w = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                w.name = name;
+                w.transform.SetParent(holder, false);
+                w.transform.position = centre;
+                w.transform.localScale = scale;
+                if (ramp != null) w.GetComponent<Renderer>().sharedMaterial = ramp;
+            }
+            float cy = (bottom + top) * 0.5f, h = top - bottom, len = size + thick * 2f;
+            Wall("West wall", new Vector3(-thick * 0.5f, cy, size * 0.5f), new Vector3(thick, h, len));
+            Wall("East wall", new Vector3(size + thick * 0.5f, cy, size * 0.5f), new Vector3(thick, h, len));
+            Wall("South wall", new Vector3(size * 0.5f, cy, -thick * 0.5f), new Vector3(len, h, thick));
+            Wall("North wall", new Vector3(size * 0.5f, cy, size + thick * 0.5f), new Vector3(len, h, thick));
+        }
+
         void AddWater()
         {
             Offroad.Terrain.Water.Clear();

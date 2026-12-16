@@ -68,7 +68,7 @@ namespace Offroad.Terrain
         TerrainData data, source;
         float baseY, sizeY;
         bool lodPending;
-        float lodTimer;
+        float lodTimer, lodWaited;
 
         // ------------------------------------------------------------ finding the ground
 
@@ -322,13 +322,16 @@ namespace Offroad.Terrain
         {
             if (!lodPending) return;
             lodTimer += Time.deltaTime;
-            if (lodTimer >= lodRefreshInterval)
+            lodWaited += Time.deltaTime;
+            // Also refresh while the ground never stops changing (two trucks driving), or it would never catch up.
+            if (lodTimer >= lodRefreshInterval || lodWaited >= 8f)
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 data.SyncHeightmap();
                 SyncMs += sw.Elapsed.TotalMilliseconds; SyncCount++;
                 lodPending = false;
                 lodTimer = 0f;
+                lodWaited = 0f;
             }
         }
 
