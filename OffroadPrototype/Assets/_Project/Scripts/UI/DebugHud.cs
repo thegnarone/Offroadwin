@@ -1,5 +1,6 @@
 using Offroad.Player;
 using Offroad.Vehicle;
+using Offroad.World;
 using UnityEngine;
 
 namespace Offroad.UI
@@ -34,9 +35,10 @@ namespace Offroad.UI
             if (sw != null)
             {
                 truck = sw.Current;
-                if (truck == null) { OnFootGui(sw); return; }
+                if (truck == null) { if (sw.player != null) AreaGui(sw.player.transform.position); OnFootGui(sw); return; }
             }
             if (truck == null) return;
+            AreaGui(truck.transform.position);
 
             string mode = truck.driveMode switch
             {
@@ -71,7 +73,7 @@ namespace Offroad.UI
                 const string help =
                     "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
                     "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels    E  get out\n" +
-                    "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu    H  hide help";
+                    "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu (Places: teleports)    H  hide help";
                 GUI.Box(new Rect(12, Screen.height - 82, 760, 70), help, box);
             }
         }
@@ -84,7 +86,15 @@ namespace Offroad.UI
             if (showHelp)
                 GUI.Box(new Rect(12, Screen.height - 60, 760, 48),
                     "WASD  walk    Shift  run    Space  jump    E  get in a truck    Mouse  look    Scroll  zoom\n" +
-                    "T  dig/fill tool    F2  dev menu    H  hide help", box);
+                    "T  dig/fill tool    F2  dev menu (Places: teleports)    H  hide help", box);
+        }
+
+        void AreaGui(Vector3 p)
+        {
+            if (!MapPoints.AreaAt(p, out var a)) return;
+            string text = string.IsNullOrEmpty(a.note) ? a.name : a.name + "\n" + a.note;
+            float w = 520f, h = string.IsNullOrEmpty(a.note) ? 32f : 54f;
+            GUI.Box(new Rect((Screen.width - w) * 0.5f, 12, w, h), text, box);
         }
 
         static string Trim(string s) => string.IsNullOrEmpty(s) ? "-" : (s.Length > 10 ? s.Substring(0, 10) : s);

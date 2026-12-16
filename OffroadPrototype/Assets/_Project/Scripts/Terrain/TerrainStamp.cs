@@ -10,7 +10,7 @@ namespace Offroad.Terrain
         Spin,
         /// <summary>Shovel/blade digging a round area, Amount metres at the centre. Soil underneath becomes loose.</summary>
         Dig,
-        /// <summary>Dumping soil on a round area, Amount metres at the centre. New soil is loose and painted with SoilLayer.</summary>
+        /// <summary>Dumping soil on a round area, Amount metres at the centre. New soil is loose, painted with SoilLayer and becomes NewSoil.</summary>
         Fill,
         /// <summary>Paints a soil type without changing height (for player-built paths and pads later).</summary>
         Paint,
@@ -45,5 +45,7 @@ namespace Offroad.Terrain
         public int SoilLayer;
         /// <summary>Paint strength 0..1 per application.</summary>
         public float PaintStrength;
+        /// <summary>Fill/Paint: soil the ground becomes, as its index in the map's soil list plus one (0 = leave the soil as it is).</summary>
+        public int NewSoil;
     }
 }

@@ -50,8 +50,7 @@ namespace Offroad.Player
         void Update()
         {
             var input = InputReader.Instance;
-            var ground = DeformableTerrain.Instance;
-            if (input == null || ground == null) return;
+            if (input == null || DeformableTerrain.All.Count == 0) return;
 
             if (input.ToolPressed) Active = !Active;
             if (chaseCamera != null) chaseCamera.FreeCursor = Active;
@@ -62,14 +61,16 @@ namespace Offroad.Player
             radius = Mathf.Clamp(radius + input.Zoom * 4f, minRadius, maxRadius);
 
             Ray ray = cam.ScreenPointToRay(input.Pointer);
-            if (!ground.Collider.Raycast(ray, out RaycastHit hit, 500f)) return;
+            if (!Physics.Raycast(ray, out RaycastHit hit, 500f, ~0, QueryTriggerInteraction.Ignore)) return;
+            var ground = DeformableTerrain.ForCollider(hit.collider);
+            if (ground == null) return;
             HasTarget = true;
             TargetPoint = hit.point;
             DrawRing(ground, hit.point);
 
             bool dig = input.Primary, fill = input.Secondary;
             if (dig == fill) return;
-            ground.ApplyStamp(new TerrainStamp
+            DeformableTerrain.ApplyStampAll(new TerrainStamp
             {
                 Kind = dig ? StampKind.Dig : StampKind.Fill,
                 Center = hit.point,
@@ -87,7 +88,7 @@ namespace Offroad.Player
             {
                 float a = i / (float)ring.positionCount * Mathf.PI * 2f;
                 Vector3 p = c + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * radius;
-                p.y = ground.SampleHeight(p) + 0.06f;
+                p.y = DeformableTerrain.HeightAt(p, c.y) + 0.06f;
                 ring.SetPosition(i, p);
             }
         }

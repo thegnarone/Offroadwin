@@ -26,4 +26,7 @@ MonoBehaviour:
   displacedFraction: 0.2
   excavationRate: 0.002
   bulldozeFactor: 0
+  baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
+  textureLayer: 0
+  feel: Slippery on climbs; ruts tear it down to dirt.
   rutRepaintLayer: 1

@@ -26,4 +26,7 @@ MonoBehaviour:
   displacedFraction: 0.15
   excavationRate: 0.001
   bulldozeFactor: 0
+  baseSoil: {fileID: 11400000}
+  textureLayer: 1
+  feel: Firm base soil under the soft layers.
   rutRepaintLayer: -1

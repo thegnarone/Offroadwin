@@ -57,7 +57,7 @@ namespace Offroad.Tests
         {
             var g = new GroundGrid(65, 8f, Vector2.zero, 32, 2);
             for (int i = 0; i < g.Height.Length; i++) { g.Height[i] = 10f; g.Hardpan[i] = 9.5f; }
-            for (int i = 0; i < g.Alpha.Length; i += 2) g.Alpha[i] = 1f;
+            for (int i = 0; i < g.Alpha.Length; i += 2) g.Alpha[i] = 255;
             return g;
         }
 

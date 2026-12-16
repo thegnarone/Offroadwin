@@ -92,7 +92,7 @@ namespace Offroad.Player
             {
                 float sideDist = side == -t.forward ? 3.8f : 1.7f;
                 Vector3 p = t.position + side * sideDist + t.forward * (side == -t.forward ? 0f : 0.4f);
-                float ground = DeformableTerrain.Instance != null ? DeformableTerrain.Instance.SampleHeight(p) : t.position.y;
+                float ground = DeformableTerrain.HeightAt(p, t.position.y);
                 p.y = Mathf.Max(ground, t.position.y - 1f) + 0.05f;
                 bool blocked = Physics.CheckCapsule(p + up * 0.4f, p + up * 1.5f, 0.35f, ~0, QueryTriggerInteraction.Ignore);
                 if (!blocked) return p;
@@ -142,7 +142,7 @@ namespace Offroad.Player
             {
                 Transform t = main.transform;
                 Vector3 pos = t.position - t.right * 7f;
-                if (DeformableTerrain.Instance != null) pos.y = DeformableTerrain.Instance.SampleHeight(pos) + 0.6f;
+                if (DeformableTerrain.At(pos) != null) pos.y = DeformableTerrain.HeightAt(pos) + 0.6f;
                 var second = Instantiate(main, pos, t.rotation);
                 second.name = "Pickup (mud build)";
                 second.displayName = "Mud build";

@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a01682adf5ef7841bf61a2ea27c13b0, type: 3}
+  m_Name: Hardpack
+  m_EditorClassIdentifier: Offroad.Runtime::Offroad.Soil.SoilType
+  n: 0.6
+  kc: 20
+  kphi: 6000
+  cohesionKPa: 70
+  frictionAngleDeg: 32
+  shearModulusK: 0.01
+  treadBite: 1.15
+  tyreFriction: 0.75
+  tyreRollingResistance: 0.022
+  stickiness: 0.1
+  layerDepth: 0.03
+  displacedFraction: 0.1
+  excavationRate: 0.0003
+  bulldozeFactor: 0
+  baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
+  textureLayer: 1
+  feel: Firm dirt road. Good grip, faint tracks, nothing gets stuck.
+  rutRepaintLayer: -1

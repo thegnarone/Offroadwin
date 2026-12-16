@@ -83,8 +83,7 @@ namespace Offroad.Player
             if (Physics.SphereCast(pivot, 0.3f, dir.normalized, out RaycastHit hit, dir.magnitude, ~0, QueryTriggerInteraction.Ignore)
                 && (rb != null ? hit.rigidbody != rb : hit.transform != target))
                 wanted = pivot + dir.normalized * Mathf.Max(hit.distance - 0.1f, 1f);
-            if (DeformableTerrain.Instance != null)
-                wanted.y = Mathf.Max(wanted.y, DeformableTerrain.Instance.SampleHeight(wanted) + 0.5f);
+            wanted.y = Mathf.Max(wanted.y, DeformableTerrain.HeightAt(wanted) + 0.5f);
 
             transform.SetPositionAndRotation(wanted, Quaternion.LookRotation(pivot - wanted, Vector3.up));
         }

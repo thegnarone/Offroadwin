@@ -27,6 +27,25 @@ namespace Offroad.EditorTools
             }
         }
 
+        /// <summary>Makes the extra sandbox surfaces (gravel, pavement, sand, rock, snow) if they are not there yet.</summary>
+        public static void GenerateSandboxSet()
+        {
+            Directory.CreateDirectory(Folder);
+            var made = new System.Collections.Generic.List<string>();
+            void One(string n, ColorFn fn, float bump) { if (File.Exists($"{Folder}/{n}_Albedo.png")) return; Make(n, fn, bump); made.Add(n); }
+            One("Gravel", GravelColor, 2.6f);
+            One("Pavement", PavementColor, 0.6f);
+            One("Sand", SandColor, 0.9f);
+            One("Rock", RockColor, 2.4f);
+            One("Snow", SnowColor, 0.5f);
+            AssetDatabase.Refresh();
+            foreach (var n in made)
+            {
+                SetImport($"{Folder}/{n}_Albedo.png", false);
+                SetImport($"{Folder}/{n}_Normal.png", true);
+            }
+        }
+
         delegate Color ColorFn(float u, float v, out float height);
 
         static void Make(string name, ColorFn fn, float bumpStrength)
@@ -111,6 +130,59 @@ namespace Offroad.EditorTools
             Color c = Color.Lerp(new Color(0.22f, 0.16f, 0.10f), new Color(0.30f, 0.23f, 0.15f), big);
             c = Color.Lerp(c, new Color(0.12f, 0.09f, 0.06f), wet * 0.8f) * (0.9f + 0.2f * fine);
             height = big * 0.5f + fine * 0.3f - wet * 0.5f;
+            return c;
+        }
+
+        static Color GravelColor(float u, float v, out float height)
+        {
+            float big = Fbm(u, v, 4, 4, 151);
+            float stones = Pebbles(u, v, 90, 157);
+            float small = Pebbles(u, v, 200, 163);
+            float tone = Fbm(u, v, 128, 2, 167);
+            Color baseCol = Color.Lerp(new Color(0.40f, 0.37f, 0.33f), new Color(0.52f, 0.49f, 0.44f), big);
+            Color c = Color.Lerp(baseCol * 0.8f, new Color(0.58f, 0.56f, 0.52f) * (0.8f + 0.4f * tone), Mathf.Max(stones, small * 0.7f));
+            height = stones * 0.9f + small * 0.5f + big * 0.2f;
+            return c;
+        }
+
+        static Color PavementColor(float u, float v, out float height)
+        {
+            float big = Fbm(u, v, 3, 4, 171);
+            float grain = Fbm(u, v, 256, 2, 173);
+            float chips = Pebbles(u, v, 160, 179);
+            Color c = Color.Lerp(new Color(0.16f, 0.16f, 0.17f), new Color(0.24f, 0.24f, 0.24f), big) * (0.85f + 0.3f * grain);
+            c = Color.Lerp(c, new Color(0.36f, 0.35f, 0.34f), chips * 0.6f);
+            height = grain * 0.4f + chips * 0.4f;
+            return c;
+        }
+
+        static Color SandColor(float u, float v, out float height)
+        {
+            float big = Fbm(u, v, 3, 4, 181);
+            float ripples = 0.5f + 0.5f * Mathf.Sin((v * 22f + Fbm(u, v, 4, 3, 187) * 3f) * Mathf.PI * 2f);
+            float grain = Fbm(u, v, 256, 2, 191);
+            Color c = Color.Lerp(new Color(0.62f, 0.52f, 0.36f), new Color(0.74f, 0.64f, 0.46f), big) * (0.9f + 0.15f * grain + 0.08f * ripples);
+            height = ripples * 0.6f + grain * 0.2f;
+            return c;
+        }
+
+        static Color RockColor(float u, float v, out float height)
+        {
+            float big = Fbm(u, v, 3, 5, 193);
+            float cracks = Smooth(0.46f, 0.5f, Mathf.Abs(Fbm(u, v, 8, 4, 197) - 0.5f) + 0.5f) ;
+            float fine = Fbm(u, v, 64, 3, 199);
+            Color c = Color.Lerp(new Color(0.36f, 0.35f, 0.33f), new Color(0.52f, 0.50f, 0.46f), big) * (0.85f + 0.3f * fine);
+            c *= 1f - 0.35f * (1f - cracks);
+            height = big * 0.8f + fine * 0.3f - (1f - cracks) * 0.4f;
+            return c;
+        }
+
+        static Color SnowColor(float u, float v, out float height)
+        {
+            float big = Fbm(u, v, 3, 4, 211);
+            float fine = Fbm(u, v, 128, 2, 223);
+            Color c = Color.Lerp(new Color(0.80f, 0.83f, 0.88f), new Color(0.93f, 0.94f, 0.96f), big) * (0.95f + 0.07f * fine);
+            height = big * 0.5f + fine * 0.2f;
             return c;
         }
 

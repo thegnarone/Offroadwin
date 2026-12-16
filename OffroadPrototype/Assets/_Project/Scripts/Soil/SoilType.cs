@@ -46,6 +46,14 @@ namespace Offroad.Soil
         [Tooltip("Scales the resistance of soil piling up in front of a sunken tyre.")]
         public float bulldozeFactor = 0f;
 
+        [Header("Under it and how it looks")]
+        [Tooltip("Firm ground under the soft layer. Empty = the map's default base. Point hard surfaces (pavement, rock) at themselves.")]
+        public SoilType baseSoil;
+        [Tooltip("Terrain paint layer this soil is drawn with on maps that keep soil in its own map.")]
+        public int textureLayer = 1;
+        [Tooltip("One line on how it drives, for the HUD and dev menu.")]
+        public string feel = "";
+
         [Header("Ruts on this layer repaint it as")]
         [Tooltip("Terrain layer index a rut turns this ground into (-1 = leave as is). Grass turns to dirt.")]
         public int rutRepaintLayer = -1;

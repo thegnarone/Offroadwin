@@ -26,4 +26,7 @@ MonoBehaviour:
   displacedFraction: 0.6
   excavationRate: 0.0015
   bulldozeFactor: 0.12
+  baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
+  textureLayer: 2
+  feel: Deep and sticky. 2H gets stuck; mud tyres in 4H or 4L pull through.
   rutRepaintLayer: -1

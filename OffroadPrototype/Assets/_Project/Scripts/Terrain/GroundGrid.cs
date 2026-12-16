@@ -1,12 +1,13 @@
+using Offroad.Soil;
 using UnityEngine;
 
 namespace Offroad.Terrain
 {
     /// <summary>
-    /// The live state of the ground, separate from Unity's Terrain so it can be tested on its own:
+    /// The live state of one patch of ground, separate from Unity's Terrain so it can be tested on its own:
     /// heights in metres, how much each spot has been packed down, where firm base soil starts,
-    /// and the paint weights that say which soil is where. Applies stamps and remembers which
-    /// area changed so the Unity terrain can be updated in one go.
+    /// which soil is where (its own map, not the paint), and the paint weights that only decide the look.
+    /// Applies stamps and remembers which area changed so the Unity terrain can be updated in one go.
     /// </summary>
     public class GroundGrid
     {
@@ -17,11 +18,20 @@ namespace Offroad.Terrain
         public readonly float[] Packed;   // metres this spot has already been pressed down (soil "memory")
         public readonly float[] Hardpan;  // world height of the firm base under soft layers
 
+        /// <summary>Paint (looks only): one byte per layer per texel, 0..255. Index (y*AlphaRes+x)*Layers+layer.</summary>
         public readonly int AlphaRes, Layers;
         public readonly float AlphaCell;
-        public readonly float[] Alpha;    // index (y*AlphaRes+x)*Layers+layer
-        /// <summary>Per layer: which layer a rut turns it into (-1 = none).</summary>
+        public readonly byte[] Alpha;
+        /// <summary>Per paint layer: which layer a rut turns it into (-1 = none).</summary>
         public readonly int[] RutRepaint;
+
+        /// <summary>Soil map: one palette index per cell, same cells as the paint. Index y*AlphaRes+x.</summary>
+        public readonly byte[] Soil;
+        /// <summary>The soils the soil map points at: the soft top layer, and the firm base under it.</summary>
+        public SoilParams[] SoilTop = { new SoilParams() }, SoilBase = { new SoilParams() };
+        public float[] SoilDepth = { 0f };
+        public string[] SoilNames = { "" };
+        float[] soilWeights = new float[1];
 
         public RectInt DirtyHeights, DirtyAlpha;
         public bool HeightsDirty, AlphaDirty;
@@ -31,12 +41,24 @@ namespace Offroad.Terrain
             Res = res; Cell = size / (res - 1); Origin = origin;
             Height = new float[res * res]; Packed = new float[res * res]; Hardpan = new float[res * res];
             AlphaRes = alphaRes; Layers = layers; AlphaCell = size / alphaRes;
-            Alpha = new float[alphaRes * alphaRes * layers];
+            Alpha = new byte[alphaRes * alphaRes * layers];
+            Soil = new byte[alphaRes * alphaRes];
             RutRepaint = new int[layers];
             for (int i = 0; i < layers; i++) RutRepaint[i] = -1;
         }
 
         public float Size => Cell * (Res - 1);
+
+        /// <summary>True if the point is on this patch (with an optional margin in metres).</summary>
+        public bool Contains(float wx, float wz, float margin = 0f) =>
+            wx >= Origin.x - margin && wz >= Origin.y - margin && wx <= Origin.x + Size + margin && wz <= Origin.y + Size + margin;
+
+        /// <summary>Sets the soils the soil map's indices point at.</summary>
+        public void SetPalette(SoilParams[] top, SoilParams[] baseSoil, float[] depth, string[] names)
+        {
+            SoilTop = top; SoilBase = baseSoil; SoilDepth = depth; SoilNames = names;
+            soilWeights = new float[top.Length];
+        }
 
         // ---------- Sampling ----------
 
@@ -58,21 +80,59 @@ namespace Offroad.Terrain
             return z * Res + x;
         }
 
-        /// <summary>Paint weights at a point (bilinear), written into weights[0..Layers).</summary>
+        /// <summary>Paint weights at a point (bilinear, 0..1), written into weights[0..Layers).</summary>
         public void SampleWeights(float wx, float wz, float[] weights)
         {
-            float fx = Mathf.Clamp((wx - Origin.x) / AlphaCell - 0.5f, 0, AlphaRes - 1.001f);
-            float fz = Mathf.Clamp((wz - Origin.y) / AlphaCell - 0.5f, 0, AlphaRes - 1.001f);
-            int x = (int)fx, z = (int)fz; float tx = fx - x, tz = fz - z;
+            Bilinear(wx, wz, out int x, out int z, out float tx, out float tz);
             for (int l = 0; l < Layers; l++)
             {
                 float a = Mathf.Lerp(A(x, z, l), A(x + 1, z, l), tx);
                 float b = Mathf.Lerp(A(x, z + 1, l), A(x + 1, z + 1, l), tx);
-                weights[l] = Mathf.Lerp(a, b, tz);
+                weights[l] = Mathf.Lerp(a, b, tz) * (1f / 255f);
             }
         }
 
         float A(int x, int z, int l) => Alpha[(z * AlphaRes + x) * Layers + l];
+
+        void Bilinear(float wx, float wz, out int x, out int z, out float tx, out float tz)
+        {
+            float fx = Mathf.Clamp((wx - Origin.x) / AlphaCell - 0.5f, 0, AlphaRes - 1.001f);
+            float fz = Mathf.Clamp((wz - Origin.y) / AlphaCell - 0.5f, 0, AlphaRes - 1.001f);
+            x = (int)fx; z = (int)fz; tx = fx - x; tz = fz - z;
+        }
+
+        /// <summary>
+        /// The soil at a point, blended over the four nearest soil cells so borders between soils are soft.
+        /// Gives the soft top soil, the firm base under it, the top layer's depth and the strongest soil's index.
+        /// </summary>
+        public void SampleSoil(float wx, float wz, out SoilParams top, out SoilParams baseSoil, out float depth, out int strongest)
+        {
+            Bilinear(wx, wz, out int x, out int z, out float tx, out float tz);
+            int n = soilWeights.Length;
+            for (int i = 0; i < n; i++) soilWeights[i] = 0f;
+            soilWeights[Soil[z * AlphaRes + x]] += (1f - tx) * (1f - tz);
+            soilWeights[Soil[z * AlphaRes + x + 1]] += tx * (1f - tz);
+            soilWeights[Soil[(z + 1) * AlphaRes + x]] += (1f - tx) * tz;
+            soilWeights[Soil[(z + 1) * AlphaRes + x + 1]] += tx * tz;
+            strongest = 0;
+            depth = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                if (soilWeights[i] > soilWeights[strongest]) strongest = i;
+                depth += soilWeights[i] * SoilDepth[i];
+            }
+            top = SoilParams.Blend(SoilTop, soilWeights, n);
+            baseSoil = SoilParams.Blend(SoilBase, soilWeights, n);
+        }
+
+        /// <summary>Depth of the soft layer at a point (blended), for setting up the firm base.</summary>
+        public float SampleSoilDepth(float wx, float wz)
+        {
+            Bilinear(wx, wz, out int x, out int z, out float tx, out float tz);
+            float a = Mathf.Lerp(SoilDepth[Soil[z * AlphaRes + x]], SoilDepth[Soil[z * AlphaRes + x + 1]], tx);
+            float b = Mathf.Lerp(SoilDepth[Soil[(z + 1) * AlphaRes + x]], SoilDepth[Soil[(z + 1) * AlphaRes + x + 1]], tx);
+            return Mathf.Lerp(a, b, tz);
+        }
 
         // ---------- Stamps ----------
 
@@ -84,7 +144,10 @@ namespace Offroad.Terrain
                 case StampKind.Spin: ApplyTyre(s, resetPacking: true, repaintRuts: true); break;
                 case StampKind.Dig: ApplyRound(s, -1f); break;
                 case StampKind.Fill: ApplyRound(s, +1f); break;
-                case StampKind.Paint: PaintRound(s.Center, s.Width, s.SoilLayer, s.PaintStrength); break;
+                case StampKind.Paint:
+                    PaintRound(s.Center, s.Width, s.SoilLayer, s.PaintStrength);
+                    SetSoilRound(s.Center, s.Width, s.NewSoil - 1);
+                    break;
             }
         }
 
@@ -98,7 +161,7 @@ namespace Offroad.Terrain
             float reach = Mathf.Max(halfL, throwTo) + halfW + bermW + Cell;
             Vector2 c = new Vector2(s.Center.x, s.Center.z);
 
-            GetRange(c, reach, out int x0, out int z0, out int x1, out int z1);
+            if (!GetRange(c, reach, out int x0, out int z0, out int x1, out int z1)) return;
 
             // Pass 1: cut the footprint down to the tyre's bottom (never through the hardpan).
             float removed = 0f; int sideCells = 0, backCells = 0;
@@ -154,30 +217,44 @@ namespace Offroad.Terrain
         {
             Vector2 c = new Vector2(s.Center.x, s.Center.z);
             float radius = Mathf.Max(s.Width, Cell);
-            GetRange(c, radius, out int x0, out int z0, out int x1, out int z1);
+            if (GetRange(c, radius, out int x0, out int z0, out int x1, out int z1))
+            {
+                for (int z = z0; z <= z1; z++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    float d = Vector2.Distance(new Vector2(Origin.x + x * Cell, Origin.y + z * Cell), c) / radius;
+                    if (d >= 1f) continue;
+                    float fall = 0.5f + 0.5f * Mathf.Cos(d * Mathf.PI); // smooth dome
+                    int i = z * Res + x;
+                    Height[i] = Mathf.Max(0f, Height[i] + sign * s.Amount * fall);
+                    Packed[i] = 0f; // dug or dumped soil is loose
+                    if (sign > 0f) Hardpan[i] = Mathf.Min(Hardpan[i], Height[i] - 0.3f);
+                    MarkHeight(x, z);
+                }
+            }
+            if (s.SoilLayer >= 0) PaintRound(s.Center, radius, s.SoilLayer, s.PaintStrength);
+            if (sign > 0f) SetSoilRound(s.Center, radius * 0.8f, s.NewSoil - 1);
+        }
+
+        /// <summary>Turns the soil inside a circle into another soil (dumped gravel, a laid path).</summary>
+        void SetSoilRound(Vector3 center, float radius, int soil)
+        {
+            if (soil < 0 || soil >= SoilTop.Length) return;
+            Vector2 c = new Vector2(center.x, center.z);
+            if (!GetAlphaRange(c, radius, out int x0, out int z0, out int x1, out int z1)) return;
             for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
-                float d = Vector2.Distance(new Vector2(Origin.x + x * Cell, Origin.y + z * Cell), c) / radius;
-                if (d >= 1f) continue;
-                float fall = 0.5f + 0.5f * Mathf.Cos(d * Mathf.PI); // smooth dome
-                int i = z * Res + x;
-                Height[i] = Mathf.Max(0f, Height[i] + sign * s.Amount * fall);
-                Packed[i] = 0f; // dug or dumped soil is loose
-                if (sign > 0f) Hardpan[i] = Mathf.Min(Hardpan[i], Height[i] - 0.3f);
-                MarkHeight(x, z);
+                Vector2 p = new Vector2(Origin.x + (x + 0.5f) * AlphaCell, Origin.y + (z + 0.5f) * AlphaCell);
+                if (Vector2.Distance(p, c) < radius) Soil[z * AlphaRes + x] = (byte)soil;
             }
-            if (s.SoilLayer >= 0) PaintRound(s.Center, radius, s.SoilLayer, s.PaintStrength);
         }
 
         void PaintRound(Vector3 center, float radius, int layer, float strength)
         {
             if (layer < 0 || layer >= Layers) return;
             Vector2 c = new Vector2(center.x, center.z);
-            int x0 = Mathf.Max(0, (int)((c.x - radius - Origin.x) / AlphaCell));
-            int x1 = Mathf.Min(AlphaRes - 1, (int)((c.x + radius - Origin.x) / AlphaCell));
-            int z0 = Mathf.Max(0, (int)((c.y - radius - Origin.y) / AlphaCell));
-            int z1 = Mathf.Min(AlphaRes - 1, (int)((c.y + radius - Origin.y) / AlphaCell));
+            if (!GetAlphaRange(c, radius, out int x0, out int z0, out int x1, out int z1)) return;
             for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
@@ -190,11 +267,7 @@ namespace Offroad.Terrain
 
         void RepaintRect(Vector2 c, Vector2 f, Vector2 r, float halfL, float halfW)
         {
-            float reach = halfL + halfW;
-            int x0 = Mathf.Max(0, (int)((c.x - reach - Origin.x) / AlphaCell));
-            int x1 = Mathf.Min(AlphaRes - 1, (int)((c.x + reach - Origin.x) / AlphaCell));
-            int z0 = Mathf.Max(0, (int)((c.y - reach - Origin.y) / AlphaCell));
-            int z1 = Mathf.Min(AlphaRes - 1, (int)((c.y + reach - Origin.y) / AlphaCell));
+            if (!GetAlphaRange(c, halfL + halfW, out int x0, out int z0, out int x1, out int z1)) return;
             for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
             {
@@ -211,28 +284,44 @@ namespace Offroad.Terrain
             int baseIdx = (z * AlphaRes + x) * Layers;
             if (from >= 0)
             {
-                float move = Alpha[baseIdx + from] * Mathf.Clamp01(amount);
-                if (move <= 1e-4f) return;
-                Alpha[baseIdx + from] -= move;
-                Alpha[baseIdx + to] += move;
+                int have = Alpha[baseIdx + from];
+                if (have == 0) return;
+                int move = Mathf.Clamp(Mathf.CeilToInt(have * Mathf.Clamp01(amount)), 1, have);
+                Alpha[baseIdx + from] = (byte)(have - move);
+                Alpha[baseIdx + to] = (byte)Mathf.Min(255, Alpha[baseIdx + to] + move);
             }
             else
             {
                 float t = Mathf.Clamp01(amount);
+                if (t <= 0f) return;
                 for (int l = 0; l < Layers; l++)
-                    Alpha[baseIdx + l] = Mathf.Lerp(Alpha[baseIdx + l], l == to ? 1f : 0f, t);
+                {
+                    float target = l == to ? 255f : 0f, v = Alpha[baseIdx + l];
+                    float nv = v + (target - v) * t;
+                    Alpha[baseIdx + l] = (byte)Mathf.Clamp(target > v ? Mathf.CeilToInt(nv) : Mathf.FloorToInt(nv), 0, 255);
+                }
             }
             MarkAlpha(x, z);
         }
 
-        // ---------- Dirty tracking ----------
+        // ---------- Ranges and dirty tracking ----------
 
-        void GetRange(Vector2 c, float reach, out int x0, out int z0, out int x1, out int z1)
+        bool GetRange(Vector2 c, float reach, out int x0, out int z0, out int x1, out int z1)
         {
             x0 = Mathf.Max(0, Mathf.FloorToInt((c.x - reach - Origin.x) / Cell));
             x1 = Mathf.Min(Res - 1, Mathf.CeilToInt((c.x + reach - Origin.x) / Cell));
             z0 = Mathf.Max(0, Mathf.FloorToInt((c.y - reach - Origin.y) / Cell));
             z1 = Mathf.Min(Res - 1, Mathf.CeilToInt((c.y + reach - Origin.y) / Cell));
+            return x0 <= x1 && z0 <= z1;
+        }
+
+        bool GetAlphaRange(Vector2 c, float reach, out int x0, out int z0, out int x1, out int z1)
+        {
+            x0 = Mathf.Max(0, Mathf.FloorToInt((c.x - reach - Origin.x) / AlphaCell));
+            x1 = Mathf.Min(AlphaRes - 1, Mathf.FloorToInt((c.x + reach - Origin.x) / AlphaCell));
+            z0 = Mathf.Max(0, Mathf.FloorToInt((c.y - reach - Origin.y) / AlphaCell));
+            z1 = Mathf.Min(AlphaRes - 1, Mathf.FloorToInt((c.y + reach - Origin.y) / AlphaCell));
+            return x0 <= x1 && z0 <= z1;
         }
 
         void MarkHeight(int x, int z) => Grow(ref DirtyHeights, ref HeightsDirty, x, z);

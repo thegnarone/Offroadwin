@@ -109,7 +109,7 @@ namespace Offroad.EditorTools
 
         // ---------------- Soils ----------------
 
-        static (SoilType grass, SoilType dirt, SoilType mud) MakeSoils()
+        internal static (SoilType grass, SoilType dirt, SoilType mud) MakeSoils()
         {
             // Only created if missing, so tuning done in the Inspector is never overwritten.
             var dirt = Soil("FirmDirt", s =>
@@ -139,7 +139,7 @@ namespace Offroad.EditorTools
             return (grass, dirt, mud);
         }
 
-        static SoilType Soil(string name, System.Action<SoilType> setup)
+        internal static SoilType Soil(string name, System.Action<SoilType> setup)
         {
             string path = $"{SoilFolder}/{name}.asset";
             var s = AssetDatabase.LoadAssetAtPath<SoilType>(path);
@@ -198,7 +198,7 @@ namespace Offroad.EditorTools
             return data;
         }
 
-        static TerrainLayer Layer(string name, float tile, float smoothness)
+        internal static TerrainLayer Layer(string name, float tile, float smoothness)
         {
             string path = $"{MapFolder}/Layer_{name}.terrainlayer";
             var l = AssetDatabase.LoadAssetAtPath<TerrainLayer>(path);
@@ -214,7 +214,7 @@ namespace Offroad.EditorTools
             return l;
         }
 
-        static Material TerrainMaterial()
+        internal static Material TerrainMaterial()
         {
             string path = $"{MapFolder}/TerrainLit.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -401,7 +401,7 @@ namespace Offroad.EditorTools
 
         // ---------------- Light and sky ----------------
 
-        static void MakeLighting()
+        internal static void MakeLighting(string profilePath = "Assets/_Project/Settings/TestMapVolume.asset")
         {
             var sunGo = new GameObject("Sun");
             var sun = sunGo.AddComponent<Light>();
@@ -414,7 +414,7 @@ namespace Offroad.EditorTools
             sun.shadows = LightShadows.Soft;
             sunGo.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
 
-            string profilePath = "Assets/_Project/Settings/TestMapVolume.asset";
+
             AssetDatabase.DeleteAsset(profilePath);
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
             AssetDatabase.CreateAsset(profile, profilePath);

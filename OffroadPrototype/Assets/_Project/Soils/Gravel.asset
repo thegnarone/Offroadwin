@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a01682adf5ef7841bf61a2ea27c13b0, type: 3}
+  m_Name: Gravel
+  m_EditorClassIdentifier: Offroad.Runtime::Offroad.Soil.SoilType
+  n: 0.8
+  kc: 10
+  kphi: 8000
+  cohesionKPa: 8
+  frictionAngleDeg: 36
+  shearModulusK: 0.015
+  treadBite: 1.1
+  tyreFriction: 0.65
+  tyreRollingResistance: 0.025
+  stickiness: 0
+  layerDepth: 0.05
+  displacedFraction: 0.3
+  excavationRate: 0.0008
+  bulldozeFactor: 0.02
+  baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
+  textureLayer: 3
+  feel: 'Loose stones on top: slides wide in corners, light ruts.'
+  rutRepaintLayer: -1

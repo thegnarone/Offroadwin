@@ -329,12 +329,23 @@ namespace Offroad.Vehicle
             a.Omega = avg; b.Omega = avg;
         }
 
+        /// <summary>Moves the truck to a spot on the ground, facing `yaw` degrees (0 = north), stopped.</summary>
+        public void TeleportTo(Vector3 ground, float yaw)
+        {
+            float y = Terrain.DeformableTerrain.HeightAt(ground, ground.y);
+            rb.position = new Vector3(ground.x, y + 1.0f, ground.z);
+            rb.rotation = Quaternion.Euler(0f, yaw, 0f);
+            transform.SetPositionAndRotation(rb.position, rb.rotation);
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+            foreach (var w in wheels) w.Omega = 0f;
+        }
+
         /// <summary>Test helper until the winch exists: put the truck back on its wheels where it is.</summary>
         public void Recover()
         {
             Vector3 pos = transform.position + Vector3.up * 1.5f;
-            if (Terrain.DeformableTerrain.Instance != null)
-                pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.Instance.SampleHeight(pos) + 1.2f);
+            pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.HeightAt(pos) + 1.2f);
             Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
             rb.position = pos;

@@ -5,6 +5,7 @@ using Offroad.Player;
 using Offroad.Soil;
 using Offroad.Terrain;
 using Offroad.Vehicle;
+using Offroad.World;
 using UnityEngine;
 
 namespace Offroad.UI
@@ -47,7 +48,7 @@ namespace Offroad.UI
             public List<float> values = new List<float>();
         }
 
-        static readonly string[] Tabs = { "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
+        static readonly string[] Tabs = { "Places", "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
         readonly List<Tweak> tweaks = new List<Tweak>();
         int tab;
         Vector2 scroll;
@@ -169,13 +170,7 @@ namespace Offroad.UI
             Add("Suspension", "arb.rear", "Rear anti-roll bar", 0f, 80000f, "0", () => t.rearAntiRoll, v => t.rearAntiRoll = v);
 
             // ---- Soils (edit the soil assets directly) ----
-            var ground = DeformableTerrain.Instance;
-            if (ground != null)
-            {
-                var seen = new HashSet<SoilType>();
-                foreach (var soil in ground.layerSoils) if (soil != null && seen.Add(soil)) SoilTweaks(soil, ground);
-                if (ground.baseSoil != null && seen.Add(ground.baseSoil)) SoilTweaks(ground.baseSoil, ground);
-            }
+            foreach (var soil in DeformableTerrain.AllSoils()) SoilTweaks(soil);
 
             // ---- World ----
             Add("World", "world.timescale", "Game speed (slow motion < 1)", 0.1f, 1f, "0.00", () => Time.timeScale, v => Time.timeScale = v).persist = false;
@@ -206,11 +201,11 @@ namespace Offroad.UI
             Add("Suspension", k + "travel", name + " travel (m)", 0.1f, 0.6f, "0.00", () => l.travel, v => l.travel = r.travel = v);
         }
 
-        void SoilTweaks(SoilType s, DeformableTerrain ground)
+        void SoilTweaks(SoilType s)
         {
             string k = "soil." + s.name + ".";
             void S(string f, string label, float min, float max, string fmt, Func<float> get, Action<float> set) =>
-                Add("Soils", k + f, s.name + ": " + label, min, max, fmt, get, v => { set(v); ground.RefreshSoils(); }).persist = false;
+                Add("Soils", k + f, s.name + ": " + label, min, max, fmt, get, v => { set(v); foreach (var g in DeformableTerrain.All) g.RefreshSoils(); }).persist = false;
             S("kphi", "stiffness k-phi", 50f, 6000f, "0", () => s.kphi, v => s.kphi = v);
             S("kc", "stiffness kc", 0f, 100f, "0.0", () => s.kc, v => s.kc = v);
             S("n", "sinkage exponent n", 0.05f, 1.2f, "0.00", () => s.n, v => s.n = v);
@@ -257,6 +252,7 @@ namespace Offroad.UI
             GUILayout.Space(4);
             scroll = GUILayout.BeginScrollView(scroll);
 
+            if (Tabs[tab] == "Places") PlacesTab();
             if (Tabs[tab] == "Tyres") TyreInfo();
             if (Tabs[tab] == "Soils") GUILayout.Label("Soil changes edit the soil files directly and stay after you stop playing.", small);
 
@@ -292,6 +288,50 @@ namespace Offroad.UI
             GUILayout.EndHorizontal();
             if (Time.unscaledTime - statusTime < 4f) GUILayout.Label(status, small);
             GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        void PlacesTab()
+        {
+            var list = MapPoints.Teleports;
+            if (list.Count == 0) GUILayout.Label("This map has no teleport spots.", small);
+            string group = null;
+            int col = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var p = list[i];
+                if (p.group != group)
+                {
+                    if (col > 0) GUILayout.EndHorizontal();
+                    col = 0;
+                    group = p.group;
+                    GUILayout.Space(4);
+                    GUILayout.Label(group);
+                }
+                if (col == 0) GUILayout.BeginHorizontal();
+                if (GUILayout.Button(p.name, GUILayout.Width(140))) GoTo(p);
+                if (++col == 3) { GUILayout.EndHorizontal(); col = 0; }
+            }
+            if (col > 0) GUILayout.EndHorizontal();
+            GUILayout.Space(8);
+            GUILayout.Label("Ruts, digging and dumped soil stay until you reset them.", small);
+            if (GUILayout.Button("Reset all ground (takes a few seconds)"))
+            {
+                DeformableTerrain.ResetAll();
+                Say("Ground reset to how the map was built.");
+            }
+        }
+
+        void GoTo(MapPoints.Teleport p)
+        {
+            var sw = VehicleSwitcher.Instance;
+            if (sw != null && sw.OnFoot && sw.player != null)
+            {
+                Vector3 at = p.position;
+                at.y = DeformableTerrain.HeightAt(at, at.y) + 0.1f;
+                sw.player.Teleport(at, p.yaw);
+            }
+            else if (truck != null) truck.TeleportTo(p.position, p.yaw);
+            Say("Teleported to " + p.group + ": " + p.name);
         }
 
         void TyreInfo()

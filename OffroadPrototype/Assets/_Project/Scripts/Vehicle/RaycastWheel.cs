@@ -70,6 +70,7 @@ namespace Offroad.Vehicle
         Rigidbody rb;
         Rigidbody groundBody;
         bool onDeformable;
+        DeformableTerrain ground;
         Vector3 steeredForward;
         float prevCompression;
         float spinAngle;
@@ -120,7 +121,7 @@ namespace Offroad.Vehicle
                 Load = 0f;
                 prevCompression = 0f;
                 groundBody = null;
-                onDeformable = false;
+                onDeformable = false; ground = null;
                 return;
             }
 
@@ -138,7 +139,8 @@ namespace Offroad.Vehicle
             ContactNormal = n;
             Grounded = true;
             groundBody = bestCollider.attachedRigidbody;
-            onDeformable = DeformableTerrain.Instance != null && DeformableTerrain.Instance.IsMyCollider(bestCollider);
+            ground = DeformableTerrain.ForCollider(bestCollider);
+            onDeformable = ground != null;
 
             float penetration = Mathf.Max(0f, -bestL);
             Extension = Mathf.Clamp(bestL, 0f, travel);
@@ -190,7 +192,7 @@ namespace Offroad.Vehicle
             // ---- Soil under the tyre ----
             SoilParams s = HardSurface;
             float z0 = 0f, zNew = 0f, toBase = 0f, contactLen = patch;
-            DeformableTerrain terrain = onDeformable ? DeformableTerrain.Instance : null;
+            DeformableTerrain terrain = onDeformable ? ground : null;
             if (terrain != null)
             {
                 // Read the soil just ahead of the tyre: that is the ground about to be pressed.
@@ -309,7 +311,7 @@ namespace Offroad.Vehicle
             {
                 float rate = Mathf.Clamp01(travelled / Mathf.Max(patch * 0.5f, 0.05f) + dt * 1.5f);
                 Vector3 centre = ContactPoint - fwd * (Mathf.Sign(vx) * travelled * 0.5f);
-                terrain.ApplyStamp(new TerrainStamp
+                DeformableTerrain.ApplyStampAll(new TerrainStamp
                 {
                     Kind = StampKind.Rut,
                     Center = centre,
@@ -331,7 +333,7 @@ namespace Offroad.Vehicle
                 // Faster spinning throws more mud, but only up to a point: past a couple of m/s it mostly sprays.
                 float dig = Mathf.Min(s.excavation * Mathf.Min(excessSlip, 2f) * dt, toBase);
                 Vector2 throwDir = heading * Mathf.Sign(wr);
-                terrain.ApplyStamp(new TerrainStamp
+                DeformableTerrain.ApplyStampAll(new TerrainStamp
                 {
                     Kind = StampKind.Spin,
                     Center = ContactPoint,
