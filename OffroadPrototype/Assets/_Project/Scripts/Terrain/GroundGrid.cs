@@ -116,7 +116,9 @@ namespace Offroad.Terrain
                     if (d <= 0f) continue;
                     Height[i] -= d;
                     removed += d;
-                    Packed[i] = resetPacking ? 0f : Packed[i] + d;
+                    // Spinning throws soil out but leaves what is under it as packed as it was, so a spinning
+                    // tyre digs at the excavation rate instead of re-sinking a whole new rut every step.
+                    if (!resetPacking) Packed[i] += d;
                     MarkHeight(x, z);
                 }
                 else if (Mathf.Abs(a) <= halfL && aw <= halfW + bermW) sideCells++;

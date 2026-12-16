@@ -212,14 +212,13 @@ namespace Offroad.Vehicle
             // ---- What the tread does with this ground ----
             TyreTread tread = Tread;
             float mudClog = 1f;
+            float lugsIn = Mathf.Clamp01(z0 / 0.02f);
             if (tread != null)
             {
-                // Lugs only dig in once the tyre has sunk a little; on firm ground it is rubber against dirt.
-                float lugsIn = Mathf.Clamp01(z0 / 0.02f);
+                // Lugs only dig in once the tyre has sunk a little (lugsIn); on firm ground it is rubber against dirt.
                 s.treadBite = Mathf.Lerp(1f, s.treadBite * tread.softBite, lugsIn);
                 s.tyreRolling *= tread.rolling;
-                // Rubber grip on hard ground; once the lugs are in, it is the lugs that hold (or don't).
-                s.tyreFriction *= Mathf.Lerp(tread.dryGrip, tread.softBite, lugsIn);
+                s.tyreFriction *= tread.dryGrip;
                 // Sticky soil fills the tread when it is spinning in it; open lugs fling it back out.
                 mudClog = Mathf.Lerp(1f, tread.mudClean, s.sticky);
             }
@@ -262,9 +261,11 @@ namespace Offroad.Vehicle
             float cap = s.tyreFriction * W * SoilModel.TyreSlipCurve(slipMag);
             if (terrain != null)
             {
+                // On firm ground grip is rubber against dirt. Once the tyre has sunk in, the lugs push on
+                // the soil itself, so the soil's shear strength sets the limit instead of the slick surface.
                 float soilCap = SoilModel.ShearStrength(s, width * contactLen, WkN) * 1000f
                               * SoilModel.SlipFactor(Mathf.Max(slipMag, 0.04f), contactLen, s.shearK);
-                cap = Mathf.Min(cap, soilCap);
+                cap = Mathf.Min(cap + lugsIn * soilCap, soilCap);
             }
             cap *= mudClog;
             GripLimit = cap;
@@ -319,7 +320,8 @@ namespace Offroad.Vehicle
             float excessSlip = Mathf.Abs(wr - vx) - 0.2f * Mathf.Abs(wr);
             if (s.excavation > 0f && excessSlip > 0f && toBase > 0.002f)
             {
-                float dig = Mathf.Min(s.excavation * excessSlip * dt, toBase);
+                // Faster spinning throws more mud, but only up to a point: past a couple of m/s it mostly sprays.
+                float dig = Mathf.Min(s.excavation * Mathf.Min(excessSlip, 2f) * dt, toBase);
                 Vector2 throwDir = heading * Mathf.Sign(wr);
                 terrain.ApplyStamp(new TerrainStamp
                 {

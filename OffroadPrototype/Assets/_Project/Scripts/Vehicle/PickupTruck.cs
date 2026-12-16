@@ -64,7 +64,9 @@ namespace Offroad.Vehicle
         public DriveMode driveMode = DriveMode.TwoHigh;
         public bool rearLocker;
         [Tooltip("Highest gear the automatic uses in 4L (low range is for crawling).")]
-        public int maxGearInLow = 4;
+        public int maxGearInLow = 3;
+        [Tooltip("In 4L the first half of the pedal gives only a quarter of the power, for crawling.")]
+        public bool gentleLowRangePedal = true;
 
         [Header("Steering")]
         public float maxSteerAngle = 34f;
@@ -188,6 +190,8 @@ namespace Offroad.Vehicle
             else reverseHold = 0f;
 
             float throttle = Gear > 0 ? throttleIn : brakeIn;
+            // Low range softens the pedal (as real trucks do) so you can crawl without spinning the tyres.
+            if (driveMode == DriveMode.FourLow && gentleLowRangePedal) throttle *= throttle;
             float brake = Gear > 0 ? brakeIn : throttleIn;
             ThrottleOut = throttle;
 

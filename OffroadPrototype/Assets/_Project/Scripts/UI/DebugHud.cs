@@ -32,12 +32,17 @@ namespace Offroad.UI
                 label.normal.textColor = Color.white;
             }
 
-            string mode = truck.driveMode switch { DriveMode.TwoHigh => "2H", DriveMode.FourHigh => "4H", _ => "4L" };
+            string mode = truck.driveMode switch
+            {
+                DriveMode.TwoHigh => "2H (rear wheels only)",
+                DriveMode.FourHigh => "4H (all four, normal gearing)",
+                _ => "4L (all four, low range: 2.6x torque, soft pedal)",
+            };
             string gear = truck.Gear < 0 ? "R" : truck.Gear.ToString();
             string main = $"{truck.SpeedKmh,5:0} km/h   gear {gear}{(truck.Shifting ? "*" : " ")}   {truck.EngineRpm,5:0} rpm\n" +
                           $"Drive {mode}   Rear locker {(truck.rearLocker ? "ON" : "off")}";
             if (tool != null && tool.Active) main += $"\nTOOL: dig (left) / fill (right), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, 400, tool != null && tool.Active ? 78 : 56), main, box);
+            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 78 : 56), main, box);
 
             float y = 76;
             if (showWheels)

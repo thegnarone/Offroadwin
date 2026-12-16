@@ -15,15 +15,15 @@ MonoBehaviour:
   n: 0.15
   kc: 2.5
   kphi: 150
-  cohesionKPa: 25
+  cohesionKPa: 30
   frictionAngleDeg: 12
   shearModulusK: 0.03
-  treadBite: 1.5
+  treadBite: 1.7
   tyreFriction: 0.45
   tyreRollingResistance: 0.03
   stickiness: 1
   layerDepth: 0.3
   displacedFraction: 0.6
-  excavationRate: 0.004
-  bulldozeFactor: 0.25
+  excavationRate: 0.0015
+  bulldozeFactor: 0.12
   rutRepaintLayer: -1
