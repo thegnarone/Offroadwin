@@ -164,8 +164,32 @@ namespace Offroad.Vehicle
             }
         }
 
+        /// <summary>
+        /// Co-op: another PC is driving this truck (or parking it). It stops simulating here and just
+        /// shows where that PC says it is; its body becomes kinematic.
+        /// </summary>
+        public bool Remote { get; private set; }
+
+        public void SetRemote(bool remote, Vector3 velocity = default, Vector3 angularVelocity = default)
+        {
+            if (remote == Remote) return;
+            Remote = remote;
+            rb.isKinematic = remote;
+            if (!remote)
+            {
+                rb.linearVelocity = velocity;
+                rb.angularVelocity = angularVelocity;
+            }
+        }
+
+        /// <summary>Co-op: the speed another PC reports for this truck, for labels and the HUD.</summary>
+        public void ShowRemoteSpeed(float kmh) => SpeedKmh = kmh;
+
+        public Rigidbody Body => rb;
+
         void Update()
         {
+            if (Remote) return;
             var input = hasDriver ? InputReader.Instance : null;
             if (input == null) return;
             if (input.DriveModePressed)
@@ -176,6 +200,7 @@ namespace Offroad.Vehicle
 
         void FixedUpdate()
         {
+            if (Remote) return;
             float dt = Time.fixedDeltaTime;
             var input = hasDriver ? InputReader.Instance : null;
             float throttleIn = input != null ? input.Throttle : 0f;

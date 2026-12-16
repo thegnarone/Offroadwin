@@ -60,7 +60,7 @@ namespace Offroad.Player
 
             if (input.ToolPressed) Active = !Active;
             if (Active && input.FillMaterialPressed) fillChoice = (fillChoice + 1) % fillSoils.Length;
-            if (chaseCamera != null) chaseCamera.FreeCursor = Active;
+            if (chaseCamera != null) chaseCamera.FreeCursor = Active && !input.UsingPad;
             ring.enabled = false;
             HasTarget = false;
             if (!Active || Blocked) return;
@@ -68,6 +68,13 @@ namespace Offroad.Player
             radius = Mathf.Clamp(radius + input.Zoom * 4f, minRadius, maxRadius);
 
             Ray ray = cam.ScreenPointToRay(input.Pointer);
+            if (input.UsingPad && chaseCamera != null && chaseCamera.target != null)
+            {
+                // With a controller: aim at the ground a few metres ahead of you, the way the camera faces.
+                Vector3 ahead = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+                Vector3 spot = chaseCamera.target.position + ahead * (3.5f + radius);
+                ray = new Ray(spot + Vector3.up * 30f, Vector3.down);
+            }
             if (!Physics.Raycast(ray, out RaycastHit hit, 500f, ~0, QueryTriggerInteraction.Ignore)) return;
             var ground = DeformableTerrain.ForCollider(hit.collider);
             if (ground == null) return;

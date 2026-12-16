@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Offroad.Net;
 using Offroad.Player;
 using Offroad.Soil;
 using Offroad.Terrain;
@@ -48,9 +49,11 @@ namespace Offroad.UI
             public List<float> values = new List<float>();
         }
 
-        static readonly string[] Tabs = { "Places", "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
+        static readonly string[] Tabs = { "Places", "Co-op", "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
         readonly List<Tweak> tweaks = new List<Tweak>();
         int tab;
+        int padPick;
+        string joinAddress = "127.0.0.1";
         Vector2 scroll;
         Rect window = new Rect(0, 0, 470, 640);
         string status = "";
@@ -94,6 +97,7 @@ namespace Offroad.UI
         {
             var input = InputReader.Instance;
             if (input != null && input.DevMenuPressed) Open = !Open;
+            if (Open && input != null) PadNavigation(input);
             if (chaseCamera != null) chaseCamera.MenuOpen = Open;
             if (tool != null) tool.Blocked = Open;
 
@@ -253,6 +257,7 @@ namespace Offroad.UI
             scroll = GUILayout.BeginScrollView(scroll);
 
             if (Tabs[tab] == "Places") PlacesTab();
+            if (Tabs[tab] == "Co-op") CoopTab();
             if (Tabs[tab] == "Tyres") TyreInfo();
             if (Tabs[tab] == "Soils") GUILayout.Label("Soil changes edit the soil files directly and stay after you stop playing.", small);
 
@@ -308,7 +313,11 @@ namespace Offroad.UI
                     GUILayout.Label(group);
                 }
                 if (col == 0) GUILayout.BeginHorizontal();
+                bool picked = padNav && i == padPick;
+                if (picked) GUI.backgroundColor = new Color(1f, 0.8f, 0.2f);
                 if (GUILayout.Button(p.name, GUILayout.Width(140))) GoTo(p);
+                GUI.backgroundColor = Color.white;
+                if (picked && Event.current.type == EventType.Repaint) KeepInView(GUILayoutUtility.GetLastRect());
                 if (++col == 3) { GUILayout.EndHorizontal(); col = 0; }
             }
             if (col > 0) GUILayout.EndHorizontal();
@@ -316,9 +325,68 @@ namespace Offroad.UI
             GUILayout.Label("Ruts, digging and dumped soil stay until you reset them.", small);
             if (GUILayout.Button("Reset all ground (takes a few seconds)"))
             {
-                DeformableTerrain.ResetAll();
+                if (CoopSession.Instance == null) DeformableTerrain.ResetAll();
+                else if (!CoopSession.Instance.ResetGroundEverywhere()) return;
                 Say("Ground reset to how the map was built.");
             }
+        }
+
+        // ------------------------------------------------------------------ controller
+
+        bool padNav;
+
+        /// <summary>With a controller: LB/RB switch tabs; on Places, the d-pad picks a spot and the bottom button goes there.</summary>
+        void PadNavigation(InputReader input)
+        {
+            if (!input.UsingPad) { padNav = false; return; }
+            padNav = true;
+            if (input.MenuPrevTabPressed) tab = (tab + Tabs.Length - 1) % Tabs.Length;
+            if (input.MenuNextTabPressed) tab = (tab + 1) % Tabs.Length;
+            if (Tabs[tab] != "Places") return;
+            int count = MapPoints.Teleports.Count;
+            if (count == 0) return;
+            if (input.MenuRightPressed) padPick++;
+            if (input.MenuLeftPressed) padPick--;
+            if (input.MenuDownPressed) padPick += 3;
+            if (input.MenuUpPressed) padPick -= 3;
+            padPick = Mathf.Clamp(padPick, 0, count - 1);
+            if (input.MenuPickPressed) GoTo(MapPoints.Teleports[padPick]);
+        }
+
+        void KeepInView(Rect r)
+        {
+            float view = window.height - 130f;
+            if (r.y < scroll.y) scroll.y = r.y - 24f;
+            else if (r.yMax > scroll.y + view) scroll.y = r.yMax - view + 24f;
+        }
+
+        void CoopTab()
+        {
+            var input = InputReader.Instance;
+            if (input != null)
+                GUILayout.Label($"Controller: {input.PadName}" + (InputReader.DeviceChoice != "" ? $"\nThis window listens to: {InputReader.DeviceChoice} only" : ""), small);
+            GUILayout.Space(6);
+            var c = CoopSession.Instance;
+            if (c == null) { GUILayout.Label("Co-op isn't set up in this scene.", small); return; }
+            GUILayout.Label("Status: " + c.Status);
+            GUILayout.Space(4);
+            if (c.Mode == CoopSession.Role.Off)
+            {
+                if (GUILayout.Button("Host a game (this PC only)")) c.Host(false);
+                if (GUILayout.Button("Host a game other PCs on my network can join")) c.Host(true);
+                GUILayout.Label("Windows may ask whether to let the game through the firewall for the second one. Allow it on private networks.", small);
+                GUILayout.Space(6);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Host's address", GUILayout.Width(110));
+                joinAddress = GUILayout.TextField(joinAddress, GUILayout.Width(150));
+                if (GUILayout.Button("Join", GUILayout.Width(80))) c.Join(joinAddress.Trim());
+                GUILayout.EndHorizontal();
+                GUILayout.Label("127.0.0.1 means a game hosted on this same PC.", small);
+            }
+            else if (GUILayout.Button(c.Mode == CoopSession.Role.Host ? "Stop hosting" : "Leave the game")) c.Leave();
+            GUILayout.Space(8);
+            GUILayout.Label("Quickest test: double-click \"Play co-op.bat\" in the Offroad folder. It opens two windows side by side, " +
+                            "the left one hosting on keyboard and mouse, the right one joined and driven with a controller.", small);
         }
 
         void GoTo(MapPoints.Teleport p)

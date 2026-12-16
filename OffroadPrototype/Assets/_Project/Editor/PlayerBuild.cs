@@ -14,7 +14,7 @@ namespace Offroad.EditorTools
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/_Project/Scenes/Sandbox.unity" },
-                locationPathName = Folder + "/Sandbox.exe",
+                locationPathName = (System.Environment.GetEnvironmentVariable("OFFROAD_BUILD_DIR") ?? Folder) + "/Sandbox.exe",
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,
             };

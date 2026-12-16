@@ -99,6 +99,18 @@ namespace Offroad.Terrain
         /// <summary>Applies a stamp to every tile it touches, so changes near a tile edge match on both sides.</summary>
         public static void ApplyStampAll(in TerrainStamp stamp, float reach = 4f)
         {
+            ApplyHere(stamp, reach);
+            StampMade?.Invoke(stamp);
+        }
+
+        /// <summary>Co-op sets this: it hears every ground change this PC makes, to send it to the other players.</summary>
+        public static System.Action<TerrainStamp> StampMade;
+
+        /// <summary>A ground change another player made: applied here without being sent on again.</summary>
+        public static void ApplyFromNetwork(in TerrainStamp stamp) => ApplyHere(stamp, 4f);
+
+        static void ApplyHere(in TerrainStamp stamp, float reach)
+        {
             foreach (var t in tiles)
                 if (t.Grid != null && t.Grid.Contains(stamp.Center.x, stamp.Center.z, reach)) t.ApplyStamp(stamp);
         }

@@ -32,6 +32,19 @@ namespace Offroad.Player
         public PickupTruck InReach { get; private set; }
         public bool OnFoot => Current == null;
         public event Action<PickupTruck> CurrentChanged;
+        /// <summary>The vehicle you just climbed out of.</summary>
+        public event Action<PickupTruck> LeftVehicle;
+
+        // Co-op hooks (set by CoopSession). With nobody else around these stay empty and nothing changes.
+        /// <summary>Asked before you get in: true = get in now; false = wait (co-op asks the host first and puts you in when it says yes).</summary>
+        public static Func<PickupTruck, bool> AskToDrive;
+        /// <summary>True for a vehicle someone else is driving: you can't get in.</summary>
+        public static Func<PickupTruck, bool> DrivenByOther;
+        /// <summary>Joining a game: start on foot and let co-op hand you a truck.</summary>
+        public static bool StartOnFoot;
+
+        /// <summary>Adds a vehicle made after the start (co-op adds trucks for more players).</summary>
+        public void Register(PickupTruck v) { if (!vehicles.Contains(v)) { vehicles.Add(v); v.hasDriver = false; } }
 
         readonly List<PickupTruck> vehicles = new List<PickupTruck>();
         public IReadOnlyList<PickupTruck> Vehicles => vehicles;
@@ -46,7 +59,12 @@ namespace Offroad.Player
             // Start in the truck the scene's camera was following, or the first one.
             PickupTruck first = chaseCamera != null && chaseCamera.target != null ? chaseCamera.target.GetComponent<PickupTruck>() : null;
             if (first == null && vehicles.Count > 0) first = vehicles[0];
-            if (first != null) EnterVehicle(first);
+            if (StartOnFoot && first != null)
+            {
+                player.Teleport(ExitPoint(first), first.transform.eulerAngles.y);
+                GetOut();
+            }
+            else if (first != null) EnterVehicle(first);
             else GetOut();
         }
 
@@ -56,7 +74,7 @@ namespace Offroad.Player
             InReach = OnFoot ? NearestInReach() : null;
             if (input == null || !input.InteractPressed) return;
             if (!OnFoot) GetOut();
-            else if (InReach != null) EnterVehicle(InReach);
+            else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
         }
 
         public void EnterVehicle(PickupTruck v)
@@ -81,6 +99,7 @@ namespace Offroad.Player
             player.gameObject.SetActive(true);
             if (chaseCamera != null) chaseCamera.Follow(player.transform, onFoot: true);
             CurrentChanged?.Invoke(null);
+            if (v != null) LeftVehicle?.Invoke(v);
         }
 
         /// <summary>Beside the driver's door if there's room, else the other side, else on the roof.</summary>
@@ -110,7 +129,7 @@ namespace Offroad.Player
             float bestDist = reach;
             foreach (var v in vehicles)
             {
-                if (v == null) continue;
+                if (v == null || (DrivenByOther != null && DrivenByOther(v))) continue;
                 v.GetComponentsInChildren(reachColliders);
                 foreach (var c in reachColliders)
                 {
@@ -168,7 +187,7 @@ namespace Offroad.Player
             sw.chaseCamera = FindAnyObjectByType<ChaseCamera>();
         }
 
-        static void Repaint(GameObject root, string materialName, Color color)
+        public static void Repaint(GameObject root, string materialName, Color color)
         {
             Material copy = null;
             foreach (var r in root.GetComponentsInChildren<Renderer>())

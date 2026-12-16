@@ -83,6 +83,14 @@ namespace Offroad.Vehicle
 
         public void Init(Rigidbody body) => rb = body;
 
+        /// <summary>Co-op: show this wheel the way the PC driving the truck reports it.</summary>
+        public void ShowRemote(float extension, float omega, float steerAngle)
+        {
+            Extension = extension;
+            Omega = omega;
+            SteerAngle = steerAngle;
+        }
+
         /// <summary>Step 1: find the ground and push the truck up. Call for all wheels before StepTyre.</summary>
         public void StepSuspension(float dt)
         {

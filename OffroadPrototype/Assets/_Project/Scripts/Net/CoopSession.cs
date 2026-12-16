@@ -1,0 +1,842 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using FishNet.Connection;
+using FishNet.Managing;
+using FishNet.Managing.Object;
+using FishNet.Transporting;
+using FishNet.Transporting.Tugboat;
+using Offroad.Player;
+using Offroad.Terrain;
+using Offroad.Vehicle;
+using UnityEngine;
+
+namespace Offroad.Net
+{
+    /// <summary>
+    /// Co-op: one player hosts, up to three more join. Built on FishNet (free, no account needed).
+    ///
+    /// How it works, in plain terms:
+    /// - Each PC simulates the truck its own player drives, so driving feels exactly like single player,
+    ///   and sends where the truck is about 30 times a second. Other PCs show that truck smoothly, a tenth
+    ///   of a second behind.
+    /// - The host simulates the parked trucks and decides who may get into which truck.
+    /// - Every ground change (ruts, digging, gravel) goes to the host, which passes it to everyone and keeps
+    ///   a list, so a player who joins late gets the same ground.
+    ///
+    /// Start it from the dev menu (Co-op tab) or the command line: -host, or -join 127.0.0.1.
+    /// Other options: -input keyboard|gamepad (which devices this window listens to), -window left|right
+    /// (half the screen each), -lan (let other PCs on your network join), -nettest (automated check).
+    /// </summary>
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public partial class CoopSession : MonoBehaviour
+    {
+        public const ushort Port = 7790;
+        public const int MaxPlayers = 4;
+        const float TruckSendInterval = 1f / 30f;
+        const float PlayerSendInterval = 1f / 20f;
+        const float StampSendInterval = 0.05f;
+        const int StampsPerMessage = 300;
+        const int MaxGroundHistory = 400000;
+
+        public static CoopSession Instance { get; private set; }
+
+        public enum Role { Off, Host, Client }
+        public Role Mode { get; private set; }
+        public string Status { get; private set; } = "Not connected";
+        public bool Connected => net != null && net.ClientManager.Started && myId >= 0;
+        public int MyId => myId;
+        public int PlayerCount => Connected ? others.Count + 1 : 0;
+        public long PingMs => net != null ? net.TimeManager.RoundTripTime : 0;
+        public int GroundChangesSent { get; private set; }
+        public int GroundChangesReceived { get; private set; }
+        public IReadOnlyList<PickupTruck> Trucks => trucks;
+
+        // ---- command line ----
+        static string argMode = "", argAddress = "127.0.0.1", argWindow = "";
+        static bool argLan, argTest;
+
+        NetworkManager net;
+        int myId = -1;
+        readonly List<PickupTruck> trucks = new List<PickupTruck>();
+        int[] drivers = Array.Empty<int>();        // who drives each truck, as this PC last heard from the host
+        int[] serverDrivers = Array.Empty<int>();  // the host's own list (host only)
+        Puppet[] puppets = Array.Empty<Puppet>();
+        readonly Dictionary<int, RemotePlayer> others = new Dictionary<int, RemotePlayer>();
+        readonly List<TerrainStamp> outgoing = new List<TerrainStamp>();
+        /// <summary>Every ground change since the map loaded (or the last reset), in the order applied here.</summary>
+        readonly List<TerrainStamp> groundHistory = new List<TerrainStamp>();
+        bool applyingFromNetwork, wantTruck, firstPick;
+        PickupTruck waitingFor;
+        const float JoinPatience = 45f;
+        string joinAddress = "";
+        float retryAt = -1f;
+        float waitingSince, joinStarted, playerTimer, stampTimer, slowTimer;
+        int fixedSteps;
+        string notice = "";
+        float noticeTime;
+
+        VehicleSwitcher Switcher => VehicleSwitcher.Instance;
+
+        // ------------------------------------------------------------------ set-up
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Hook()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void ReadCommandLine()
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i].ToLowerInvariant();
+                string next = i + 1 < args.Length ? args[i + 1] : "";
+                if (a == "-host") argMode = "host";
+                else if (a == "-join") { argMode = "join"; if (next != "" && !next.StartsWith("-")) argAddress = next; }
+                else if (a == "-window") argWindow = next.ToLowerInvariant();
+                else if (a == "-lan") argLan = true;
+                else if (a == "-nettest") argTest = true;
+            }
+            if (argMode == "join") VehicleSwitcher.StartOnFoot = true;
+        }
+
+        static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            if (FindAnyObjectByType<CoopSession>() != null || FindAnyObjectByType<PickupTruck>() == null) return;
+            new GameObject("Co-op").AddComponent<CoopSession>();
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            DeformableTerrain.StampMade += OnStampMade;
+        }
+
+        void Start()
+        {
+            if (argWindow == "left" || argWindow == "right") StartCoroutine(PlaceWindow(argWindow == "right"));
+            else if (argWindow == "screen1" || argWindow == "screen2") StartCoroutine(FullScreenOn(argWindow == "screen2" ? 1 : 0));
+            if (argMode == "host") Host(argLan);
+            else if (argMode == "join") Join(argAddress);
+            if (argTest) StartCoroutine(NetTest());
+        }
+
+        void OnDestroy()
+        {
+            DeformableTerrain.StampMade -= OnStampMade;
+            if (Mode != Role.Off) Leave();
+            if (Instance == this) Instance = null;
+        }
+
+        void OnApplicationQuit()
+        {
+            if (Mode != Role.Off) Leave();
+        }
+
+        /// <summary>Full screen on monitor 1 or 2 (falls back to the main monitor if there is no second one).</summary>
+        IEnumerator FullScreenOn(int monitor)
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            var displays = new List<DisplayInfo>();
+            Screen.GetDisplayLayout(displays);
+            displays.Sort((a, b) => a.workArea.x.CompareTo(b.workArea.x));
+            if (monitor >= displays.Count) monitor = 0;
+            var d = displays[monitor];
+            Screen.fullScreenMode = FullScreenMode.Windowed;
+            yield return Screen.MoveMainWindowTo(d, new Vector2Int(0, 0));
+            Screen.SetResolution(d.width, d.height, FullScreenMode.FullScreenWindow);
+            Debug.Log($"[Coop] full screen on monitor {monitor + 1} of {displays.Count} ({d.width}x{d.height})");
+        }
+
+        /// <summary>Half the screen for this window, so two copies sit side by side.</summary>
+        IEnumerator PlaceWindow(bool right)
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            var display = Screen.mainWindowDisplayInfo;
+            int w = display.width / 2, h = display.height - 90;
+            Screen.fullScreenMode = FullScreenMode.Windowed;
+            Screen.SetResolution(w, h, FullScreenMode.Windowed);
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Screen.MoveMainWindowTo(display, new Vector2Int(right ? w : 0, 30));
+            Debug.Log($"[Coop] window {Screen.width}x{Screen.height} at the {(right ? "right" : "left")} of a {display.width}x{display.height} screen");
+        }
+
+        /// <summary>The trucks, in the same order on every PC (by name), topped up to four so everyone can drive.</summary>
+        void SetUpTrucks()
+        {
+            trucks.Clear();
+            trucks.AddRange(FindObjectsByType<PickupTruck>());
+            trucks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            if (trucks.Count == 0) return;
+            var colours = new[] { ("Pickup 3 (blue)", new Color(0.1f, 0.25f, 0.6f)), ("Pickup 4 (white)", new Color(0.85f, 0.85f, 0.82f)) };
+            PickupTruck first = trucks[0];
+            for (int i = 0; trucks.Count < MaxPlayers && i < colours.Length; i++)
+            {
+                if (trucks.Exists(t => t.name == colours[i].Item1)) continue;
+                Transform t0 = first.transform;
+                Vector3 pos = t0.position + t0.right * (7f * (i + 1));
+                if (DeformableTerrain.At(pos) != null) pos.y = DeformableTerrain.HeightAt(pos) + 0.6f;
+                var extra = Instantiate(first, pos, t0.rotation);
+                extra.name = colours[i].Item1;
+                extra.displayName = colours[i].Item1.Substring(colours[i].Item1.IndexOf('(') + 1).TrimEnd(')') + " truck";
+                VehicleSwitcher.Repaint(extra.gameObject, "TruckPaint", colours[i].Item2);
+                trucks.Add(extra);
+                Switcher?.Register(extra);
+            }
+            trucks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            drivers = new int[trucks.Count];
+            for (int i = 0; i < drivers.Length; i++) drivers[i] = -1;
+            puppets = new Puppet[trucks.Count];
+            for (int i = 0; i < puppets.Length; i++) puppets[i] = new Puppet(trucks[i]);
+        }
+
+        void MakeManager()
+        {
+            if (net != null) return;
+            var go = new GameObject("Network (FishNet)");
+            go.SetActive(false);
+            var tugboat = go.AddComponent<Tugboat>();
+            net = go.AddComponent<NetworkManager>();
+            net.SpawnablePrefabs = ScriptableObject.CreateInstance<SinglePrefabObjects>();
+            go.SetActive(true);
+            tugboat.SetMaximumClients(MaxPlayers);
+
+            var server = net.ServerManager;
+            server.RegisterBroadcast<HelloMsg>(ServerHello);
+            server.RegisterBroadcast<TruckStateMsg>(ServerTruckState);
+            server.RegisterBroadcast<PlayerStateMsg>(ServerPlayerState);
+            server.RegisterBroadcast<DriveRequestMsg>(ServerDriveRequest);
+            server.RegisterBroadcast<StampsMsg>(ServerStamps);
+            server.RegisterBroadcast<ResetGroundMsg>(ServerResetGround);
+            server.OnRemoteConnectionState += ServerConnectionChanged;
+
+            var client = net.ClientManager;
+            client.RegisterBroadcast<WelcomeMsg>(ClientWelcome);
+            client.RegisterBroadcast<TruckStateMsg>(ClientTruckState);
+            client.RegisterBroadcast<PlayerStateMsg>(ClientPlayerState);
+            client.RegisterBroadcast<DriversMsg>(ClientDrivers);
+            client.RegisterBroadcast<StampsMsg>(ClientStamps);
+            client.RegisterBroadcast<ResetGroundMsg>(ClientResetGround);
+            client.RegisterBroadcast<PlayerLeftMsg>(ClientPlayerLeft);
+            client.OnAuthenticated += () => client.Broadcast(new HelloMsg { Version = 1 });
+            client.OnClientConnectionState += ClientConnectionChanged;
+        }
+
+        void HookSwitcher(bool on)
+        {
+            VehicleSwitcher.AskToDrive = on ? AskToDrive : null;
+            VehicleSwitcher.DrivenByOther = on ? DrivenByOther : null;
+            var sw = Switcher;
+            if (sw == null) return;
+            sw.LeftVehicle -= OnLeftVehicle;
+            if (on) sw.LeftVehicle += OnLeftVehicle;
+        }
+
+        // ------------------------------------------------------------------ host, join, leave
+
+        /// <summary>Start a game others can join. lan = let other PCs on your network in (Windows may ask about the firewall).</summary>
+        public void Host(bool lan = false)
+        {
+            if (Mode != Role.Off) return;
+            SetUpTrucks();
+            MakeManager();
+            Application.runInBackground = true;
+            var transport = (Tugboat)net.TransportManager.Transport;
+            // Same-PC testing listens on this PC only, which Windows doesn't ask about.
+            transport.SetServerBindAddress(lan ? "0.0.0.0" : "127.0.0.1", IPAddressType.IPv4);
+            transport.SetServerBindAddress(lan ? "::" : "::1", IPAddressType.IPv6);
+            serverDrivers = new int[trucks.Count];
+            for (int i = 0; i < serverDrivers.Length; i++) serverDrivers[i] = -1;
+            Mode = Role.Host;
+            HookSwitcher(true);
+            if (!net.ServerManager.StartConnection(Port)) { Status = $"Could not host: port {Port} is busy (another copy already hosting?)"; Leave(keepStatus: true); return; }
+            net.ClientManager.StartConnection("127.0.0.1", Port);
+            wantTruck = true;
+            Status = lan ? $"Hosting. Friends on your network join {LocalAddress()}" : "Hosting (this PC only)";
+            Debug.Log("[Coop] " + Status);
+        }
+
+        /// <summary>Join a game hosted at `address` (127.0.0.1 = this PC).</summary>
+        public void Join(string address)
+        {
+            if (Mode != Role.Off) return;
+            SetUpTrucks();
+            MakeManager();
+            Application.runInBackground = true;
+            Mode = Role.Client;
+            HookSwitcher(true);
+            var sw = Switcher;
+            if (sw != null && !sw.OnFoot) sw.GetOut();
+            // Until the host says otherwise, every truck is someone else's to simulate.
+            foreach (var t in trucks) { t.hasDriver = false; t.SetRemote(true); }
+            groundHistory.Clear();
+            wantTruck = true;
+            joinStarted = Time.unscaledTime;
+            joinAddress = address;
+            net.ClientManager.StartConnection(address, Port);
+            Status = $"Joining {address}...";
+            Debug.Log("[Coop] " + Status);
+        }
+
+        public void Leave(bool keepStatus = false)
+        {
+            if (net != null)
+            {
+                if (net.ClientManager.Started) net.ClientManager.StopConnection();
+                if (net.ServerManager.Started) net.ServerManager.StopConnection(true);
+            }
+            foreach (var p in others.Values) if (p != null) Destroy(p.gameObject);
+            others.Clear();
+            foreach (var t in trucks) if (t != null) t.SetRemote(false);
+            HookSwitcher(false);
+            Mode = Role.Off;
+            myId = -1;
+            waitingFor = null;
+            outgoing.Clear();
+            if (!keepStatus) Status = "Not connected";
+        }
+
+        static string LocalAddress()
+        {
+            try
+            {
+                foreach (var ip in System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName()))
+                    if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(ip))
+                        return ip.ToString();
+            }
+            catch (Exception) { }
+            return "this PC's address";
+        }
+
+        void ClientConnectionChanged(ClientConnectionStateArgs args)
+        {
+            if (args.ConnectionState != LocalConnectionState.Stopped || Mode == Role.Off) return;
+            if (Mode == Role.Client && myId < 0 && Time.unscaledTime - joinStarted < JoinPatience)
+            {
+                // The host may still be loading the map: keep knocking.
+                Status = $"Waiting for the host at {joinAddress}...";
+                retryAt = Time.unscaledTime + 1f;
+                return;
+            }
+            Status = Mode == Role.Client ? "Lost the connection to the host" : "Stopped hosting";
+            Debug.Log("[Coop] " + Status);
+            Leave(keepStatus: true);
+        }
+
+        // ------------------------------------------------------------------ the host's side
+
+        bool IsHostsOwnClient(NetworkConnection conn) => net.ClientManager.Started && conn.ClientId == net.ClientManager.Connection.ClientId;
+
+        void ServerConnectionChanged(NetworkConnection conn, RemoteConnectionStateArgs args)
+        {
+            if (args.ConnectionState != RemoteConnectionState.Stopped) return;
+            bool changed = false;
+            for (int i = 0; i < serverDrivers.Length; i++)
+                if (serverDrivers[i] == conn.ClientId) { serverDrivers[i] = -1; changed = true; }
+            if (changed) net.ServerManager.Broadcast(new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
+            net.ServerManager.Broadcast(new PlayerLeftMsg { Id = conn.ClientId });
+        }
+
+        void ServerHello(NetworkConnection conn, HelloMsg msg, Channel channel)
+        {
+            if (net.ServerManager.Clients.Count > MaxPlayers) { conn.Disconnect(true); return; }
+            bool own = IsHostsOwnClient(conn);
+            int count = own ? 0 : groundHistory.Count;
+            net.ServerManager.Broadcast(conn, new WelcomeMsg { YourId = conn.ClientId, GroundChanges = count });
+            // Bring a late joiner's ground up to date: every change so far, in order.
+            for (int i = 0; i < count; i += StampsPerMessage)
+            {
+                int n = Mathf.Min(StampsPerMessage, count - i);
+                net.ServerManager.Broadcast(conn, new StampsMsg { Stamps = groundHistory.GetRange(i, n).ToArray() });
+            }
+            net.ServerManager.Broadcast(conn, new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
+            Debug.Log($"[Coop] player {conn.ClientId} joined{(own ? " (host)" : $", sent {count} ground changes")}");
+        }
+
+        void ServerTruckState(NetworkConnection conn, TruckStateMsg msg, Channel channel)
+        {
+            if (msg.Truck >= serverDrivers.Length) return;
+            int d = serverDrivers[msg.Truck];
+            bool allowed = d == conn.ClientId || (d == -1 && IsHostsOwnClient(conn));
+            if (allowed) net.ServerManager.BroadcastExcept(conn, msg, true, Channel.Unreliable);
+        }
+
+        void ServerPlayerState(NetworkConnection conn, PlayerStateMsg msg, Channel channel)
+        {
+            msg.Id = conn.ClientId;
+            net.ServerManager.BroadcastExcept(conn, msg, true, Channel.Unreliable);
+        }
+
+        void ServerDriveRequest(NetworkConnection conn, DriveRequestMsg msg, Channel channel)
+        {
+            if (msg.Truck >= serverDrivers.Length) return;
+            if (msg.Enter && serverDrivers[msg.Truck] == -1)
+            {
+                for (int i = 0; i < serverDrivers.Length; i++)
+                    if (serverDrivers[i] == conn.ClientId) serverDrivers[i] = -1;   // one truck at a time
+                serverDrivers[msg.Truck] = conn.ClientId;
+            }
+            else if (!msg.Enter && serverDrivers[msg.Truck] == conn.ClientId)
+                serverDrivers[msg.Truck] = -1;
+            // Everyone gets the list, the asker too (so a "no" is heard as well).
+            net.ServerManager.Broadcast(new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
+        }
+
+        void ServerStamps(NetworkConnection conn, StampsMsg msg, Channel channel)
+        {
+            if (msg.Stamps == null) return;
+            net.ServerManager.BroadcastExcept(conn, msg);
+        }
+
+        void ServerResetGround(NetworkConnection conn, ResetGroundMsg msg, Channel channel)
+        {
+            if (IsHostsOwnClient(conn)) net.ServerManager.BroadcastExcept(conn, msg);
+        }
+
+        // ------------------------------------------------------------------ every player's side
+
+        void ClientWelcome(WelcomeMsg msg, Channel channel)
+        {
+            myId = msg.YourId;
+            Status = Mode == Role.Host ? "Hosting as player 1" + (argLan ? $" (others join {LocalAddress()})" : "") : $"Connected as player {myId + 1}";
+            if (msg.GroundChanges > 0) Say($"Loading {msg.GroundChanges} ground changes from the host...");
+            Debug.Log($"[Coop] welcome: player id {myId}, {msg.GroundChanges} ground changes to come");
+        }
+
+        void ClientDrivers(DriversMsg msg, Channel channel)
+        {
+            if (msg.DriverOf == null || msg.DriverOf.Length != trucks.Count) return;
+            drivers = msg.DriverOf;
+            UpdateAuthority();
+
+            var sw = Switcher;
+            if (sw == null) return;
+            // A truck we asked for: in we get, or someone beat us to it.
+            if (waitingFor != null)
+            {
+                int w = trucks.IndexOf(waitingFor);
+                if (w >= 0 && drivers[w] == myId) { sw.EnterVehicle(waitingFor); waitingFor = null; firstPick = false; }
+                else if (w >= 0 && drivers[w] != -1)
+                {
+                    waitingFor = null;
+                    int free = firstPick ? Array.IndexOf(drivers, -1) : -1;
+                    if (free >= 0) Ask(free); else Say("Someone else got in first.");
+                }
+            }
+            // Someone took the truck we're sitting in (only possible if we never got it): climb out.
+            if (sw.Current != null)
+            {
+                int c = trucks.IndexOf(sw.Current);
+                if (c >= 0 && drivers[c] != -1 && drivers[c] != myId) sw.GetOut();
+            }
+            // Just joined: ask for the truck we're in (host), or the first free one.
+            if (wantTruck && myId >= 0)
+            {
+                wantTruck = false;
+                firstPick = true;
+                int pick = sw.Current != null ? trucks.IndexOf(sw.Current) : -1;
+                if (pick < 0 || drivers[pick] != -1)
+                {
+                    pick = -1;
+                    for (int i = 0; i < drivers.Length && pick < 0; i++) if (drivers[i] == -1) pick = i;
+                }
+                if (pick >= 0) Ask(pick);
+            }
+        }
+
+        /// <summary>Simulate the trucks that are ours (driven by us, or parked if we host); show the rest.</summary>
+        void UpdateAuthority()
+        {
+            for (int i = 0; i < trucks.Count; i++)
+            {
+                bool ours = HasAuthority(i);
+                if (ours && trucks[i].Remote)
+                {
+                    var last = puppets[i].Latest;
+                    trucks[i].SetRemote(false, last.Velocity, last.AngularVelocity);
+                }
+                else if (!ours && !trucks[i].Remote)
+                {
+                    trucks[i].hasDriver = false;
+                    trucks[i].SetRemote(true);
+                    puppets[i].Clear();
+                }
+            }
+        }
+
+        bool HasAuthority(int truck) => drivers[truck] == myId && myId >= 0 || (drivers[truck] == -1 && Mode == Role.Host);
+
+        void ClientTruckState(TruckStateMsg msg, Channel channel)
+        {
+            if (msg.Truck < trucks.Count && trucks[msg.Truck].Remote) puppets[msg.Truck].Add(msg, Time.time);
+        }
+
+        void ClientPlayerState(PlayerStateMsg msg, Channel channel)
+        {
+            if (msg.Id == myId) return;
+            if (!others.TryGetValue(msg.Id, out var p) || p == null)
+            {
+                p = RemotePlayer.Create(msg.Id);
+                others[msg.Id] = p;
+                Say($"Player {msg.Id + 1} joined.");
+            }
+            p.Receive(msg, msg.Truck >= 0 && msg.Truck < trucks.Count ? trucks[msg.Truck] : null);
+        }
+
+        void ClientPlayerLeft(PlayerLeftMsg msg, Channel channel)
+        {
+            if (others.TryGetValue(msg.Id, out var p))
+            {
+                if (p != null) Destroy(p.gameObject);
+                others.Remove(msg.Id);
+                Say($"Player {msg.Id + 1} left.");
+            }
+        }
+
+        void ClientStamps(StampsMsg msg, Channel channel)
+        {
+            if (msg.Stamps == null) return;
+            applyingFromNetwork = true;
+            try
+            {
+                foreach (var s in msg.Stamps)
+                {
+                    DeformableTerrain.ApplyFromNetwork(s);
+                    Remember(s);
+                }
+            }
+            finally { applyingFromNetwork = false; }
+            GroundChangesReceived += msg.Stamps.Length;
+        }
+
+        void ClientResetGround(ResetGroundMsg msg, Channel channel)
+        {
+            DeformableTerrain.ResetAll();
+            groundHistory.Clear();
+            Say("The host reset the ground.");
+        }
+
+        /// <summary>Reset the ground for everyone (host only while connected).</summary>
+        public bool ResetGroundEverywhere()
+        {
+            if (Mode == Role.Client) { Say("Only the host can reset the ground."); return false; }
+            DeformableTerrain.ResetAll();
+            groundHistory.Clear();
+            outgoing.Clear();
+            if (Connected) net.ClientManager.Broadcast(new ResetGroundMsg());
+            return true;
+        }
+
+        // ------------------------------------------------------------------ getting in and out
+
+        bool AskToDrive(PickupTruck v)
+        {
+            if (!Connected) { Say("Still connecting..."); return false; }
+            int t = trucks.IndexOf(v);
+            if (t < 0 || drivers[t] == myId) return true;
+            if (drivers[t] != -1) { Say($"Player {drivers[t] + 1} is driving that one."); return false; }
+            Ask(t);
+            return false;
+        }
+
+        void Ask(int truck)
+        {
+            waitingFor = trucks[truck];
+            waitingSince = Time.unscaledTime;
+            net.ClientManager.Broadcast(new DriveRequestMsg { Truck = (byte)truck, Enter = true });
+        }
+
+        bool DrivenByOther(PickupTruck v)
+        {
+            int t = trucks.IndexOf(v);
+            return t >= 0 && drivers[t] != -1 && drivers[t] != myId;
+        }
+
+        void OnLeftVehicle(PickupTruck v)
+        {
+            int t = trucks.IndexOf(v);
+            if (t >= 0 && Connected) net.ClientManager.Broadcast(new DriveRequestMsg { Truck = (byte)t, Enter = false });
+        }
+
+        // ------------------------------------------------------------------ ground changes
+
+        void OnStampMade(TerrainStamp s)
+        {
+            if (applyingFromNetwork) return;
+            Remember(s);
+            if (Connected) outgoing.Add(s);
+        }
+
+        void Remember(in TerrainStamp s)
+        {
+            if (groundHistory.Count < MaxGroundHistory) groundHistory.Add(s);
+            else if (groundHistory.Count == MaxGroundHistory) { Debug.LogWarning("[Coop] ground history full: players joining from now on won't see every rut"); groundHistory.Add(s); }
+        }
+
+        // ------------------------------------------------------------------ sending
+
+        void FixedUpdate()
+        {
+            if (!Connected) { StepPuppets(); return; }
+            // Our trucks: every third physics step (about 33 a second); parked ones that aren't moving twice a second.
+            fixedSteps++;
+            bool slowTick = (slowTimer += Time.fixedDeltaTime) >= 0.5f;
+            if (slowTick) slowTimer = 0f;
+            if (fixedSteps % 3 == 0)
+                for (int i = 0; i < trucks.Count; i++)
+                {
+                    if (!HasAuthority(i)) continue;
+                    var body = trucks[i].Body;
+                    bool moving = body.linearVelocity.sqrMagnitude > 0.0025f || body.angularVelocity.sqrMagnitude > 0.0025f;
+                    if (moving || drivers[i] == myId || slowTick) net.ClientManager.Broadcast(StateOf(i), Channel.Unreliable);
+                }
+            StepPuppets();
+        }
+
+        void StepPuppets()
+        {
+            float now = Time.fixedTime;
+            foreach (var p in puppets) p.Step(now);
+        }
+
+        TruckStateMsg StateOf(int i)
+        {
+            PickupTruck t = trucks[i];
+            var w = t.Wheels;
+            var body = t.Body;
+            return new TruckStateMsg
+            {
+                Truck = (byte)i,
+                Time = Time.fixedTime,
+                Position = body.position,
+                Rotation = body.rotation,
+                Velocity = body.linearVelocity,
+                AngularVelocity = body.angularVelocity,
+                Extension = new Vector4(w[0].Extension, w[1].Extension, w[2].Extension, w[3].Extension),
+                Spin = new Vector4(w[0].Omega, w[1].Omega, w[2].Omega, w[3].Omega),
+                Steer = new Vector2(w[0].SteerAngle, w[1].SteerAngle),
+                Flags = (byte)((int)t.driveMode | (t.rearLocker ? 4 : 0)),
+                TyreSize = (byte)t.tyreSize,
+                TyreTread = (byte)t.tyreTread,
+                TyrePressure = t.tyrePressureKPa,
+            };
+        }
+
+        void Update()
+        {
+            if (retryAt > 0f && Time.unscaledTime >= retryAt && Mode == Role.Client)
+            {
+                retryAt = -1f;
+                net.ClientManager.StartConnection(joinAddress, Port);
+            }
+            if (Mode == Role.Client && myId < 0 && Time.unscaledTime - joinStarted > JoinPatience)
+            {
+                Status = "Could not reach the host (is it running? same address?)";
+                Leave(keepStatus: true);
+                return;
+            }
+            if (!Connected) return;
+            if (waitingFor != null && Time.unscaledTime - waitingSince > 3f) waitingFor = null;
+
+            var sw = Switcher;
+            if (sw != null && (playerTimer += Time.unscaledDeltaTime) >= PlayerSendInterval)
+            {
+                playerTimer = 0f;
+                bool onFoot = sw.OnFoot;
+                Transform where = onFoot ? sw.player.transform : sw.Current.transform;
+                net.ClientManager.Broadcast(new PlayerStateMsg
+                {
+                    OnFoot = onFoot,
+                    Truck = (sbyte)(onFoot ? -1 : trucks.IndexOf(sw.Current)),
+                    Position = where.position,
+                    Yaw = where.eulerAngles.y,
+                }, Channel.Unreliable);
+            }
+
+            if ((stampTimer += Time.unscaledDeltaTime) >= StampSendInterval && outgoing.Count > 0)
+            {
+                stampTimer = 0f;
+                for (int i = 0; i < outgoing.Count; i += StampsPerMessage)
+                {
+                    int n = Mathf.Min(StampsPerMessage, outgoing.Count - i);
+                    net.ClientManager.Broadcast(new StampsMsg { Stamps = outgoing.GetRange(i, n).ToArray() });
+                }
+                GroundChangesSent += outgoing.Count;
+                outgoing.Clear();
+            }
+        }
+
+        // ------------------------------------------------------------------ on screen
+
+        void Say(string text) { notice = text; noticeTime = Time.unscaledTime; Debug.Log("[Coop] " + text); }
+
+        /// <summary>One line for the HUD.</summary>
+        public string HudLine
+        {
+            get
+            {
+                if (Mode == Role.Off) return null;
+                string line = Connected
+                    ? $"CO-OP: {Status}, {PlayerCount} player{(PlayerCount == 1 ? "" : "s")}, ping {PingMs} ms, ground changes sent {GroundChangesSent} / got {GroundChangesReceived}"
+                    : "CO-OP: " + Status;
+                if (Time.unscaledTime - noticeTime < 4f) line += "\n" + notice;
+                return line;
+            }
+        }
+
+        GUIStyle nameTag;
+
+        void OnGUI()
+        {
+            if (!Connected || Camera.main == null) return;
+            nameTag ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = 15 };
+            foreach (var p in others.Values)
+            {
+                if (p == null) continue;
+                Vector3 s = Camera.main.WorldToScreenPoint(p.LabelPoint);
+                if (s.z <= 0f) continue;
+                var r = new Rect(s.x - 80f, Screen.height - s.y - 12f, 160f, 24f);
+                GUI.color = Color.black; GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), p.Label, nameTag);
+                GUI.color = RemotePlayer.ColourOf(p.Id); GUI.Label(r, p.Label, nameTag);
+            }
+            GUI.color = Color.white;
+        }
+
+        // ------------------------------------------------------------------ automated check (-nettest)
+
+        IEnumerator NetTest()
+        {
+            string role = argMode;
+            float start = Time.time;
+            while (!(Connected && Switcher != null && !Switcher.OnFoot) && Time.time - start < 60f) yield return null;
+            var sw = Switcher;
+            if (!Connected || sw == null || sw.OnFoot)
+            {
+                Debug.Log($"[NetTest] {role}: FAILED to connect and get a truck: {Status}");
+                Application.Quit();
+                yield break;
+            }
+            Debug.Log($"[NetTest] {role}: connected={Connected} id={myId} driving={(sw != null && sw.Current != null ? sw.Current.name : "nothing")} after {Time.time - start:0.0} s");
+            while (PlayerCount < 2 && Time.time - start < 60f) yield return null;
+            yield return new WaitForSeconds(2f);
+
+            // Each side digs a hole beside its truck: the other side should see it.
+            Vector3 mine = sw.Current.transform.position + sw.Current.transform.right * 6f;
+            float before = DeformableTerrain.HeightAt(mine);
+            for (int i = 0; i < 30; i++)
+                DeformableTerrain.ApplyStampAll(new TerrainStamp { Kind = StampKind.Dig, Center = mine, Width = 2f, Amount = 0.05f, SoilLayer = -1 });
+            Debug.Log($"[NetTest] {role}: dug at ({mine.x:0.0}, {mine.z:0.0}): {before:0.00} -> {DeformableTerrain.HeightAt(mine):0.00}");
+
+            var input = InputReader.Instance;
+            if (role == "join")
+            {
+                input.Scripted = true;
+                input.ScriptThrottle = 0.6f;
+                input.ScriptSteer = 0.15f;
+            }
+            for (int s = 0; s < 10; s++)
+            {
+                yield return new WaitForSeconds(1f);
+                var line = new System.Text.StringBuilder($"[NetTest] {role} t={s + 1}:");
+                for (int i = 0; i < trucks.Count; i++)
+                    line.Append($" | {trucks[i].name} {(trucks[i].Remote ? "shown" : "simulated")} at ({trucks[i].transform.position.x:0.0}, {trucks[i].transform.position.z:0.0}) {trucks[i].SpeedKmh:0} km/h");
+                line.Append($" | ground sent {GroundChangesSent} got {GroundChangesReceived} | ping {PingMs} ms | others {others.Count}");
+                Debug.Log(line.ToString());
+            }
+            if (role == "join") { input.ScriptThrottle = 0f; input.ScriptBrake = 1f; }
+            yield return new WaitForSeconds(3f);
+            foreach (var o in others.Values) Debug.Log($"[NetTest] {role}: sees player {o.Id + 1} {(o.OnFoot ? "on foot" : "driving")} at {o.LabelPoint}");
+            var shotDir = System.IO.Path.Combine(Application.dataPath, "..");
+            ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, $"nettest_{role}.png"));
+            yield return new WaitForSeconds(4f);
+            Debug.Log($"[NetTest] {role}: done");
+            Application.Quit();
+        }
+
+        // ------------------------------------------------------------------ a truck someone else simulates
+
+        /// <summary>Shows a truck another PC simulates: a tenth of a second behind, smoothly, from its reports.</summary>
+        class Puppet
+        {
+            const float Delay = 0.1f, MaxExtrapolate = 0.25f;
+            readonly PickupTruck truck;
+            readonly List<TruckStateMsg> snaps = new List<TruckStateMsg>(32);
+            float offset;
+            bool haveOffset;
+            public TruckStateMsg Latest;
+
+            public Puppet(PickupTruck t) => truck = t;
+
+            public void Clear() { snaps.Clear(); haveOffset = false; }
+
+            public void Add(in TruckStateMsg m, float now)
+            {
+                // Clock difference between the PCs plus the quickest a message has made it here.
+                float o = now - m.Time;
+                if (!haveOffset || o < offset) { offset = o; haveOffset = true; }
+                else offset += (o - offset) * 0.01f;
+                if (snaps.Count > 0 && m.Time <= snaps[snaps.Count - 1].Time) return;
+                snaps.Add(m);
+                if (snaps.Count > 30) snaps.RemoveAt(0);
+                Latest = m;
+            }
+
+            public void Step(float now)
+            {
+                if (!truck.Remote || snaps.Count == 0) return;
+                float t = now - offset - Delay;
+                TruckStateMsg a = snaps[0], b = a;
+                float k = 0f;
+                if (t >= snaps[snaps.Count - 1].Time) { a = b = snaps[snaps.Count - 1]; }
+                else if (t > snaps[0].Time)
+                    for (int i = 0; i < snaps.Count - 1; i++)
+                        if (t < snaps[i + 1].Time)
+                        {
+                            a = snaps[i]; b = snaps[i + 1];
+                            k = Mathf.InverseLerp(a.Time, b.Time, t);
+                            break;
+                        }
+
+                Vector3 pos; Quaternion rot;
+                if (a.Time == b.Time && t > a.Time)
+                {
+                    // Nothing newer yet: carry on along the last known motion for a moment.
+                    float ahead = Mathf.Min(t - a.Time, MaxExtrapolate);
+                    pos = a.Position + a.Velocity * ahead;
+                    float spin = a.AngularVelocity.magnitude * ahead * Mathf.Rad2Deg;
+                    rot = spin > 0.01f ? Quaternion.AngleAxis(spin, a.AngularVelocity.normalized) * a.Rotation : a.Rotation;
+                }
+                else
+                {
+                    pos = Vector3.Lerp(a.Position, b.Position, k);
+                    rot = Quaternion.Slerp(a.Rotation, b.Rotation, k);
+                }
+                var body = truck.Body;
+                body.MovePosition(pos);
+                body.MoveRotation(rot);
+
+                var w = truck.Wheels;
+                Vector4 ext = Vector4.Lerp(a.Extension, b.Extension, k);
+                Vector2 steer = Vector2.Lerp(a.Steer, b.Steer, k);
+                w[0].ShowRemote(ext.x, b.Spin.x, steer.x);
+                w[1].ShowRemote(ext.y, b.Spin.y, steer.y);
+                w[2].ShowRemote(ext.z, b.Spin.z, 0f);
+                w[3].ShowRemote(ext.w, b.Spin.w, 0f);
+                truck.ShowRemoteSpeed(Vector3.Lerp(a.Velocity, b.Velocity, k).magnitude * 3.6f);
+                truck.driveMode = (DriveMode)(b.Flags & 3);
+                truck.rearLocker = (b.Flags & 4) != 0;
+                if (b.TyreSize != truck.tyreSize || b.TyreTread != truck.tyreTread || !Mathf.Approximately(b.TyrePressure, truck.tyrePressureKPa))
+                {
+                    truck.tyreSize = b.TyreSize;
+                    truck.tyreTread = b.TyreTread;
+                    truck.tyrePressureKPa = b.TyrePressure;
+                    truck.ApplyTyres();
+                }
+            }
+        }
+    }
+}

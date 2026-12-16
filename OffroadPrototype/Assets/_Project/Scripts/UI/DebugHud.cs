@@ -46,6 +46,9 @@ namespace Offroad.UI
                 label.normal.textColor = Color.white;
             }
             GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
+            var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
+            if (coop != null) GUI.Box(new Rect(Screen.width - 640, 32, 630, 46), coop, box);
+            pad = InputReader.Instance != null && InputReader.Instance.UsingPad;
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
             {
@@ -84,7 +87,12 @@ namespace Offroad.UI
                 y += 126;
             }
 
-            if (showHelp)
+            if (showHelp && pad)
+                GUI.Box(new Rect(12, Screen.height - 82, 860, 70),
+                    "RT / LT  gas / brake (they ease in)    Left stick  steer    Bottom  handbrake    Right  get out    Top  2H > 4H > 4L\n" +
+                    "Left  rear locker    Select  put truck back on its wheels    Right stick  look    D-pad up/down  zoom    D-pad left  tyre readout\n" +
+                    "Right stick click  dig tool (RB dig, LB fill, D-pad right gravel/dirt)    Start  dev menu " + PadNames, box);
+            else if (showHelp)
             {
                 const string help =
                     "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
@@ -94,12 +102,19 @@ namespace Offroad.UI
             }
         }
 
+        bool pad;
+        const string PadNames = "(buttons by position: bottom, right, left, top)";
+
         void OnFootGui(VehicleSwitcher sw)
         {
-            string text = sw.InReach != null ? $"On foot      E  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
+            string text = sw.InReach != null ? $"On foot      {(pad ? "Right button" : "E")}  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
             GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
-            if (showHelp)
+            if (showHelp && pad)
+                GUI.Box(new Rect(12, Screen.height - 60, 860, 48),
+                    "Left stick  walk    Left stick click  run    Bottom  jump    Right  get in a truck    Right stick  look    D-pad up/down  zoom\n" +
+                    "Right stick click  dig tool (RB dig, LB fill, D-pad right gravel/dirt)    Start  dev menu " + PadNames, box);
+            else if (showHelp)
                 GUI.Box(new Rect(12, Screen.height - 60, 760, 48),
                     "WASD  walk    Shift  run    Space  jump    E  get in a truck    Mouse  look    Scroll  zoom\n" +
                     "T  dig/fill tool    F2  dev menu (Places: teleports)    H  hide help", box);

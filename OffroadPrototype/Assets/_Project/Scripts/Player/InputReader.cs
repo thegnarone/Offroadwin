@@ -13,9 +13,27 @@ namespace Offroad.Player
     {
         public static InputReader Instance { get; private set; }
 
+        InputActionMap map;
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
+        InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
+
+        /// <summary>Which devices this window listens to: "keyboard" (keyboard + mouse), "gamepad", or "" for all. From -input on the command line.</summary>
+        public static string DeviceChoice = "";
+        /// <summary>True when the last control used was a controller (the dig tool then aims ahead of you instead of at the mouse).</summary>
+        public bool UsingPad { get; private set; }
+        /// <summary>The controller this window reads, for the HUD ("none" if not found).</summary>
+        public string PadName
+        {
+            get
+            {
+                foreach (var d in InputSystem.devices)
+                    if ((d is Gamepad || d is Joystick) && (map.devices == null || System.Linq.Enumerable.Contains(map.devices.Value, d))) return d.displayName + (d is Gamepad ? "" : " (not recognised as a gamepad)");
+                return "none";
+            }
+        }
+        float rampedThrottle, rampedBrake;
 
         /// <summary>Automated tests set this to drive the truck without a keyboard.</summary>
         public bool Scripted;
@@ -25,8 +43,8 @@ namespace Offroad.Player
         /// <summary>Tests call this to press the get-in/get-out key once.</summary>
         public void ScriptPressInteract() => scriptInteract = true;
 
-        public float Throttle => Scripted ? ScriptThrottle : throttle.ReadValue<float>();
-        public float Brake => Scripted ? ScriptBrake : brake.ReadValue<float>();
+        public float Throttle => Scripted ? ScriptThrottle : rampedThrottle;
+        public float Brake => Scripted ? ScriptBrake : rampedBrake;
         public float Steer => Scripted ? ScriptSteer : steer.ReadValue<float>();
         public bool Handbrake => handbrake.IsPressed();
         public Vector2 Look => look.ReadValue<Vector2>();
@@ -61,70 +79,148 @@ namespace Offroad.Player
         void Awake()
         {
             Instance = this;
+            map = new InputActionMap("Game");
+            var args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == "-input") DeviceChoice = args[i + 1].ToLowerInvariant();
 
-            throttle = new InputAction("Throttle");
+            throttle = map.AddAction("Throttle");
             throttle.AddBinding("<Keyboard>/w"); throttle.AddBinding("<Keyboard>/upArrow");
             throttle.AddBinding("<Gamepad>/rightTrigger");
 
-            brake = new InputAction("Brake");
+            brake = map.AddAction("Brake");
             brake.AddBinding("<Keyboard>/s"); brake.AddBinding("<Keyboard>/downArrow");
             brake.AddBinding("<Gamepad>/leftTrigger");
 
-            steer = new InputAction("Steer");
+            steer = map.AddAction("Steer");
             steer.AddCompositeBinding("1DAxis").With("Negative", "<Keyboard>/a").With("Positive", "<Keyboard>/d");
             steer.AddCompositeBinding("1DAxis").With("Negative", "<Keyboard>/leftArrow").With("Positive", "<Keyboard>/rightArrow");
             steer.AddBinding("<Gamepad>/leftStick/x");
 
-            handbrake = new InputAction("Handbrake");
+            handbrake = map.AddAction("Handbrake");
             handbrake.AddBinding("<Keyboard>/space"); handbrake.AddBinding("<Gamepad>/buttonSouth");
 
-            look = new InputAction("Look");
+            look = map.AddAction("Look");
             look.AddBinding("<Mouse>/delta").WithProcessor("scaleVector2(x=0.12,y=0.12)");
             look.AddBinding("<Gamepad>/rightStick").WithProcessor("scaleVector2(x=3,y=3)");
 
-            zoom = new InputAction("Zoom");
+            zoom = map.AddAction("Zoom");
             zoom.AddBinding("<Mouse>/scroll/y").WithProcessor("scale(factor=0.01)");
             zoom.AddCompositeBinding("1DAxis").With("Negative", "<Gamepad>/dpad/down").With("Positive", "<Gamepad>/dpad/up");
 
-            primary = new InputAction("Primary", binding: "<Mouse>/leftButton");
-            secondary = new InputAction("Secondary", binding: "<Mouse>/rightButton");
-            pointer = new InputAction("Pointer", binding: "<Mouse>/position");
+            primary = map.AddAction("Primary", binding: "<Mouse>/leftButton");
+            secondary = map.AddAction("Secondary", binding: "<Mouse>/rightButton");
+            pointer = map.AddAction("Pointer", binding: "<Mouse>/position");
 
-            driveMode = new InputAction("DriveMode");
+            driveMode = map.AddAction("DriveMode");
             driveMode.AddBinding("<Keyboard>/q"); driveMode.AddBinding("<Gamepad>/buttonNorth");
-            locker = new InputAction("Locker");
+            locker = map.AddAction("Locker");
             locker.AddBinding("<Keyboard>/l"); locker.AddBinding("<Gamepad>/buttonWest");
-            reset = new InputAction("Reset");
+            reset = map.AddAction("Reset");
             reset.AddBinding("<Keyboard>/backspace"); reset.AddBinding("<Gamepad>/select");
-            debug = new InputAction("Debug", binding: "<Keyboard>/f1");
-            tool = new InputAction("Tool", binding: "<Keyboard>/t");
-            help = new InputAction("Help", binding: "<Keyboard>/h");
-            move = new InputAction("Move");
+            debug = map.AddAction("Debug", binding: "<Keyboard>/f1");
+            tool = map.AddAction("Tool", binding: "<Keyboard>/t");
+            help = map.AddAction("Help", binding: "<Keyboard>/h");
+            move = map.AddAction("Move");
             move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/w").With("Down", "<Keyboard>/s").With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
             move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
             move.AddBinding("<Gamepad>/leftStick");
-            jump = new InputAction("Jump");
+            jump = map.AddAction("Jump");
             jump.AddBinding("<Keyboard>/space"); jump.AddBinding("<Gamepad>/buttonSouth");
-            sprint = new InputAction("Sprint");
+            sprint = map.AddAction("Sprint");
             sprint.AddBinding("<Keyboard>/leftShift"); sprint.AddBinding("<Gamepad>/leftStickPress");
-            interact = new InputAction("Interact");
+            interact = map.AddAction("Interact");
             interact.AddBinding("<Keyboard>/e"); interact.AddBinding("<Gamepad>/buttonEast");
 
-            devMenu = new InputAction("DevMenu");
+            devMenu = map.AddAction("DevMenu");
             devMenu.AddBinding("<Keyboard>/f2"); devMenu.AddBinding("<Keyboard>/backquote"); devMenu.AddBinding("<Gamepad>/start");
-            fillMaterial = new InputAction("FillMaterial", binding: "<Keyboard>/g");
+            fillMaterial = map.AddAction("FillMaterial", binding: "<Keyboard>/g");
 
-            foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact, fillMaterial })
-                a.Enable();
+            // Controller extras: dig tool on the shoulders, tool on/off on the right stick click,
+            // fill type and the info panel on the d-pad (up/down is camera zoom and tool size).
+            primary.AddBinding("<Gamepad>/rightShoulder");
+            secondary.AddBinding("<Gamepad>/leftShoulder");
+            tool.AddBinding("<Gamepad>/rightStickPress");
+            fillMaterial.AddBinding("<Gamepad>/dpad/right");
+            debug.AddBinding("<Gamepad>/dpad/left");
+            // Controllers Unity doesn't know as a gamepad still get the left stick.
+            steer.AddBinding("<Joystick>/stick/x");
+            move.AddBinding("<Joystick>/stick");
+
+            // Moving around the dev menu with a controller.
+            menuUp = map.AddAction("MenuUp", binding: "<Gamepad>/dpad/up");
+            menuDown = map.AddAction("MenuDown", binding: "<Gamepad>/dpad/down");
+            menuLeft = map.AddAction("MenuLeft", binding: "<Gamepad>/dpad/left");
+            menuRight = map.AddAction("MenuRight", binding: "<Gamepad>/dpad/right");
+            menuPick = map.AddAction("MenuPick", binding: "<Gamepad>/buttonSouth");
+            menuPrevTab = map.AddAction("MenuPrevTab", binding: "<Gamepad>/leftShoulder");
+            menuNextTab = map.AddAction("MenuNextTab", binding: "<Gamepad>/rightShoulder");
+
+            ApplyDeviceChoice();
+            InputSystem.onDeviceChange += OnDeviceChange;
+            map.Enable();
+        }
+
+        public bool MenuUpPressed => menuUp.WasPressedThisFrame();
+        public bool MenuDownPressed => menuDown.WasPressedThisFrame();
+        public bool MenuLeftPressed => menuLeft.WasPressedThisFrame();
+        public bool MenuRightPressed => menuRight.WasPressedThisFrame();
+        public bool MenuPickPressed => menuPick.WasPressedThisFrame();
+        public bool MenuPrevTabPressed => menuPrevTab.WasPressedThisFrame();
+        public bool MenuNextTabPressed => menuNextTab.WasPressedThisFrame();
+
+        /// <summary>
+        /// Two game windows on one PC: one listens to the keyboard and mouse only, the other to controllers only,
+        /// and the controller one keeps reading its controller while the other window has focus.
+        /// </summary>
+        void ApplyDeviceChoice()
+        {
+            if (DeviceChoice == "keyboard")
+                map.devices = new InputDevice[] { Keyboard.current, Mouse.current };
+            else if (DeviceChoice == "gamepad")
+            {
+                var pads = new System.Collections.Generic.List<InputDevice>();
+                foreach (var d in InputSystem.devices)
+                    if (d is Gamepad || d is Joystick) pads.Add(d);
+                map.devices = pads.ToArray();
+                InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            }
+            else map.devices = null;
+        }
+
+        void OnDeviceChange(InputDevice device, InputDeviceChange change)
+        {
+            if (change == InputDeviceChange.Added || change == InputDeviceChange.Removed) ApplyDeviceChoice();
+        }
+
+        void Update()
+        {
+            // Some controllers (the 8BitDo Lite 2 among them) have on/off triggers. Full throttle the instant
+            // a trigger is touched would spin the tyres in mud, so controller pedals ease in over ~0.4 s.
+            // Keys stay instant as before; letting go is always instant.
+            float dt = Time.unscaledDeltaTime;
+            rampedThrottle = Ramp(throttle, rampedThrottle, dt);
+            rampedBrake = Ramp(brake, rampedBrake, dt);
+
+            foreach (var a in map.actions)
+                if (a.WasPerformedThisFrame() && a.activeControl != null && a != pointer && a != look)
+                    UsingPad = a.activeControl.device is Gamepad || a.activeControl.device is Joystick;
+            if (look.activeControl != null && look.activeControl.device is Mouse && look.ReadValue<Vector2>().sqrMagnitude > 4f) UsingPad = false;
+        }
+
+        static float Ramp(InputAction a, float current, float dt)
+        {
+            float target = a.ReadValue<float>();
+            bool pad = a.activeControl != null && (a.activeControl.device is Gamepad || a.activeControl.device is Joystick);
+            if (!pad || target <= current) return target;
+            return Mathf.Min(target, current + dt / 0.4f);
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact, fillMaterial })
-                a?.Dispose();
+            InputSystem.onDeviceChange -= OnDeviceChange;
+            map?.Dispose();
         }
     }
 }
