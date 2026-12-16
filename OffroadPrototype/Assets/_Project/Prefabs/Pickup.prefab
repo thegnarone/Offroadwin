@@ -5220,7 +5220,7 @@ MonoBehaviour:
   shiftTime: 0.25
   driveMode: 0
   rearLocker: 0
-  maxGearInLow: 4
+  maxGearInLow: 3
   maxSteerAngle: 34
   steerSpeed: 110
   highSpeedSteer: 0.35
