@@ -18,7 +18,11 @@ namespace Offroad.EditorTools
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,
             };
+            bool strict = System.Environment.GetEnvironmentVariable("OFFROAD_STRICT_SHADERS") == "1";
+            bool wasStrict = PlayerSettings.strictShaderVariantMatching;
+            PlayerSettings.strictShaderVariantMatching = strict;
             var report = BuildPipeline.BuildPlayer(options);
+            PlayerSettings.strictShaderVariantMatching = wasStrict;
             Debug.Log($"[PlayerBuild] {report.summary.result}, {report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalTime.TotalSeconds:0} s");
             if (Application.isBatchMode) EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }

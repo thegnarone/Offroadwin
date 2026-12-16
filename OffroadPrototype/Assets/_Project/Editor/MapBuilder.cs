@@ -218,9 +218,13 @@ namespace Offroad.EditorTools
         {
             string path = $"{MapFolder}/TerrainLit.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (m != null) return m;
-            m = new Material(Shader.Find("HDRP/TerrainLit"));
-            AssetDatabase.CreateAsset(m, path);
+            if (m == null) { m = new Material(Shader.Find("HDRP/TerrainLit")); AssetDatabase.CreateAsset(m, path); }
+            // The terrain is made while the game runs, so a build can't see which shader options it needs and
+            // leaves them out (the ground then doesn't draw). Switching them on here keeps them in.
+            m.EnableKeyword("_TERRAIN_8_LAYERS");
+            m.EnableKeyword("_NORMALMAP");
+            m.EnableKeyword("_TERRAIN_INSTANCED_PERPIXEL_NORMAL");
+            EditorUtility.SetDirty(m);
             return m;
         }
 

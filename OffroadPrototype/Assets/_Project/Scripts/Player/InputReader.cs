@@ -17,6 +17,7 @@ namespace Offroad.Player
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
+        InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
 
         /// <summary>Which devices this window listens to: "keyboard" (keyboard + mouse), "gamepad", or "" for all. From -input on the command line.</summary>
@@ -47,7 +48,16 @@ namespace Offroad.Player
         public float Brake => Scripted ? ScriptBrake : rampedBrake;
         public float Steer => Scripted ? ScriptSteer : steer.ReadValue<float>();
         public bool Handbrake => handbrake.IsPressed();
-        public Vector2 Look => look.ReadValue<Vector2>();
+        public Vector2 Look => look.ReadValue<Vector2>() + JoystickLook();
+
+        /// <summary>Right stick on a plain-joystick controller (z/rz), with a dead zone.</summary>
+        Vector2 JoystickLook()
+        {
+            if (lookPadX == null || lookPadX.activeControl == null && lookPadY.activeControl == null) return Vector2.zero;
+            Vector2 v = new Vector2(lookPadX.ReadValue<float>(), -lookPadY.ReadValue<float>());
+            if (v.magnitude < 0.2f) return Vector2.zero;
+            return v * 3f;
+        }
         public float Zoom => zoom.ReadValue<float>();
         public bool Primary => primary.IsPressed();
         public bool Secondary => secondary.IsPressed();
@@ -143,9 +153,29 @@ namespace Offroad.Player
             tool.AddBinding("<Gamepad>/rightStickPress");
             fillMaterial.AddBinding("<Gamepad>/dpad/right");
             debug.AddBinding("<Gamepad>/dpad/left");
-            // Controllers Unity doesn't know as a gamepad still get the left stick.
+            // Controllers Unity doesn't know as a gamepad (the 8BitDo Lite 2 in D mode shows up as a plain
+            // "joystick"): buttons by their number. Checked on Kyle's Lite 2: left stick = stick, right stick =
+            // z/rz, d-pad = hat, A 1, B 2, X 4, Y 5, L 7, R 8, ZL 9, ZR 10, minus 11, plus 12, stick clicks 14/15.
             steer.AddBinding("<Joystick>/stick/x");
             move.AddBinding("<Joystick>/stick");
+            throttle.AddBinding("<Joystick>/button10");
+            brake.AddBinding("<Joystick>/button9");
+            handbrake.AddBinding("<Joystick>/button2");
+            jump.AddBinding("<Joystick>/button2");
+            interact.AddBinding("<Joystick>/button1");
+            driveMode.AddBinding("<Joystick>/button4");
+            locker.AddBinding("<Joystick>/button5");
+            reset.AddBinding("<Joystick>/button11");
+            devMenu.AddBinding("<Joystick>/button12");
+            sprint.AddBinding("<Joystick>/button14");
+            tool.AddBinding("<Joystick>/button15");
+            primary.AddBinding("<Joystick>/button8");
+            secondary.AddBinding("<Joystick>/button7");
+            fillMaterial.AddBinding("<Joystick>/hat/right");
+            debug.AddBinding("<Joystick>/hat/left");
+            zoom.AddCompositeBinding("1DAxis").With("Negative", "<Joystick>/hat/down").With("Positive", "<Joystick>/hat/up");
+            lookPadX = map.AddAction("LookPadX", binding: "<Joystick>/z");
+            lookPadY = map.AddAction("LookPadY", binding: "<Joystick>/rz");
 
             // Moving around the dev menu with a controller.
             menuUp = map.AddAction("MenuUp", binding: "<Gamepad>/dpad/up");
@@ -155,9 +185,14 @@ namespace Offroad.Player
             menuPick = map.AddAction("MenuPick", binding: "<Gamepad>/buttonSouth");
             menuPrevTab = map.AddAction("MenuPrevTab", binding: "<Gamepad>/leftShoulder");
             menuNextTab = map.AddAction("MenuNextTab", binding: "<Gamepad>/rightShoulder");
+            menuUp.AddBinding("<Joystick>/hat/up"); menuDown.AddBinding("<Joystick>/hat/down");
+            menuLeft.AddBinding("<Joystick>/hat/left"); menuRight.AddBinding("<Joystick>/hat/right");
+            menuPick.AddBinding("<Joystick>/button1");
+            menuPrevTab.AddBinding("<Joystick>/button7"); menuNextTab.AddBinding("<Joystick>/button8");
 
             ApplyDeviceChoice();
             InputSystem.onDeviceChange += OnDeviceChange;
+            foreach (var d in InputSystem.devices) LogDevice(d);
             map.Enable();
         }
 
@@ -188,8 +223,19 @@ namespace Offroad.Player
             else map.devices = null;
         }
 
+        /// <summary>Writes what Unity sees for a controller into the log, so an unknown one can be mapped.</summary>
+        static void LogDevice(InputDevice d)
+        {
+            if (d is Keyboard || d is Mouse) return;
+            var desc = d.description;
+            var controls = new System.Text.StringBuilder();
+            foreach (var c in d.allControls) if (c.children.Count == 0) controls.Append(c.path.Substring(d.path.Length + 1)).Append(' ');
+            Debug.Log($"[Input] device '{d.displayName}' layout {d.layout} ({(d is Gamepad ? "gamepad" : d is Joystick ? "joystick" : d.GetType().Name)}), interface {desc.interfaceName}, product '{desc.product}' by '{desc.manufacturer}'\n[Input]   controls: {controls}\n[Input]   capabilities: {desc.capabilities}");
+        }
+
         void OnDeviceChange(InputDevice device, InputDeviceChange change)
         {
+            if (change == InputDeviceChange.Added) LogDevice(device);
             if (change == InputDeviceChange.Added || change == InputDeviceChange.Removed) ApplyDeviceChoice();
         }
 
