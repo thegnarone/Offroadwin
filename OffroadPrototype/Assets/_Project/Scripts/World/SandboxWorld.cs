@@ -71,7 +71,8 @@ namespace Offroad.World
             terrain.materialTemplate = terrainMaterial;
             terrain.heightmapPixelError = 3f;
             terrain.basemapDistance = 250f;
-            terrain.drawInstanced = true;
+            // Instanced terrain draws with no lighting normals in built games on this Unity version (no sun, black patches), so it stays off.
+            terrain.drawInstanced = false;
             terrain.groupingID = 7;
             terrain.allowAutoConnect = true;
 

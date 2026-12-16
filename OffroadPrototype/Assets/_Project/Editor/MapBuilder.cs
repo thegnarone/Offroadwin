@@ -66,7 +66,7 @@ namespace Offroad.EditorTools
             terrain.materialTemplate = TerrainMaterial();
             terrain.heightmapPixelError = 3f;
             terrain.basemapDistance = 250f;
-            terrain.drawInstanced = true;
+            terrain.drawInstanced = false; // instanced terrain loses its lighting in built games
             var deform = terrainGo.AddComponent<DeformableTerrain>();
             deform.layerSoils = new[] { soils.grass, soils.dirt, soils.mud };
             deform.baseSoil = soils.dirt;
