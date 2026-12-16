@@ -20,3 +20,6 @@ OffroadPrototype/crashlytics-build.properties
 logs/
 *.tmp
 .DS_Store
+
+# Stand-alone game builds
+/Builds/

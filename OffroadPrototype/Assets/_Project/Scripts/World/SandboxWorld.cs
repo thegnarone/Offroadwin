@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Offroad.Soil;
@@ -85,18 +86,24 @@ namespace Offroad.World
             float cell = SandboxLayout.TileSize / (res - 1), acell = SandboxLayout.TileSize / ar;
             float inv = 1f / SandboxLayout.MaxHeight;
 
-            var heights = new float[res, res];
-            Parallel.For(0, res, z =>
+            // Written in bands of rows so the temporary arrays stay small (see DeformableTerrain.Load).
+            const int Band = 256;
+            for (int z0 = 0; z0 < res; z0 += Band)
             {
-                float wz = origin.y + z * cell;
-                for (int x = 0; x < res; x++)
+                int rows = Mathf.Min(Band, res - z0);
+                var heights = new float[rows, res];
+                Parallel.For(0, rows, j =>
                 {
-                    SandboxLayout.Sample(origin.x + x * cell, wz, out float h, out _);
-                    heights[z, x] = Mathf.Clamp01(h * inv);
-                }
-            });
-            data.SetHeights(0, 0, heights);
-            heights = null;
+                    float wz = origin.y + (z0 + j) * cell;
+                    for (int x = 0; x < res; x++)
+                    {
+                        SandboxLayout.Sample(origin.x + x * cell, wz, out float h, out _);
+                        heights[j, x] = Mathf.Clamp01(h * inv);
+                    }
+                });
+                data.SetHeightsDelayLOD(0, z0, heights);
+            }
+            data.SyncHeightmap();
 
             // Soil at each paint texel, and the paint layer it shows as.
             var soil = new byte[ar * ar];
@@ -117,20 +124,25 @@ namespace Offroad.World
             });
 
             // Paint: a 3x3 blur of the layer choice, so borders are soft.
-            var alpha = new float[ar, ar, layers];
-            Parallel.For(0, ar, z =>
+            for (int z0 = 0; z0 < ar; z0 += Band)
             {
-                for (int x = 0; x < ar; x++)
+                int rows = Mathf.Min(Band, ar - z0);
+                var alpha = new float[rows, ar, layers];
+                Parallel.For(0, rows, k =>
                 {
-                    for (int j = -1; j <= 1; j++)
-                    for (int i = -1; i <= 1; i++)
+                    int z = z0 + k;
+                    for (int x = 0; x < ar; x++)
                     {
-                        int sx = Mathf.Clamp(x + i, 0, ar - 1), sz = Mathf.Clamp(z + j, 0, ar - 1);
-                        alpha[z, x, tex[sz * ar + sx]] += 1f / 9f;
+                        for (int j = -1; j <= 1; j++)
+                        for (int i = -1; i <= 1; i++)
+                        {
+                            int sx = Mathf.Clamp(x + i, 0, ar - 1), sz = Mathf.Clamp(z + j, 0, ar - 1);
+                            alpha[k, x, tex[sz * ar + sx]] += 1f / 9f;
+                        }
                     }
-                }
-            });
-            data.SetAlphamaps(0, 0, alpha);
+                });
+                data.SetAlphamaps(0, z0, alpha);
+            }
             return soil;
         }
 
@@ -174,6 +186,34 @@ namespace Offroad.World
                     crown.GetComponent<MeshRenderer>().sharedMaterial = leaf;
                 }
                 placed++;
+            }
+            MergeMeshes(parent);
+        }
+
+        /// <summary>
+        /// Hundreds of separate trunk and crown spheres cost a draw (and a shadow draw) each, which the
+        /// editor in particular pays for heavily. Merge them into one mesh per material; the trunk
+        /// colliders stay where they are.
+        /// </summary>
+        static void MergeMeshes(Transform parent)
+        {
+            var byMaterial = new Dictionary<Material, List<CombineInstance>>();
+            foreach (var r in parent.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mf = r.GetComponent<MeshFilter>();
+                if (!byMaterial.TryGetValue(r.sharedMaterial, out var list)) byMaterial[r.sharedMaterial] = list = new List<CombineInstance>();
+                list.Add(new CombineInstance { mesh = mf.sharedMesh, transform = parent.worldToLocalMatrix * r.transform.localToWorldMatrix });
+                Destroy(r);
+                Destroy(mf);
+            }
+            foreach (var pair in byMaterial)
+            {
+                var mesh = new Mesh { name = "Trees " + pair.Key.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                mesh.CombineMeshes(pair.Value.ToArray(), true, true);
+                var go = new GameObject(mesh.name);
+                go.transform.SetParent(parent, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = pair.Key;
             }
         }
 

@@ -100,6 +100,8 @@ namespace Offroad.Player
             return t.position + up * 2.5f;
         }
 
+        static readonly List<Collider> reachColliders = new List<Collider>();
+
         PickupTruck NearestInReach()
         {
             if (player == null) return null;
@@ -109,7 +111,8 @@ namespace Offroad.Player
             foreach (var v in vehicles)
             {
                 if (v == null) continue;
-                foreach (var c in v.GetComponentsInChildren<Collider>())
+                v.GetComponentsInChildren(reachColliders);
+                foreach (var c in reachColliders)
                 {
                     if (c.isTrigger || c is TerrainCollider) continue;
                     float d = Vector3.Distance(c.ClosestPoint(p), p);

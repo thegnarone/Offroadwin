@@ -31,6 +31,10 @@ namespace Offroad.Terrain
     public partial class DeformableTerrain : MonoBehaviour
     {
         static readonly List<DeformableTerrain> tiles = new List<DeformableTerrain>();
+        /// <summary>Timing, for the HUD and tests: milliseconds spent pushing ground changes into Unity, and how many full refreshes.</summary>
+        public static double FlushMs, SyncMs, HeightPushMs, PaintPushMs;
+        public static long HeightCells, PaintCells;
+        public static int SyncCount, FlushCount;
         public static IReadOnlyList<DeformableTerrain> All => tiles;
         /// <summary>The first tile. Old single-terrain code; prefer At(position).</summary>
         public static DeformableTerrain Instance => tiles.Count > 0 ? tiles[0] : null;
@@ -44,7 +48,7 @@ namespace Offroad.Terrain
         [Tooltip("Work on a copy of the terrain data, so Play mode never edits a saved map asset.")]
         public bool copyTerrainData = true;
         [Tooltip("Seconds between full terrain refreshes (distant detail levels) while the ground is changing.")]
-        public float lodRefreshInterval = 1f;
+        public float lodRefreshInterval = 2f;
 
         /// <summary>Soil palette index per paint texel (alphamap size squared), from a map built in code.</summary>
         [NonSerialized] public byte[] soilMap;
@@ -129,6 +133,7 @@ namespace Offroad.Terrain
         void OnDestroy()
         {
             tiles.Remove(this);
+            if (paintPatch != null) Destroy(paintPatch);
         }
 
         /// <summary>Puts this tile's ground back the way the map was built.</summary>
@@ -155,34 +160,53 @@ namespace Offroad.Terrain
             baseY = transform.position.y;
             sizeY = data.size.y;
             int layers = data.alphamapLayers;
-            Grid = new GroundGrid(res, size, new Vector2(transform.position.x, transform.position.z), data.alphamapResolution, layers);
-
-            float[,] hm = data.GetHeights(0, 0, res, res);
-            var grid = Grid;
-            System.Threading.Tasks.Parallel.For(0, res, z =>
+            var origin = new Vector2(transform.position.x, transform.position.z);
+            // Reuse the arrays on a reset: a tile's grid is a few hundred MB, and throwing it away
+            // leaves the garbage collector a huge heap to sweep, which shows up as hitches.
+            if (Grid != null && Grid.Res == res && Grid.AlphaRes == data.alphamapResolution && Grid.Layers == layers && Grid.Origin == origin)
             {
-                for (int x = 0; x < res; x++) grid.Height[z * res + x] = baseY + hm[z, x] * sizeY;
-            });
-            hm = null;
+                Array.Clear(Grid.Packed, 0, Grid.Packed.Length);
+                Grid.ClearDirty();
+            }
+            else Grid = new GroundGrid(res, size, origin, data.alphamapResolution, layers);
+            var grid = Grid;
+
+            // Read in bands of rows, so the temporary arrays stay small (a whole tile at once is
+            // 67 MB of heights and 134 MB of paint, all garbage the moment it's copied).
+            const int Band = 256;
+            for (int z0 = 0; z0 < res; z0 += Band)
+            {
+                int rows = Mathf.Min(Band, res - z0);
+                float[,] hm = data.GetHeights(0, z0, res, rows);
+                System.Threading.Tasks.Parallel.For(0, rows, j =>
+                {
+                    int z = z0 + j;
+                    for (int x = 0; x < res; x++) grid.Height[z * res + x] = baseY + hm[j, x] * sizeY;
+                });
+            }
 
             int ar = Grid.AlphaRes;
-            float[,,] am = data.GetAlphamaps(0, 0, ar, ar);
             bool ownSoil = soilMap == null;
-            System.Threading.Tasks.Parallel.For(0, ar, z =>
+            for (int z0 = 0; z0 < ar; z0 += Band)
             {
-            for (int x = 0; x < ar; x++)
-            {
-                int best = 0;
-                for (int l = 0; l < layers; l++)
+                int rows = Mathf.Min(Band, ar - z0);
+                float[,,] am = data.GetAlphamaps(0, z0, ar, rows);
+                System.Threading.Tasks.Parallel.For(0, rows, j =>
                 {
-                    float v = am[z, x, l];
-                    grid.Alpha[(z * ar + x) * layers + l] = (byte)Mathf.Clamp(Mathf.RoundToInt(v * 255f), 0, 255);
-                    if (v > am[z, x, best]) best = l;
-                }
-                if (ownSoil) grid.Soil[z * ar + x] = (byte)best;
+                    int z = z0 + j;
+                    for (int x = 0; x < ar; x++)
+                    {
+                        int best = 0;
+                        for (int l = 0; l < layers; l++)
+                        {
+                            float v = am[j, x, l];
+                            grid.Alpha[(z * ar + x) * layers + l] = (byte)Mathf.Clamp(Mathf.RoundToInt(v * 255f), 0, 255);
+                            if (v > am[j, x, best]) best = l;
+                        }
+                        if (ownSoil) grid.Soil[z * ar + x] = (byte)best;
+                    }
+                });
             }
-            });
-            am = null;
 
             if (soilMap != null && soilPalette != null && soilPalette.Length > 0)
             {
@@ -280,15 +304,30 @@ namespace Offroad.Terrain
             lodTimer += Time.deltaTime;
             if (lodTimer >= lodRefreshInterval)
             {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
                 data.SyncHeightmap();
+                SyncMs += sw.Elapsed.TotalMilliseconds; SyncCount++;
                 lodPending = false;
                 lodTimer = 0f;
             }
         }
 
+        /// <summary>Seconds between paint updates. Ruts change colour ten times a second, which reads
+        /// as continuous, while heights (and so the collider) still update every physics step.</summary>
+        public float paintInterval = 0.1f;
+        float paintTimer;
+        Texture2D paintPatch;
+
         /// <summary>Copies changed areas into the Unity terrain (heights, collider and paint).</summary>
-        public void Flush()
+        public void Flush() => Flush(false);
+
+        public void Flush(bool force)
         {
+            paintTimer += Time.fixedDeltaTime;
+            bool paintDue = Grid.AlphaDirty && (force || paintTimer >= paintInterval);
+            if (!Grid.HeightsDirty && !paintDue) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            FlushCount++;
             if (Grid.HeightsDirty)
             {
                 RectInt r = Grid.DirtyHeights;
@@ -296,23 +335,81 @@ namespace Offroad.Terrain
                 for (int z = 0; z < r.height; z++)
                 for (int x = 0; x < r.width; x++)
                     block[z, x] = Mathf.Clamp01((Grid.Height[(r.y + z) * Grid.Res + r.x + x] - baseY) / sizeY);
+                var hw = System.Diagnostics.Stopwatch.StartNew();
                 data.SetHeightsDelayLOD(r.x, r.y, block);
+                HeightPushMs += hw.Elapsed.TotalMilliseconds; HeightCells += r.width * r.height;
+                // The level-of-detail rebuild covers the whole tile (about 23 ms), so it waits until
+                // the ground has stopped changing for a moment instead of hitching while you drive.
                 lodPending = true;
+                lodTimer = 0f;
+                Grid.HeightsDirty = false;
             }
-            if (Grid.AlphaDirty)
+            if (paintDue)
             {
                 RectInt r = Grid.DirtyAlpha;
-                int layers = Grid.Layers;
-                var block = new float[r.height, r.width, layers];
+                var pw = System.Diagnostics.Stopwatch.StartNew();
+                if (!PushPaintOnGpu(r)) PushPaintOnCpu(r);
+                PaintPushMs += pw.Elapsed.TotalMilliseconds; PaintCells += r.width * r.height;
+                Grid.AlphaDirty = false;
+                paintTimer = 0f;
+            }
+            FlushMs += watch.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>
+        /// SetAlphamaps re-uploads and re-processes the whole 2048x2048 paint texture: about 11 ms
+        /// for a patch the size of a tyre, many times a second. Instead, write the patch into a small
+        /// texture and copy just that rectangle into the terrain's paint textures on the graphics card.
+        /// </summary>
+        bool PushPaintOnGpu(RectInt r)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return false;
+            int layers = Grid.Layers, ar = Grid.AlphaRes, textures = (layers + 3) / 4;
+            if (paintPatch == null || paintPatch.width < r.width || paintPatch.height < r.height)
+            {
+                if (paintPatch != null) Destroy(paintPatch);
+                int w = Mathf.NextPowerOfTwo(Mathf.Max(r.width, 64)), h = Mathf.NextPowerOfTwo(Mathf.Max(r.height, 64));
+                paintPatch = new Texture2D(w, h, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point };
+            }
+            var pixels = paintPatch.GetPixelData<Color32>(0);
+            int pw = paintPatch.width;
+            var rt = RenderTexture.GetTemporary(paintPatch.width, paintPatch.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var previous = RenderTexture.active;
+            for (int t = 0; t < textures; t++)
+            {
+                int l0 = t * 4;
                 for (int z = 0; z < r.height; z++)
                 for (int x = 0; x < r.width; x++)
                 {
-                    int b = ((r.y + z) * Grid.AlphaRes + r.x + x) * layers;
-                    for (int l = 0; l < layers; l++) block[z, x, l] = Grid.Alpha[b + l] * (1f / 255f);
+                    int b = ((r.y + z) * ar + r.x + x) * layers + l0;
+                    pixels[z * pw + x] = new Color32(
+                        Grid.Alpha[b],
+                        l0 + 1 < layers ? Grid.Alpha[b + 1] : (byte)0,
+                        l0 + 2 < layers ? Grid.Alpha[b + 2] : (byte)0,
+                        l0 + 3 < layers ? Grid.Alpha[b + 3] : (byte)0);
                 }
-                data.SetAlphamaps(r.x, r.y, block);
+                paintPatch.Apply(false);
+                Graphics.Blit(paintPatch, rt);
+                RenderTexture.active = rt;
+                data.CopyActiveRenderTextureToTexture(TerrainData.AlphamapTextureName, t, new RectInt(0, 0, r.width, r.height),
+                                                      new Vector2Int(r.x, r.y), true);
             }
-            Grid.ClearDirty();
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(rt);
+            return true;
+        }
+
+        void PushPaintOnCpu(RectInt r)
+        {
+            int layers = Grid.Layers;
+            var block = new float[r.height, r.width, layers];
+            for (int z = 0; z < r.height; z++)
+            for (int x = 0; x < r.width; x++)
+            {
+                int b = ((r.y + z) * Grid.AlphaRes + r.x + x) * layers;
+                for (int l = 0; l < layers; l++) block[z, x, l] = Grid.Alpha[b + l] * (1f / 255f);
+            }
+            data.SetAlphamaps(r.x, r.y, block);
         }
     }
 }

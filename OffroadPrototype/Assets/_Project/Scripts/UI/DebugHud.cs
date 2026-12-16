@@ -13,6 +13,8 @@ namespace Offroad.UI
         bool showWheels = true;
         bool showHelp = true;
         GUIStyle box, label;
+        float fpsTimer, fpsShown, worstFrame, worstShown;
+        int fpsFrames;
 
         void Update()
         {
@@ -20,6 +22,18 @@ namespace Offroad.UI
             if (input == null) return;
             if (input.DebugPressed) showWheels = !showWheels;
             if (input.HelpPressed) showHelp = !showHelp;
+        }
+
+        void LateUpdate()
+        {
+            // Frames per second and the slowest frame over each half second, for spotting stutter.
+            float dt = Time.unscaledDeltaTime;
+            fpsTimer += dt; fpsFrames++; worstFrame = Mathf.Max(worstFrame, dt);
+            if (fpsTimer >= 0.5f)
+            {
+                fpsShown = fpsFrames / fpsTimer; worstShown = worstFrame * 1000f;
+                fpsTimer = 0f; fpsFrames = 0; worstFrame = 0f;
+            }
         }
 
         void OnGUI()
@@ -31,6 +45,7 @@ namespace Offroad.UI
                 label = new GUIStyle(GUI.skin.label) { fontSize = 14 };
                 label.normal.textColor = Color.white;
             }
+            GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
             {
