@@ -136,6 +136,14 @@ namespace Offroad.Terrain
             if (paintPatch != null) Destroy(paintPatch);
         }
 
+        /// <summary>Index of a soil in this tile's soil list by asset name, or -1.</summary>
+        public int SoilIndex(string soilName)
+        {
+            for (int i = 0; i < Soils.Length; i++)
+                if (Soils[i] != null && Soils[i].name == soilName) return i;
+            return -1;
+        }
+
         /// <summary>Puts this tile's ground back the way the map was built.</summary>
         public void ResetGround()
         {

@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Offroad.Player
 {
     /// <summary>
-    /// Quick dig/fill tool for testing (press T). Left mouse digs, right mouse fills with loose dirt,
+    /// Quick dig/fill tool for testing (press T). Left mouse digs, right mouse fills (G switches between dirt and gravel),
     /// scroll changes the size. Uses the same stamps as everything else, so it's the start of the
     /// shovel/blade and of player-built paths later.
     /// </summary>
@@ -17,6 +17,12 @@ namespace Offroad.Player
         public float rate = 0.6f;
         [Tooltip("Terrain layer that filled soil is painted as.")]
         public int fillLayer = 1;
+        [Tooltip("What right-click fills with, by soil name; G cycles. Gravel over mud is how you fix a mud spot.")]
+        public string[] fillSoils = { "", "Gravel" };
+        int fillChoice;
+
+        /// <summary>What the fill puts down, for the HUD.</summary>
+        public string FillName => fillSoils[fillChoice] == "" ? "dirt" : fillSoils[fillChoice].ToLowerInvariant();
 
         public bool Active { get; private set; }
         /// <summary>Set while the dev menu is open so clicks on it don't dig.</summary>
@@ -53,6 +59,7 @@ namespace Offroad.Player
             if (input == null || DeformableTerrain.All.Count == 0) return;
 
             if (input.ToolPressed) Active = !Active;
+            if (Active && input.FillMaterialPressed) fillChoice = (fillChoice + 1) % fillSoils.Length;
             if (chaseCamera != null) chaseCamera.FreeCursor = Active;
             ring.enabled = false;
             HasTarget = false;
@@ -70,13 +77,20 @@ namespace Offroad.Player
 
             bool dig = input.Primary, fill = input.Secondary;
             if (dig == fill) return;
+            int newSoil = 0, paint = fillLayer;
+            if (fill && fillSoils[fillChoice] != "")
+            {
+                int i = ground.SoilIndex(fillSoils[fillChoice]);
+                if (i >= 0) { newSoil = i + 1; paint = ground.Soils[i].textureLayer; }
+            }
             DeformableTerrain.ApplyStampAll(new TerrainStamp
             {
+                NewSoil = dig ? 0 : newSoil,
                 Kind = dig ? StampKind.Dig : StampKind.Fill,
                 Center = hit.point,
                 Width = radius,
                 Amount = rate * Time.deltaTime,
-                SoilLayer = dig ? -1 : fillLayer,
+                SoilLayer = dig ? -1 : paint,
                 PaintStrength = 0.1f,
             });
         }

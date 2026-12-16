@@ -36,6 +36,8 @@ namespace Offroad.Vehicle
         public float reboundDamping = 5200f;
         public float bumpStopLength = 0.03f;
         public float bumpStopRate = 400000f;
+        [Tooltip("Share of the bump stop's push that comes back as it unloads (the rest is soaked up).")]
+        public float bumpStopReturn = 0.15f;
 
         [Header("Brakes")]
         public float maxBrakeTorque = 3500f;
@@ -57,6 +59,8 @@ namespace Offroad.Vehicle
         public float Resistance { get; private set; }         // N, rolling drag (tyre + soil)
         public float GripLimit { get; private set; }          // N, most force the ground can give right now
         public string Surface { get; private set; } = "-";
+        /// <summary>How deep in water the bottom of the tyre is (m), 0 when dry.</summary>
+        public float WaterDepth { get; private set; }
         public Vector3 ContactPoint { get; private set; }
         public Vector3 ContactNormal { get; private set; }
         public float Compression => travel - Extension;
@@ -146,13 +150,16 @@ namespace Offroad.Vehicle
             Extension = Mathf.Clamp(bestL, 0f, travel);
             float x = travel - Extension;
 
-            float spring = springRate * x;
-            float stopStart = travel - bumpStopLength;
-            if (x > stopStart) spring += bumpStopRate * (x - stopStart);
-            spring += bumpStopRate * penetration * 2f;
-
             float v = (x - prevCompression) / dt;
             prevCompression = x;
+
+            float spring = springRate * x;
+            float stopStart = travel - bumpStopLength;
+            float stop = (x > stopStart ? bumpStopRate * (x - stopStart) : 0f) + bumpStopRate * penetration * 2f;
+            // Bump stops are rubber: they soak up a hit rather than throw it back. Without this, hitting
+            // a kicker or a step fast bottomed the suspension and the stop launched the truck like a trampoline.
+            if (v < 0f) stop *= bumpStopReturn;
+            spring += stop;
             float damper = v > 0f ? bumpDamping * v : reboundDamping * v;
 
             float f = Mathf.Max(0f, spring + damper);
@@ -276,6 +283,8 @@ namespace Offroad.Vehicle
                 cap = Mathf.Min(cap + lugsIn * soilCap, soilCap);
             }
             cap *= mudClog;
+            WaterDepth = Water.Depth(ContactPoint);
+            if (WaterDepth > 0.05f) { cap *= Water.GripInWater; Surface += " (in water)"; }
             GripLimit = cap;
             float mag = Mathf.Sqrt(fx * fx + fy * fy);
             if (mag > cap && mag > 0f) { float scale = cap / mag; fx *= scale; fy *= scale; }

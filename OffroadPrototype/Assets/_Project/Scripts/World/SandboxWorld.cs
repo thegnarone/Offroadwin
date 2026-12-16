@@ -24,6 +24,9 @@ namespace Offroad.World
         public TerrainLayer[] layers = new TerrainLayer[SandboxLayout.TextureCount];
         public Material terrainMaterial;
         public Material bark, leavesA, leavesB, post;
+        [Tooltip("Kickers, step-ups and other built objects.")]
+        public Material ramp;
+        public Material water, boulder;
 
         /// <summary>Seconds the last build took (for tests and the log).</summary>
         public static float LastBuildSeconds { get; private set; }
@@ -40,6 +43,8 @@ namespace Offroad.World
             UnityEngine.Terrain.SetConnectivityDirty();
             PlaceTrees();
             PlacePosts();
+            PlaceDrop2Props();
+            AddWater();
             RegisterPlaces();
             LastBuildSeconds = (float)watch.Elapsed.TotalSeconds;
             Debug.Log($"[Sandbox] built 4 tiles in {LastBuildSeconds:0.0} s");
@@ -228,6 +233,10 @@ namespace Offroad.World
             if (x > 200f && x < 480f && z > 410f && z < 590f) return false;           // hub and strips
             if (x > 440f && x < 560f && z > 440f && z < 560f) return false;
             if (x > 50f && x < 440f && z > 570f && z < 850f) return false;            // hill climb
+            if (x > 100f && x < 240f && z > 430f && z < 570f) return false;           // skidpad
+            if (x > 80f && x < 460f && z > 80f && z < 430f) return false;             // cold corner, articulation, dig pit
+            if (x > 550f && x < 920f && z > 90f && z < 430f) return false;            // ford, wet zone, gravel
+            if (x > 550f && x < 910f && z > 580f && z < 905f) return false;           // jump park
             return true;
         }
 
@@ -251,6 +260,162 @@ namespace Offroad.World
             p.transform.position = new Vector3(x, y + 0.6f, z);
             p.transform.localScale = new Vector3(0.45f, 0.9f, 0.45f);
             p.GetComponent<MeshRenderer>().sharedMaterial = post;
+        }
+
+        // ------------------------------------------------------------ drop 2: built objects
+
+        /// <summary>
+        /// Kickers, step-ups and winch anchors are solid objects, not ground: ground can't hold a sharp
+        /// lip, and ruts would slowly wear them away.
+        /// </summary>
+        void PlaceDrop2Props()
+        {
+            var parent = new GameObject("Built objects").transform;
+            Material mat = ramp != null ? ramp : post;
+
+            // Jump park kickers: a ramp up to the lip with a straight drop behind it.
+            for (int i = 0; i < SandboxLayout.KickerHeights.Length; i++)
+            {
+                float hgt = SandboxLayout.KickerHeights[i];
+                float len = hgt / Mathf.Tan(SandboxLayout.KickerAngles[i] * Mathf.Deg2Rad);
+                var go = Solid(parent, $"Kicker {hgt:0} m", Wedge(SandboxLayout.KickerHalfWidth * 2f, len, hgt), mat);
+                go.transform.position = new Vector3(SandboxLayout.JumpLaneX[i], SandboxLayout.Base - 0.05f, SandboxLayout.KickerZ);
+            }
+
+            // Articulation step-ups: blocks you climb onto and drop off.
+            for (int i = 0; i < SandboxLayout.StepHeights.Length; i++)
+            {
+                float hgt = SandboxLayout.StepHeights[i];
+                var go = Solid(parent, $"Step-up {hgt:0.0} m", Box(SandboxLayout.StepHalfWidth * 2f, SandboxLayout.StepLength, hgt + 0.3f), mat);
+                go.transform.position = new Vector3(SandboxLayout.StepX, SandboxLayout.Base - 0.3f, SandboxLayout.StepZ(i));
+            }
+
+            // Recovery hole winch anchors, north of the hole: a stump, a post, a rock.
+            for (int i = 0; i < SandboxLayout.AnchorDistances.Length; i++)
+            {
+                float x = SandboxLayout.HoleX, z = SandboxLayout.HoleZ + SandboxLayout.AnchorDistances[i];
+                float y = SandboxLayout.Height(x, z);
+                GameObject a;
+                if (i == 0)
+                {
+                    a = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    a.name = "Anchor: stump (15 m)";
+                    a.transform.localScale = new Vector3(0.9f, 0.4f, 0.9f);
+                    a.transform.position = new Vector3(x, y + 0.3f, z);
+                    a.GetComponent<MeshRenderer>().sharedMaterial = bark;
+                }
+                else if (i == 1)
+                {
+                    a = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    a.name = "Anchor: post (30 m)";
+                    a.transform.localScale = new Vector3(0.45f, 0.9f, 0.45f);
+                    a.transform.position = new Vector3(x, y + 0.6f, z);
+                    a.GetComponent<MeshRenderer>().sharedMaterial = post;
+                }
+                else
+                {
+                    a = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    a.name = "Anchor: rock (45 m)";
+                    a.transform.localScale = new Vector3(2.4f, 1.6f, 2.0f);
+                    a.transform.position = new Vector3(x, y + 0.3f, z);
+                    a.GetComponent<MeshRenderer>().sharedMaterial = boulder != null ? boulder : mat;
+                }
+                a.transform.SetParent(parent, true);
+            }
+        }
+
+        static GameObject Solid(Transform parent, string name, Mesh mesh, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            go.AddComponent<MeshCollider>().sharedMesh = mesh;
+            return go;
+        }
+
+        /// <summary>A ramp rising along +z from height 0 to <paramref name="h"/> over <paramref name="l"/>, with a vertical back.</summary>
+        static Mesh Wedge(float w, float l, float h)
+        {
+            float x = w * 0.5f;
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+            {
+                int i = v.Count;
+                v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+                t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
+            }
+            void Tri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                int i = v.Count;
+                v.Add(a); v.Add(b); v.Add(c);
+                t.Add(i); t.Add(i + 1); t.Add(i + 2);
+            }
+            Quad(new Vector3(-x, 0, 0), new Vector3(-x, h, l), new Vector3(x, h, l), new Vector3(x, 0, 0)); // ramp face
+            Quad(new Vector3(-x, 0, l), new Vector3(x, 0, l), new Vector3(x, h, l), new Vector3(-x, h, l)); // back
+            Tri(new Vector3(-x, 0, 0), new Vector3(-x, 0, l), new Vector3(-x, h, l));                        // left
+            Tri(new Vector3(x, 0, 0), new Vector3(x, h, l), new Vector3(x, 0, l));                           // right
+            Quad(new Vector3(-x, 0, 0), new Vector3(x, 0, 0), new Vector3(x, 0, l), new Vector3(-x, 0, l)); // bottom
+            return Finish("Kicker", v, t);
+        }
+
+        /// <summary>A box w wide (x), l long (z), h tall, sitting on y 0 and starting at z 0.</summary>
+        static Mesh Box(float w, float l, float h)
+        {
+            float x = w * 0.5f;
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+            {
+                int i = v.Count;
+                v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+                t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
+            }
+            Vector3 P(float px, float py, float pz) => new Vector3(px, py, pz);
+            Quad(P(-x, h, 0), P(-x, h, l), P(x, h, l), P(x, h, 0));   // top
+            Quad(P(-x, 0, 0), P(-x, h, 0), P(x, h, 0), P(x, 0, 0));   // south face
+            Quad(P(x, 0, l), P(x, h, l), P(-x, h, l), P(-x, 0, l));   // north face
+            Quad(P(-x, 0, l), P(-x, h, l), P(-x, h, 0), P(-x, 0, 0)); // west
+            Quad(P(x, 0, 0), P(x, h, 0), P(x, h, l), P(x, 0, l));     // east
+            return Finish("Step-up", v, t);
+        }
+
+        static Mesh Finish(string name, List<Vector3> v, List<int> t)
+        {
+            var m = new Mesh { name = name };
+            m.SetVertices(v);
+            m.SetTriangles(t, 0);
+            // Simple box-projected texture coordinates, 1 per metre.
+            var uv = new List<Vector2>();
+            m.RecalculateNormals();
+            var n = m.normals;
+            for (int i = 0; i < v.Count; i++)
+            {
+                Vector3 a = new Vector3(Mathf.Abs(n[i].x), Mathf.Abs(n[i].y), Mathf.Abs(n[i].z));
+                uv.Add(a.y >= a.x && a.y >= a.z ? new Vector2(v[i].x, v[i].z) : a.x >= a.z ? new Vector2(v[i].z, v[i].y) : new Vector2(v[i].x, v[i].y));
+            }
+            m.SetUVs(0, uv);
+            m.RecalculateBounds();
+            m.RecalculateTangents();
+            return m;
+        }
+
+        /// <summary>The ford's water: drag for trucks, and a flat surface to see.</summary>
+        void AddWater()
+        {
+            Offroad.Terrain.Water.Clear();
+            Offroad.Terrain.Water.Add(SandboxLayout.FordX0, SandboxLayout.FordZ0, SandboxLayout.FordX1, SandboxLayout.FordZ1, SandboxLayout.WaterSurface);
+            if (water == null) return;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "Ford water";
+            Destroy(go.GetComponent<Collider>());
+            go.transform.position = new Vector3((SandboxLayout.FordX0 + SandboxLayout.FordX1) * 0.5f, SandboxLayout.WaterSurface, (SandboxLayout.FordZ0 + SandboxLayout.FordZ1) * 0.5f);
+            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(SandboxLayout.FordX1 - SandboxLayout.FordX0, SandboxLayout.FordZ1 - SandboxLayout.FordZ0, 1f);
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = water;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         // ------------------------------------------------------------ places
@@ -307,6 +472,80 @@ namespace Offroad.World
             MapPoints.AddArea("Hill climb: top", "20 m up. Gentle 10° way down on the west side.", SandboxLayout.HillX0, SandboxLayout.HillZ0, SandboxLayout.HillX1, SandboxLayout.HillZ1, 3);
             MapPoints.AddArea("Hill climb: way down (10°)", "Hardpack.", 70f, SandboxLayout.DriveDownZ - 7f, SandboxLayout.HillX0, SandboxLayout.DriveDownZ + 7f, 3);
             MapPoints.AddArea("Hill climb", "Dirt ramps on the south face, rock ramps on the east face: 15°, 25°, 35°, 45°.", 60f, 590f, 420f, 830f, 0);
+            RegisterDrop2Places();
+        }
+
+        void RegisterDrop2Places()
+        {
+            const float N = 0f, E = 90f;
+
+            // Jump park
+            const string jumps = "Jump park (60 m run-up, heading north)";
+            for (int i = 0; i < SandboxLayout.KickerHeights.Length; i++)
+            {
+                float lx = SandboxLayout.JumpLaneX[i], hgt = SandboxLayout.KickerHeights[i];
+                MapPoints.AddTeleport(jumps, $"Kicker {hgt:0} m", lx, SandboxLayout.JumpZ0, N);
+                MapPoints.AddArea($"Jump: {hgt:0} m kicker", $"Solid kicker, {SandboxLayout.KickerAngles[i]:0}° face, flat landing." + (i == 2 ? " A flat landing from this one hurts." : ""),
+                                  lx - SandboxLayout.JumpLaneHalf, SandboxLayout.JumpZ0, lx + SandboxLayout.JumpLaneHalf, SandboxLayout.JumpZ1, 2);
+            }
+            MapPoints.AddTeleport(jumps, "Tabletop (downhill landing)", SandboxLayout.JumpLaneX[3], SandboxLayout.JumpZ0, N);
+            MapPoints.AddArea("Jump: tabletop", "3 m up at 25°, 15 m table, 14° downhill landing. Clear the table to land soft.",
+                              SandboxLayout.JumpLaneX[3] - 12f, SandboxLayout.JumpZ0, SandboxLayout.JumpLaneX[3] + 12f, SandboxLayout.JumpZ1, 2);
+            MapPoints.AddArea("Jump park", "Four lanes: 1 m, 2 m and 4 m kickers, and a tabletop.", 560f, 590f, 900f, 900f, 0);
+
+            // Articulation
+            const string art = "Articulation course (heading north)";
+            MapPoints.AddTeleport(art, "Axle twisters", SandboxLayout.TwistX, SandboxLayout.ArtZ0 - 3f, N);
+            MapPoints.AddTeleport(art, "Ditches", SandboxLayout.DitchX, SandboxLayout.ArtZ0 - 3f, N);
+            MapPoints.AddTeleport(art, "Step-ups", SandboxLayout.StepX, SandboxLayout.ArtZ0 - 3f, N);
+            MapPoints.AddArea("Axle twisters", "Half-metre mounds under one wheel, then the other, every 3 m. Watch the body twist.",
+                              SandboxLayout.TwistX - 10f, SandboxLayout.ArtZ0, SandboxLayout.TwistX + 10f, SandboxLayout.ArtZ1, 2);
+            MapPoints.AddArea("Ditches", "1 m deep, 4 m wide. First one at 45° (cross it at an angle), then two straight on: a stock bumper hits the far side.",
+                              SandboxLayout.DitchX - 12f, SandboxLayout.ArtZ0, SandboxLayout.DitchX + 12f, SandboxLayout.ArtZ1, 2);
+            MapPoints.AddArea("Step-ups", "Solid steps: 0.3 m, 0.6 m, 0.9 m. Go slow in 4L.",
+                              SandboxLayout.StepX - 12f, SandboxLayout.ArtZ0, SandboxLayout.StepX + 12f, SandboxLayout.ArtZ1, 2);
+            MapPoints.AddArea("Articulation course", "Wheel travel, body twist, lifting wheels.", 95f, 255f, 285f, 415f, 0);
+
+            // Dig pit and recovery
+            const string dig = "Dig pit and recovery";
+            MapPoints.AddTeleport(dig, "Dig pit", SandboxLayout.PitX, SandboxLayout.PitZ - SandboxLayout.PitHalf - 10f, N);
+            MapPoints.AddTeleport(dig, "Stuck in the recovery hole", SandboxLayout.HoleX, SandboxLayout.HoleZ, N);
+            MapPoints.AddArea("Dig pit", "30 x 30 m of loose dirt, 2 m deep. T for the dig tool.",
+                              SandboxLayout.PitX - SandboxLayout.PitHalf, SandboxLayout.PitZ - SandboxLayout.PitHalf, SandboxLayout.PitX + SandboxLayout.PitHalf, SandboxLayout.PitZ + SandboxLayout.PitHalf, 2);
+            MapPoints.AddArea("Recovery hole", "Sticky clay pocket. Winch anchors north: stump 15 m, post 30 m, rock 45 m (winch coming later).",
+                              SandboxLayout.HoleX - 6f, SandboxLayout.HoleZ - 7f, SandboxLayout.HoleX + 6f, SandboxLayout.HoleZ + 50f, 2);
+
+            // Wet zone
+            const string wet = "Wet zone";
+            MapPoints.AddTeleport(wet, "Mud bog", SandboxLayout.BogX0 - 20f, (SandboxLayout.BogZ0 + SandboxLayout.BogZ1) * 0.5f, E);
+            MapPoints.AddTeleport(wet, "Deep clay", SandboxLayout.ClayX0 - 20f, (SandboxLayout.ClayZ0 + SandboxLayout.ClayZ1) * 0.5f, E);
+            MapPoints.AddTeleport(wet, "Gravel fix-it (mud patch)", SandboxLayout.PatchX0 - 12f, (SandboxLayout.PatchZ0 + SandboxLayout.PatchZ1) * 0.5f, E);
+            MapPoints.AddArea("Mud bog", "60 x 40 m of mud, soft layer 0.6 m deep.", SandboxLayout.BogX0, SandboxLayout.BogZ0, SandboxLayout.BogX1, SandboxLayout.BogZ1, 2);
+            MapPoints.AddArea("Deep clay", "40 x 30 m of clay, soft layer 0.9 m deep. The hardest soft ground.", SandboxLayout.ClayX0, SandboxLayout.ClayZ0, SandboxLayout.ClayX1, SandboxLayout.ClayZ1, 2);
+            MapPoints.AddArea("Gravel fix-it", "Mud patch next to a gravel pile. T for the dig tool, G to fill with gravel, then drive across.",
+                              570f, 225f, 655f, 270f, 2);
+
+            // Ford
+            const string ford = "Water ford (heading north)";
+            for (int i = 0; i < SandboxLayout.FordLaneX.Length; i++)
+            {
+                float lx = SandboxLayout.FordLaneX[i], d = SandboxLayout.FordLaneDepth[i];
+                MapPoints.AddTeleport(ford, $"{d:0.0} m deep lane", lx, SandboxLayout.FordZ0 - 25f, N);
+                MapPoints.AddArea($"Ford: {d:0.0} m lane", d >= 1f ? "Deep: slow and steady, it will crawl." : "Gravel floor. Water drags, tyres grip a little less.",
+                                  lx - SandboxLayout.FordLaneHalf, SandboxLayout.FordZ0, lx + SandboxLayout.FordLaneHalf, SandboxLayout.FordZ1, 2);
+            }
+            MapPoints.AddArea("Water ford", "Outside the marked lanes the channel is 2.4 m deep.", SandboxLayout.FordX0, SandboxLayout.FordZ0, SandboxLayout.FordX1, SandboxLayout.FordZ1, 1);
+
+            // Skidpad
+            MapPoints.AddTeleport("Skidpad and cold corner", "Skidpad", SandboxLayout.SkidX, SandboxLayout.SkidZ - SandboxLayout.SkidR + 3f, E);
+            MapPoints.AddArea("Skidpad", "100 m circle: north half pavement, south half hardpack. Cornering grip and body roll.",
+                              SandboxLayout.SkidX - SandboxLayout.SkidR, SandboxLayout.SkidZ - SandboxLayout.SkidR, SandboxLayout.SkidX + SandboxLayout.SkidR, SandboxLayout.SkidZ + SandboxLayout.SkidR, 1);
+
+            // Cold corner
+            MapPoints.AddTeleport("Skidpad and cold corner", "Snow field", (SandboxLayout.SnowX0 + SandboxLayout.SnowX1) * 0.5f, SandboxLayout.SnowZ0 - 8f, N);
+            MapPoints.AddTeleport("Skidpad and cold corner", "Ice pad", (SandboxLayout.IceX0 + SandboxLayout.IceX1) * 0.5f, SandboxLayout.IceZ0 - 8f, N);
+            MapPoints.AddArea("Snow field", Feel(SandboxLayout.S.Snow) + " Flat, then an 8° climb.", SandboxLayout.SnowX0, SandboxLayout.SnowZ0, SandboxLayout.SnowX1, SandboxLayout.SnowZ1, 2);
+            MapPoints.AddArea("Ice pad", Feel(SandboxLayout.S.Ice), SandboxLayout.IceX0, SandboxLayout.IceZ0, SandboxLayout.IceX1, SandboxLayout.IceZ1, 2);
         }
 
         string SoilName(SandboxLayout.S s)
@@ -318,6 +557,8 @@ namespace Offroad.World
                 SandboxLayout.S.Grass => "Grass",
                 SandboxLayout.S.Mud => "Mud",
                 SandboxLayout.S.Clay => "Deep clay",
+                SandboxLayout.S.BogMud => "Mud (deep bog)",
+                SandboxLayout.S.BogClay => "Deep clay (0.9 m)",
                 _ => soil != null ? soil.name : s.ToString(),
             };
         }

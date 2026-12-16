@@ -39,6 +39,10 @@ namespace Offroad.Vehicle
         public Vector3 inertia = new Vector3(5600f, 6200f, 1250f);
         [Tooltip("Drag coefficient x frontal area (m^2).")]
         public float dragArea = 1.55f;
+        [Tooltip("Body size for water drag (m).")]
+        public float bodyWidth = 2.0f, bodyLength = 5.8f;
+        /// <summary>How deep in water the truck is standing (m), for the HUD.</summary>
+        public float InWater { get; private set; }
 
         [Header("Engine (5.0 V8 class)")]
         [Tooltip("Engine speeds (rpm) for the torque table below.")]
@@ -272,6 +276,29 @@ namespace Offroad.Vehicle
             // ---- Air drag ----
             Vector3 v = rb.linearVelocity;
             rb.AddForce(-0.5f * 1.2f * dragArea * v.magnitude * v);
+
+            // ---- Water drag ----
+            // Pushing the body through water: the wet part of the truck's front (or side, if it's
+            // sliding) times the speed squared. About 0.9 m deep brings a stock pickup down to a crawl.
+            float wet = 0f;
+            foreach (var w in wheels)
+            {
+                Vector3 bottom = w.Grounded ? w.ContactPoint : w.transform.position - transform.up * w.radius;
+                wet += Offroad.Terrain.Water.Depth(bottom);
+            }
+            wet = Mathf.Min(wet * 0.25f, 1.7f);
+            InWater = wet;
+            if (wet > 0.02f)
+            {
+                Vector3 flat = Vector3.ProjectOnPlane(v, Vector3.up);
+                Vector3 fwdFlat = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                float vf = Vector3.Dot(flat, fwdFlat);
+                Vector3 vs = flat - fwdFlat * vf;
+                const float rho = 1000f, cd = 0.9f;
+                float frontArea = bodyWidth * wet, sideArea = bodyLength * wet;
+                rb.AddForce(-0.5f * rho * cd * frontArea * Mathf.Abs(vf) * vf * fwdFlat
+                            - 0.5f * rho * cd * sideArea * vs.magnitude * vs);
+            }
         }
 
         float TorqueAt(float rpm)

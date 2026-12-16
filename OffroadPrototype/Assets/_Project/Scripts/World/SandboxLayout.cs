@@ -14,8 +14,8 @@ namespace Offroad.World
         public const int TileHeightRes = 4097, TileAlphaRes = 2048;
 
         /// <summary>Soils, by their index in the map's soil list.</summary>
-        public enum S : byte { Pavement, Hardpack, Gravel, Washboard, Grass, LooseDirt, Sand, Mud, Clay, Rock, Snow, Ice, FirmDirt }
-        public const int SoilCount = 13;
+        public enum S : byte { Pavement, Hardpack, Gravel, Washboard, Grass, LooseDirt, Sand, Mud, Clay, Rock, Snow, Ice, FirmDirt, BogMud, BogClay }
+        public const int SoilCount = 15;
 
         /// <summary>Paint layers, in the terrain's layer order.</summary>
         public enum T : byte { Grass, Dirt, Mud, Gravel, Pavement, Sand, Rock, Snow }
@@ -24,7 +24,7 @@ namespace Offroad.World
         /// <summary>Paint layer each soil is drawn with.</summary>
         public static readonly T[] SoilTexture =
         {
-            T.Pavement, T.Dirt, T.Gravel, T.Dirt, T.Grass, T.Dirt, T.Sand, T.Mud, T.Mud, T.Rock, T.Snow, T.Snow, T.Dirt,
+            T.Pavement, T.Dirt, T.Gravel, T.Dirt, T.Grass, T.Dirt, T.Sand, T.Mud, T.Mud, T.Rock, T.Snow, T.Snow, T.Dirt, T.Mud, T.Mud,
         };
 
         // ------------------------------------------------------------ zones
@@ -98,6 +98,13 @@ namespace Offroad.World
             Loop(x, z, roll, ref h, ref soil);
             StripsZone(x, z, ref h, ref soil);
             HillZone(x, z, ref h, ref soil);
+            SkidpadZone(x, z, ref h, ref soil);
+            ArticulationZone(x, z, ref h, ref soil);
+            DigZone(x, z, ref h, ref soil);
+            WetZone(x, z, ref h, ref soil);
+            FordZone(x, z, ref h, ref soil);
+            JumpZone(x, z, ref h, ref soil);
+            ColdZone(x, z, ref h, ref soil);
 
             height = h;
         }
@@ -247,6 +254,187 @@ namespace Offroad.World
             else if (best > h - 0.3f && bestSoil == S.Rock) soil = S.Rock; // toe of the slope
         }
 
+        // ------------------------------------------------------------ drop 2 zones
+
+        // Skidpad: 100 m circle, north half pavement, south half hardpack.
+        public const float SkidX = 170f, SkidZ = 500f, SkidR = 50f;
+
+        static void SkidpadZone(float x, float z, ref float h, ref S soil)
+        {
+            float dx = x - SkidX, dz = z - SkidZ;
+            if (dx * dx + dz * dz > (SkidR + 6f) * (SkidR + 6f)) return;
+            float d = Mathf.Sqrt(dx * dx + dz * dz);
+            h = Mathf.Lerp(h, Base, 1f - Smooth(SkidR, SkidR + 6f, d));
+            if (d <= SkidR) soil = z >= SkidZ ? S.Pavement : S.Hardpack;
+        }
+
+        // Articulation course: three lanes running north. Axle twisters, ditches, and step-ups
+        // (the step-ups are solid blocks placed by SandboxWorld, on flat hardpack here).
+        public const float ArtZ0 = 265f, ArtZ1 = 405f;
+        public const float TwistX = 125f, DitchX = 190f, StepX = 255f, ArtLaneHalf = 12f;
+        public static readonly float[] StepHeights = { 0.3f, 0.6f, 0.9f };
+        public static float StepZ(int i) => 295f + 40f * i;
+        public const float StepLength = 8f, StepHalfWidth = 10f;
+        public const float DitchDiagonalZ = 300f, DitchStraightZ = 345f, DitchSecondStraightZ = 385f;
+
+        static void ArticulationZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < 95f || x > 285f || z < ArtZ0 - 10f || z > ArtZ1 + 10f) return;
+            h = Base;
+            soil = S.Hardpack;
+            if (z < ArtZ0 || z > ArtZ1) return;
+
+            // Axle twisters: half-metre mounds under one wheel track, then the other, every 3 m.
+            if (Mathf.Abs(x - TwistX) < 4f && z > 272f && z < 398f)
+            {
+                int k = Mathf.RoundToInt((z - 275f) / 3f);
+                float mz = 275f + 3f * k;
+                float mx = TwistX + ((k & 1) == 0 ? -0.9f : 0.9f);
+                float d = Mathf.Sqrt((x - mx) * (x - mx) + (z - mz) * (z - mz));
+                if (d < 1.6f) h += 0.5f * (0.5f + 0.5f * Mathf.Cos(d / 1.6f * Mathf.PI));
+            }
+
+            // Ditches: 1 m deep, 4 m wide. Two straight across the lane, one at 45 degrees.
+            float lat = Mathf.Abs(x - DitchX);
+            if (lat < ArtLaneHalf)
+            {
+                float fade = 1f - Smooth(ArtLaneHalf - 3f, ArtLaneHalf, lat);
+                float d1 = Mathf.Abs(z - DitchStraightZ);
+                float d2 = Mathf.Abs((x - DitchX) - (z - DitchDiagonalZ)) * 0.7071f;
+                float d3 = Mathf.Abs(z - DitchSecondStraightZ);
+                float d = Mathf.Min(d1, Mathf.Min(d2, d3));
+                if (d < 2f) { h -= 1f * (0.5f + 0.5f * Mathf.Cos(d / 2f * Mathf.PI)) * fade; soil = S.LooseDirt; }
+            }
+        }
+
+        // Dig pit and recovery hole.
+        public const float PitX = 350f, PitZ = 360f, PitHalf = 15f, PitDepth = 2f;
+        public const float HoleX = 410f, HoleZ = 310f;
+        public static readonly float[] AnchorDistances = { 15f, 30f, 45f };
+
+        static void DigZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < 310f || x > 450f || z < 280f || z > 420f) return;
+            h = Base;
+            // Pit: 30 x 30 m, 2 m deep, 25 degree walls you can drive down.
+            float edge = Mathf.Min(PitHalf - Mathf.Abs(x - PitX), PitHalf - Mathf.Abs(z - PitZ));
+            if (edge > -2f)
+            {
+                soil = S.LooseDirt;
+                if (edge > 0f) h -= Mathf.Min(PitDepth, edge * 0.466f);
+            }
+            // Recovery hole: a sticky pocket a pickup sinks into, winch anchors to the north.
+            float ex = (x - HoleX) / 2.6f, ez = (z - HoleZ) / 4.5f;
+            float e = Mathf.Sqrt(ex * ex + ez * ez);
+            if (e < 1.3f)
+            {
+                soil = S.BogClay;
+                if (e < 1f) h -= 0.45f * (0.5f + 0.5f * Mathf.Cos(e * Mathf.PI));
+            }
+        }
+
+        // Wet zone: mud bog (0.6 m soft layer), deep clay (0.9 m), and the gravel fix-it.
+        public const float BogX0 = 590f, BogX1 = 650f, BogZ0 = 330f, BogZ1 = 370f;
+        public const float ClayX0 = 720f, ClayX1 = 760f, ClayZ0 = 355f, ClayZ1 = 385f;
+        public const float PileX = 585f, PileZ = 248f, PileR = 7.5f, PileH = 4f;
+        public const float PatchX0 = 615f, PatchX1 = 645f, PatchZ0 = 238f, PatchZ1 = 258f;
+
+        static void WetZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < 560f || x > 790f || z < 215f || z > 420f) return;
+            h = Base;
+            SoftPatch(x, z, BogX0, BogZ0, BogX1, BogZ1, 0.15f, S.BogMud, ref h, ref soil);
+            SoftPatch(x, z, ClayX0, ClayZ0, ClayX1, ClayZ1, 0.15f, S.BogClay, ref h, ref soil);
+            SoftPatch(x, z, PatchX0, PatchZ0, PatchX1, PatchZ1, 0.1f, S.Mud, ref h, ref soil);
+            // Gravel pile, 15 m across and 4 m high, to haul and dump onto the mud patch next to it.
+            float d = Mathf.Sqrt((x - PileX) * (x - PileX) + (z - PileZ) * (z - PileZ));
+            if (d < PileR + 1f)
+            {
+                soil = S.Gravel;
+                if (d < PileR) h += Mathf.Min(PileH, (PileR - d) * 0.6f);
+            }
+        }
+
+        static void SoftPatch(float x, float z, float x0, float z0, float x1, float z1, float dip, S s, ref float h, ref S soil)
+        {
+            float inside = Mathf.Min(Mathf.Min(x - x0, x1 - x), Mathf.Min(z - z0, z1 - z));
+            if (inside < -1f) return;
+            soil = s;
+            h -= dip * Smooth(0f, 4f, inside);
+        }
+
+        // Water ford: a channel running east-west, three marked crossing lanes of different depths.
+        public const float FordX0 = 580f, FordX1 = 900f, FordZ0 = 140f, FordZ1 = 190f;
+        public const float WaterSurface = 9.4f, FordDeepFloor = 7f;
+        public static readonly float[] FordLaneX = { 680f, 740f, 800f };
+        public static readonly float[] FordLaneDepth = { 0.3f, 0.7f, 1.2f };
+        public const float FordLaneHalf = 4f;
+        static readonly float Tan12 = Mathf.Tan(12f * Mathf.Deg2Rad), Tan30 = Mathf.Tan(30f * Mathf.Deg2Rad);
+
+        static void FordZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < FordX0 - 10f || x > FordX1 + 10f || z < FordZ0 - 40f || z > FordZ1 + 10f) return;
+            h = Base;
+            float e = Mathf.Min(Mathf.Min(z - FordZ0, FordZ1 - z), Mathf.Min(x - FordX0, FordX1 - x));
+            if (e <= 0f) return;
+            float bank = Base - e * Tan12;
+            float g = Mathf.Max(FordDeepFloor, bank);
+            for (int i = 0; i < FordLaneX.Length; i++)
+            {
+                float lat = Mathf.Abs(x - FordLaneX[i]);
+                float lane = Mathf.Max(WaterSurface - FordLaneDepth[i], bank) - Mathf.Max(0f, lat - FordLaneHalf) * Tan30;
+                g = Mathf.Max(g, lane);
+            }
+            h = g;
+            if (g < Base - 0.05f) soil = S.Gravel;
+        }
+
+        // Jump park: four lanes running north from a 60 m run-up. Kickers are solid wedges placed by
+        // SandboxWorld; the fourth lane is a tabletop with a downhill landing, made of ground.
+        public static readonly float[] JumpLaneX = { 600f, 670f, 740f, 820f };
+        public static readonly float[] KickerHeights = { 1f, 2f, 4f };
+        public static readonly float[] KickerAngles = { 18f, 22f, 26f };
+        public const float JumpZ0 = 600f, KickerZ = 660f, JumpZ1 = 895f, JumpLaneHalf = 8f, KickerHalfWidth = 3f;
+        public const float TableUp = 25f, TableHeight = 3f, TableTop = 15f, TableDown = 14f;
+
+        static void JumpZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < 560f || x > 900f || z < JumpZ0 - 10f || z > JumpZ1 + 5f) return;
+            h = Base;
+            for (int i = 0; i < JumpLaneX.Length; i++)
+                if (Mathf.Abs(x - JumpLaneX[i]) <= JumpLaneHalf && z >= JumpZ0 && z <= JumpZ1) soil = S.Hardpack;
+
+            // Tabletop: up at 25 degrees, 15 m flat, then a 14 degree landing down.
+            float lat = Mathf.Abs(x - JumpLaneX[3]);
+            if (lat > 12f) return;
+            float up = TableHeight / Mathf.Tan(TableUp * Mathf.Deg2Rad), down = TableHeight / Mathf.Tan(TableDown * Mathf.Deg2Rad);
+            float z0 = KickerZ, z1 = z0 + up, z2 = z1 + TableTop, z3 = z2 + down;
+            float t = 0f;
+            if (z > z0 && z < z1) t = (z - z0) / up;
+            else if (z >= z1 && z <= z2) t = 1f;
+            else if (z > z2 && z < z3) t = 1f - (z - z2) / down;
+            float top = Base + TableHeight * t - Mathf.Max(0f, lat - 6f) * Tan30 * 1.7f;
+            if (top > h) h = top;
+        }
+
+        // Cold corner: a snow field with an 8 degree climb, and a flat ice pad.
+        public const float SnowX0 = 100f, SnowX1 = 280f, SnowZ0 = 110f, SnowZ1 = 220f, SnowClimbZ0 = 160f, SnowClimbZ1 = 200f;
+        public const float IceX0 = 310f, IceX1 = 430f, IceZ0 = 110f, IceZ1 = 220f;
+        static readonly float Tan8 = Mathf.Tan(8f * Mathf.Deg2Rad), Tan20 = Mathf.Tan(20f * Mathf.Deg2Rad);
+
+        static void ColdZone(float x, float z, ref float h, ref S soil)
+        {
+            if (x < 90f || x > 450f || z < 90f || z > 240f) return;
+            h = Base;
+            if (x >= IceX0 && x <= IceX1 && z >= IceZ0 && z <= IceZ1) { soil = S.Ice; return; }
+            // Snow field: flat, then 8 degrees up to a flat top, with 20 degree sides back down.
+            float rise = Mathf.Clamp(z - SnowClimbZ0, 0f, SnowClimbZ1 - SnowClimbZ0) * Tan8;
+            float outside = Mathf.Max(Mathf.Max(SnowX0 - x, x - SnowX1), Mathf.Max(SnowZ0 - z, z - SnowZ1));
+            float g = Base + rise - Mathf.Max(0f, outside) * Tan20;
+            if (g > h) h = g;
+            if (outside <= 0f) soil = S.Snow;
+        }
+
         /// <summary>1 out in the open, 0 at the zones, so zones and roads around them sit on flat ground.</summary>
         static float Flatten(float x, float z)
         {
@@ -254,6 +442,12 @@ namespace Offroad.World
             f *= 1f - RectMask(x, z, HubMin, HubMin, HubMax, HubMax, 60f);
             f *= 1f - RectMask(x, z, 220f, 425f, StripEast, 575f, 40f);
             f *= 1f - RectMask(x, z, 60f, 590f, 420f, 830f, 40f);
+            f *= 1f - RectMask(x, z, 110f, 440f, 230f, 560f, 30f);   // skidpad
+            f *= 1f - RectMask(x, z, 90f, 250f, 450f, 420f, 30f);    // articulation, dig pit
+            f *= 1f - RectMask(x, z, 560f, 215f, 790f, 420f, 30f);   // wet zone, gravel fix-it
+            f *= 1f - RectMask(x, z, 570f, 100f, 910f, 200f, 30f);   // ford
+            f *= 1f - RectMask(x, z, 560f, 590f, 900f, 900f, 30f);   // jump park
+            f *= 1f - RectMask(x, z, 90f, 90f, 450f, 240f, 30f);     // cold corner
             return f;
         }
 

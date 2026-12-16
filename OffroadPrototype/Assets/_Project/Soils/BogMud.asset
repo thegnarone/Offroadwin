@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a01682adf5ef7841bf61a2ea27c13b0, type: 3}
+  m_Name: BogMud
+  m_EditorClassIdentifier: Offroad.Runtime::Offroad.Soil.SoilType
+  n: 0.15
+  kc: 2.5
+  kphi: 150
+  cohesionKPa: 30
+  frictionAngleDeg: 12
+  shearModulusK: 0.03
+  treadBite: 1.7
+  tyreFriction: 0.45
+  tyreRollingResistance: 0.03
+  stickiness: 1
+  layerDepth: 0.6
+  displacedFraction: 0.6
+  excavationRate: 0.0015
+  bulldozeFactor: 0.12
+  baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
+  textureLayer: 2
+  feel: 'Mud with a 0.6 m soft layer: proper bog.'
+  rutRepaintLayer: -1

@@ -15,7 +15,7 @@ namespace Offroad.Player
 
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
-        InputAction move, jump, sprint, interact;
+        InputAction move, jump, sprint, interact, fillMaterial;
 
         /// <summary>Automated tests set this to drive the truck without a keyboard.</summary>
         public bool Scripted;
@@ -41,6 +41,7 @@ namespace Offroad.Player
         public bool DebugPressed => debug.WasPressedThisFrame();
         public bool ToolPressed => tool.WasPressedThisFrame();
         public bool HelpPressed => help.WasPressedThisFrame();
+        public bool FillMaterialPressed => fillMaterial.WasPressedThisFrame();
         public bool DevMenuPressed => devMenu.WasPressedThisFrame();
 
         // ---- On foot ----
@@ -111,9 +112,10 @@ namespace Offroad.Player
 
             devMenu = new InputAction("DevMenu");
             devMenu.AddBinding("<Keyboard>/f2"); devMenu.AddBinding("<Keyboard>/backquote"); devMenu.AddBinding("<Gamepad>/start");
+            fillMaterial = new InputAction("FillMaterial", binding: "<Keyboard>/g");
 
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact })
+                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact, fillMaterial })
                 a.Enable();
         }
 
@@ -121,7 +123,7 @@ namespace Offroad.Player
         {
             if (Instance == this) Instance = null;
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact })
+                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact, fillMaterial })
                 a?.Dispose();
         }
     }

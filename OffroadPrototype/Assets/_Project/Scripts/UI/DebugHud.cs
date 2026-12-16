@@ -65,8 +65,9 @@ namespace Offroad.UI
             string main = $"{truck.displayName}   {(sw != null ? "E  get out" : "")}\n" +
                           $"{truck.SpeedKmh,5:0} km/h   gear {gear}{(truck.Shifting ? "*" : " ")}   {truck.EngineRpm,5:0} rpm\n" +
                           $"Drive {mode}   Rear locker {(truck.rearLocker ? "ON" : "off")}";
-            if (tool != null && tool.Active) main += $"\nTOOL: dig (left) / fill (right), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 100 : 78), main, box);
+            if (truck.InWater > 0.02f) main += $"   IN WATER {truck.InWater:0.0} m";
+            if (tool != null && tool.Active) main += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
+            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 100 : 78), main, box);
 
             float y = 98;
             if (showWheels)
@@ -96,8 +97,8 @@ namespace Offroad.UI
         void OnFootGui(VehicleSwitcher sw)
         {
             string text = sw.InReach != null ? $"On foot      E  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
-            if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill (right), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 56 : 34), text, box);
+            if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
+            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
             if (showHelp)
                 GUI.Box(new Rect(12, Screen.height - 60, 760, 48),
                     "WASD  walk    Shift  run    Space  jump    E  get in a truck    Mouse  look    Scroll  zoom\n" +

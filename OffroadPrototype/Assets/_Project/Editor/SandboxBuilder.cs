@@ -52,6 +52,9 @@ namespace Offroad.EditorTools
             world.leavesA = TruckBuilder.Mat("LeavesA", new Color(0.13f, 0.24f, 0.08f), 0.2f, 0f);
             world.leavesB = TruckBuilder.Mat("LeavesB", new Color(0.18f, 0.28f, 0.09f), 0.2f, 0f);
             world.post = TruckBuilder.Mat("WinchPost", new Color(0.85f, 0.55f, 0.1f), 0.3f, 0f);
+            world.ramp = TexturedMat("Kicker", "Assets/_Project/Art/Ground/Pavement_Albedo.png", new Color(0.85f, 0.82f, 0.78f), 0.25f);
+            world.boulder = TexturedMat("Boulder", "Assets/_Project/Art/Ground/Rock_Albedo.png", Color.white, 0.2f);
+            world.water = WaterMat();
 
             MapBuilder.MakeLighting("Assets/_Project/Settings/SandboxVolume.asset");
 
@@ -88,6 +91,33 @@ namespace Offroad.EditorTools
             };
             AssetDatabase.SaveAssets();
             Debug.Log("[Offroad] Dev sandbox built: " + ScenePath);
+        }
+
+        /// <summary>An opaque HDRP material with a ground texture, about 3 m per repeat.</summary>
+        static Material TexturedMat(string name, string texturePath, Color tint, float smoothness)
+        {
+            var m = TruckBuilder.Mat(name, tint, smoothness, 0f);
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+            if (tex != null)
+            {
+                m.SetTexture("_BaseColorMap", tex);
+                m.SetTextureScale("_BaseColorMap", new Vector2(1f / 3f, 1f / 3f));
+            }
+            HDMaterial.ValidateMaterial(m);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>See-through, glossy blue-green water.</summary>
+        static Material WaterMat()
+        {
+            var m = TruckBuilder.Mat("Water", new Color(0.16f, 0.3f, 0.32f, 0.62f), 0.95f, 0f);
+            m.SetFloat("_SurfaceType", 1f);   // transparent
+            m.SetFloat("_BlendMode", 0f);     // alpha
+            m.SetFloat("_EnableFogOnTransparent", 1f);
+            HDMaterial.ValidateMaterial(m);
+            EditorUtility.SetDirty(m);
+            return m;
         }
 
         public static void BuildFromCommandLine()
@@ -157,10 +187,20 @@ namespace Offroad.EditorTools
             var snow = MapBuilder.Soil("Snow", s =>
             {
                 // Rough first numbers (Wong's snow, stiffened); tuned with the cold corner later.
-                s.n = 1.6f; s.kc = 4f; s.kphi = 4000f; s.cohesionKPa = 2f; s.frictionAngleDeg = 20f; s.shearModulusK = 0.04f;
+                s.n = 1.6f; s.kc = 4f; s.kphi = 4000f; s.cohesionKPa = 4f; s.frictionAngleDeg = 25f; s.shearModulusK = 0.04f;
                 s.treadBite = 1.2f; s.tyreFriction = 0.3f; s.tyreRollingResistance = 0.03f; s.stickiness = 0.5f;
-                s.layerDepth = 0.15f; s.displacedFraction = 0.05f; s.excavationRate = 0.001f; s.bulldozeFactor = 0.1f; s.rutRepaintLayer = -1;
+                s.layerDepth = 0.2f; s.displacedFraction = 0.05f; s.excavationRate = 0.001f; s.bulldozeFactor = 0.1f; s.rutRepaintLayer = -1;
             });
+
+            // The wet zone's bog and clay: the same soils with deeper soft layers (0.6 m and 0.9 m).
+            SoilType Deeper(string name, SoilType from, float depth)
+            {
+                var s = MapBuilder.Soil(name, d => EditorJsonUtility.FromJsonOverwrite(EditorJsonUtility.ToJson(from), d));
+                s.layerDepth = depth;
+                return s;
+            }
+            var bogMud = Deeper("BogMud", old.mud, 0.6f);
+            var bogClay = Deeper("BogClay", clay, 0.9f);
 
             void Set(SoilType s, S id, SoilType under, string feel)
             {
@@ -182,9 +222,11 @@ namespace Offroad.EditorTools
             Set(snow, S.Snow, hardpack, "Not tuned yet: soft, packs down into a track.");
             Set(ice, S.Ice, ice, "Not tuned yet: almost no grip. 4H gets you moving, nothing stops you.");
             Set(firm, S.FirmDirt, firm, "Firm base soil under the soft layers.");
+            Set(bogMud, S.BogMud, firm, "Mud with a 0.6 m soft layer: proper bog.");
+            Set(bogClay, S.BogClay, firm, "Clay with a 0.9 m soft layer. Mud tyres, 4L, or the winch.");
             AssetDatabase.SaveAssets();
 
-            return new[] { pavement, hardpack, gravel, washboard, old.grass, loose, sand, old.mud, clay, rock, snow, ice, firm };
+            return new[] { pavement, hardpack, gravel, washboard, old.grass, loose, sand, old.mud, clay, rock, snow, ice, firm, bogMud, bogClay };
         }
     }
 }
