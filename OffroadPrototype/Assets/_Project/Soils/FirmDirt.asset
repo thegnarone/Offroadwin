@@ -24,6 +24,6 @@ MonoBehaviour:
   stickiness: 0.2
   layerDepth: 0.3
   displacedFraction: 0.15
-  excavationRate: 0.004
+  excavationRate: 0.001
   bulldozeFactor: 0
   rutRepaintLayer: -1

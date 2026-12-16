@@ -117,7 +117,7 @@ namespace Offroad.EditorTools
                 // Firm, slightly moist clay-loam track (Wong: lean clay ~22% moisture).
                 s.n = 0.2f; s.kc = 16.43f; s.kphi = 1724.69f; s.cohesionKPa = 68.95f; s.frictionAngleDeg = 20f;
                 s.shearModulusK = 0.02f; s.treadBite = 1.3f; s.tyreFriction = 0.85f; s.tyreRollingResistance = 0.02f;
-                s.layerDepth = 0.3f; s.displacedFraction = 0.15f; s.excavationRate = 0.004f; s.bulldozeFactor = 0f;
+                s.layerDepth = 0.3f; s.displacedFraction = 0.15f; s.excavationRate = 0.001f; s.bulldozeFactor = 0f;
                 s.rutRepaintLayer = -1;
             });
             var grass = Soil("GrassTopsoil", s =>
@@ -125,7 +125,7 @@ namespace Offroad.EditorTools
                 // Grass over firm loam: a bit softer and slipperier, and ruts tear it to dirt.
                 s.n = 0.3f; s.kc = 12f; s.kphi = 2500f; s.cohesionKPa = 30f; s.frictionAngleDeg = 22f;
                 s.shearModulusK = 0.025f; s.treadBite = 1.3f; s.tyreFriction = 0.75f; s.tyreRollingResistance = 0.025f; s.stickiness = 0.35f;
-                s.layerDepth = 0.25f; s.displacedFraction = 0.2f; s.excavationRate = 0.006f; s.bulldozeFactor = 0f;
+                s.layerDepth = 0.25f; s.displacedFraction = 0.2f; s.excavationRate = 0.002f; s.bulldozeFactor = 0f;
                 s.rutRepaintLayer = 1;
             });
             var mud = Soil("DeepMud", s =>

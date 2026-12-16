@@ -19,6 +19,12 @@ namespace Offroad.Vehicle
         public RaycastWheel rearLeft;
         public RaycastWheel rearRight;
 
+        [Header("Driver")]
+        [Tooltip("Someone is at the wheel. With nobody in it, the truck ignores the controls and holds its brakes.")]
+        public bool hasDriver = true;
+        [Tooltip("Name shown on screen.")]
+        public string displayName = "Pickup";
+
         [Header("Tyres (index into TyreCatalog)")]
         public int tyreSize = TyreCatalog.StockSize;
         public int tyreTread = TyreCatalog.StockTread;
@@ -156,7 +162,7 @@ namespace Offroad.Vehicle
 
         void Update()
         {
-            var input = InputReader.Instance;
+            var input = hasDriver ? InputReader.Instance : null;
             if (input == null) return;
             if (input.DriveModePressed)
                 driveMode = (DriveMode)(((int)driveMode + 1) % 3);
@@ -167,7 +173,7 @@ namespace Offroad.Vehicle
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
-            var input = InputReader.Instance;
+            var input = hasDriver ? InputReader.Instance : null;
             float throttleIn = input != null ? input.Throttle : 0f;
             float brakeIn = input != null ? input.Brake : 0f;
             float steerIn = input != null ? input.Steer : 0f;
@@ -243,6 +249,8 @@ namespace Offroad.Vehicle
             float br = brakeTotal * (1f - brakeFrontShare) * 0.5f + (handbrake ? handbrakeTorque : 0f);
             // Keep the truck parked: hold the brakes when there's no throttle and it's almost stopped.
             if (throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f) { bf = Mathf.Max(bf, 800f); br = Mathf.Max(br, 800f); }
+            // Nobody inside: parking brake and all brakes on.
+            if (!hasDriver) { bf = Mathf.Max(bf, frontLeft.maxBrakeTorque); br = Mathf.Max(br, rearLeft.maxBrakeTorque + handbrakeTorque); }
 
             frontLeft.StepTyre(tf, bf, dt);
             frontRight.StepTyre(tf, bf, dt);

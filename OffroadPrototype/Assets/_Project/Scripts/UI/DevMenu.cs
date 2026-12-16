@@ -60,6 +60,7 @@ namespace Offroad.UI
 
         void Start()
         {
+            if (truck == null && VehicleSwitcher.Instance != null) truck = VehicleSwitcher.Instance.Current;
             if (truck == null) truck = FindAnyObjectByType<PickupTruck>();
             if (tool == null) tool = FindAnyObjectByType<TerrainTool>();
             if (chaseCamera == null) chaseCamera = FindAnyObjectByType<ChaseCamera>();
@@ -73,7 +74,15 @@ namespace Offroad.UI
         void OnDestroy() => Time.timeScale = 1f;
 
         /// <summary>Adds the menu to any scene with a truck, so old scenes get it without being rebuilt.</summary>
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Hook()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+
+        static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => AutoInstall();
+
         static void AutoInstall()
         {
             if (FindAnyObjectByType<DevMenu>() != null || FindAnyObjectByType<PickupTruck>() == null) return;
@@ -86,6 +95,16 @@ namespace Offroad.UI
             if (input != null && input.DevMenuPressed) Open = !Open;
             if (chaseCamera != null) chaseCamera.MenuOpen = Open;
             if (tool != null) tool.Blocked = Open;
+
+            // Follow the truck you are driving (on foot, keep showing the last one).
+            var sw = VehicleSwitcher.Instance;
+            if (sw != null && sw.Current != null && sw.Current != truck)
+            {
+                truck = sw.Current;
+                tweaks.Clear();
+                BuildTweaks();
+                foreach (var t in tweaks) t.defaultValue = t.get();
+            }
         }
 
         // ------------------------------------------------------------------ the list of everything tunable
@@ -168,6 +187,14 @@ namespace Offroad.UI
             if (chaseCamera != null)
                 Add("World", "cam.dist", "Camera distance", chaseCamera.minDistance, chaseCamera.maxDistance, "0.0",
                     () => chaseCamera.distance, v => chaseCamera.distance = v);
+            var who = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.player : null;
+            if (who != null)
+            {
+                Add("World", "foot.walk", "Walk speed (m/s)", 1f, 10f, "0.0", () => who.walkSpeed, v => who.walkSpeed = v);
+                Add("World", "foot.run", "Run speed (m/s)", 2f, 20f, "0.0", () => who.sprintSpeed, v => who.sprintSpeed = v);
+                Add("World", "foot.jump", "Jump height (m)", 0.2f, 4f, "0.0", () => who.jumpHeight, v => who.jumpHeight = v);
+                Add("World", "foot.reach", "Get-in distance (m)", 0.5f, 5f, "0.0", () => VehicleSwitcher.Instance.reach, v => VehicleSwitcher.Instance.reach = v);
+            }
         }
 
         void AxlePair(string key, string name, RaycastWheel l, RaycastWheel r)
@@ -221,7 +248,7 @@ namespace Offroad.UI
         {
             if (!Open || truck == null) return;
             small ??= new GUIStyle(GUI.skin.label) { wordWrap = true, fontSize = 12 };
-            window = GUI.Window(4242, window, DrawWindow, "Dev menu  (F2 to close)");
+            window = GUI.Window(4242, window, DrawWindow, $"Dev menu: {truck.displayName}  (F2 to close)");
         }
 
         void DrawWindow(int id)

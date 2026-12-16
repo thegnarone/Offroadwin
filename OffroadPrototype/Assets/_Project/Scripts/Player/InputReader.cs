@@ -15,10 +15,15 @@ namespace Offroad.Player
 
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
+        InputAction move, jump, sprint, interact;
 
         /// <summary>Automated tests set this to drive the truck without a keyboard.</summary>
         public bool Scripted;
         public float ScriptThrottle, ScriptBrake, ScriptSteer;
+        public Vector2 ScriptMove;
+        bool scriptInteract;
+        /// <summary>Tests call this to press the get-in/get-out key once.</summary>
+        public void ScriptPressInteract() => scriptInteract = true;
 
         public float Throttle => Scripted ? ScriptThrottle : throttle.ReadValue<float>();
         public float Brake => Scripted ? ScriptBrake : brake.ReadValue<float>();
@@ -37,6 +42,20 @@ namespace Offroad.Player
         public bool ToolPressed => tool.WasPressedThisFrame();
         public bool HelpPressed => help.WasPressedThisFrame();
         public bool DevMenuPressed => devMenu.WasPressedThisFrame();
+
+        // ---- On foot ----
+        public Vector2 Move => Scripted ? ScriptMove : Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1f);
+        public bool JumpPressed => jump.WasPressedThisFrame();
+        public bool Sprint => sprint.IsPressed();
+        /// <summary>Get in or out of a vehicle. Read once per frame by the vehicle switcher.</summary>
+        public bool InteractPressed
+        {
+            get
+            {
+                if (scriptInteract) { scriptInteract = false; return true; }
+                return interact.WasPressedThisFrame();
+            }
+        }
 
         void Awake()
         {
@@ -79,11 +98,22 @@ namespace Offroad.Player
             debug = new InputAction("Debug", binding: "<Keyboard>/f1");
             tool = new InputAction("Tool", binding: "<Keyboard>/t");
             help = new InputAction("Help", binding: "<Keyboard>/h");
+            move = new InputAction("Move");
+            move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/w").With("Down", "<Keyboard>/s").With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
+            move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+            move.AddBinding("<Gamepad>/leftStick");
+            jump = new InputAction("Jump");
+            jump.AddBinding("<Keyboard>/space"); jump.AddBinding("<Gamepad>/buttonSouth");
+            sprint = new InputAction("Sprint");
+            sprint.AddBinding("<Keyboard>/leftShift"); sprint.AddBinding("<Gamepad>/leftStickPress");
+            interact = new InputAction("Interact");
+            interact.AddBinding("<Keyboard>/e"); interact.AddBinding("<Gamepad>/buttonEast");
+
             devMenu = new InputAction("DevMenu");
             devMenu.AddBinding("<Keyboard>/f2"); devMenu.AddBinding("<Keyboard>/backquote"); devMenu.AddBinding("<Gamepad>/start");
 
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu })
+                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact })
                 a.Enable();
         }
 
@@ -91,7 +121,7 @@ namespace Offroad.Player
         {
             if (Instance == this) Instance = null;
             foreach (var a in new[] { throttle, brake, steer, handbrake, look, zoom, primary, secondary, pointer,
-                                      driveMode, locker, reset, debug, tool, help, devMenu })
+                                      driveMode, locker, reset, debug, tool, help, devMenu, move, jump, sprint, interact })
                 a?.Dispose();
         }
     }

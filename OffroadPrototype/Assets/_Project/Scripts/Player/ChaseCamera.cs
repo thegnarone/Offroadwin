@@ -22,9 +22,32 @@ namespace Offroad.Player
         public bool MenuOpen { get; set; }
         bool Free => FreeCursor || MenuOpen;
 
+        [Header("On foot")]
+        public Vector3 onFootPivot = new Vector3(0f, 1.5f, 0f);
+        public float onFootDistance = 4.5f;
+
+        Vector3 vehiclePivot;
+        float vehicleDistance, vehicleMin;
+
+        void Awake()
+        {
+            vehiclePivot = pivotOffset;
+            vehicleDistance = distance;
+            vehicleMin = minDistance;
+        }
+
         void Start()
         {
             if (target != null) yaw = target.eulerAngles.y;
+        }
+
+        /// <summary>Follow something else: a vehicle, or the player on foot (closer, lower camera).</summary>
+        public void Follow(Transform newTarget, bool onFoot)
+        {
+            target = newTarget;
+            pivotOffset = onFoot ? onFootPivot : vehiclePivot;
+            distance = onFoot ? onFootDistance : vehicleDistance;
+            minDistance = onFoot ? 1.5f : vehicleMin;
         }
 
         void LateUpdate()
@@ -58,7 +81,7 @@ namespace Offroad.Player
             // Don't go through hills or below the ground.
             Vector3 dir = wanted - pivot;
             if (Physics.SphereCast(pivot, 0.3f, dir.normalized, out RaycastHit hit, dir.magnitude, ~0, QueryTriggerInteraction.Ignore)
-                && hit.rigidbody != rb)
+                && (rb != null ? hit.rigidbody != rb : hit.transform != target))
                 wanted = pivot + dir.normalized * Mathf.Max(hit.distance - 0.1f, 1f);
             if (DeformableTerrain.Instance != null)
                 wanted.y = Mathf.Max(wanted.y, DeformableTerrain.Instance.SampleHeight(wanted) + 0.5f);

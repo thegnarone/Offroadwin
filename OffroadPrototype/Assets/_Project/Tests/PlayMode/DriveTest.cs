@@ -28,6 +28,7 @@ namespace Offroad.Tests
         public IEnumerator Load()
         {
             Offroad.UI.DevMenu.LoadSavedOnStart = false;
+            Offroad.Player.VehicleSwitcher.AutoSetup = false;
             yield return SceneManager.LoadSceneAsync("TestMap");
             yield return null;
             truck = Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None).First();

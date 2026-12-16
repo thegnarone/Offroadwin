@@ -239,7 +239,11 @@ namespace Offroad.Vehicle
 
             // ---- Spin the wheel ----
             Omega += driveTorque / inertia * dt;
+            float spinBefore = Omega;
             Omega = FrictionTowardZero(Omega, brakeTorque, dt);
+            // If the brakes stopped the wheel, whatever brake torque is left over holds it still against the ground.
+            bool held = Omega == 0f && brakeTorque > 0f;
+            float holdTorque = held ? brakeTorque - Mathf.Abs(spinBefore) * inertia / dt : 0f;
 
             // ---- Grip ----
             float wr = Omega * radius;
@@ -250,7 +254,9 @@ namespace Offroad.Vehicle
             SlipAngleDeg = alpha * Mathf.Rad2Deg;
 
             float mShare = Mathf.Max(W / 9.81f, rb.mass * 0.04f);
-            float fxStick = slipV / ((1f / mShare + radius * radius / inertia) * dt);
+            float fxStick = held
+                ? slipV * mShare / dt                                           // wheel held by the brakes
+                : slipV / ((1f / mShare + radius * radius / inertia) * dt);    // wheel and truck meet halfway
             float fyStick = -vy * mShare / dt;
             float fyTyre = -cornering * W * alpha;
             float fx = fxStick;
@@ -282,7 +288,9 @@ namespace Offroad.Vehicle
             Vector3 force = fwd * (fx + roll) + side * fy;
             rb.AddForceAtPosition(force, ContactPoint);
             if (groundBody != null) groundBody.AddForceAtPosition(-force, ContactPoint);
-            Omega -= fx * radius / inertia * dt;
+            float groundTorque = fx * radius;
+            if (held) groundTorque = Mathf.Sign(groundTorque) * Mathf.Max(0f, Mathf.Abs(groundTorque) - holdTorque);
+            Omega -= groundTorque / inertia * dt;
 
             // ---- Change the ground ----
             if (terrain != null) Deform(terrain, s, fwd, vx, z0, zNew, toBase, patch, dt);

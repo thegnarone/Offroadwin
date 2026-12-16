@@ -23,7 +23,6 @@ namespace Offroad.UI
 
         void OnGUI()
         {
-            if (truck == null) return;
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, padding = new RectOffset(10, 10, 8, 8) };
@@ -31,6 +30,13 @@ namespace Offroad.UI
                 label = new GUIStyle(GUI.skin.label) { fontSize = 14 };
                 label.normal.textColor = Color.white;
             }
+            var sw = VehicleSwitcher.Instance;
+            if (sw != null)
+            {
+                truck = sw.Current;
+                if (truck == null) { OnFootGui(sw); return; }
+            }
+            if (truck == null) return;
 
             string mode = truck.driveMode switch
             {
@@ -39,12 +45,13 @@ namespace Offroad.UI
                 _ => "4L (all four, low range: 2.6x torque, soft pedal)",
             };
             string gear = truck.Gear < 0 ? "R" : truck.Gear.ToString();
-            string main = $"{truck.SpeedKmh,5:0} km/h   gear {gear}{(truck.Shifting ? "*" : " ")}   {truck.EngineRpm,5:0} rpm\n" +
+            string main = $"{truck.displayName}   {(sw != null ? "E  get out" : "")}\n" +
+                          $"{truck.SpeedKmh,5:0} km/h   gear {gear}{(truck.Shifting ? "*" : " ")}   {truck.EngineRpm,5:0} rpm\n" +
                           $"Drive {mode}   Rear locker {(truck.rearLocker ? "ON" : "off")}";
             if (tool != null && tool.Active) main += $"\nTOOL: dig (left) / fill (right), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 78 : 56), main, box);
+            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 100 : 78), main, box);
 
-            float y = 76;
+            float y = 98;
             if (showWheels)
             {
                 string t = "Wheel  Surface      Load  Sink   Slip  Grip   Push   Drag\n";
@@ -63,10 +70,21 @@ namespace Offroad.UI
             {
                 const string help =
                     "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
-                    "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels\n" +
+                    "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels    E  get out\n" +
                     "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu    H  hide help";
                 GUI.Box(new Rect(12, Screen.height - 82, 760, 70), help, box);
             }
+        }
+
+        void OnFootGui(VehicleSwitcher sw)
+        {
+            string text = sw.InReach != null ? $"On foot      E  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
+            if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill (right), size {tool.radius:0.0} m (scroll)";
+            GUI.Box(new Rect(12, 12, 470, tool != null && tool.Active ? 56 : 34), text, box);
+            if (showHelp)
+                GUI.Box(new Rect(12, Screen.height - 60, 760, 48),
+                    "WASD  walk    Shift  run    Space  jump    E  get in a truck    Mouse  look    Scroll  zoom\n" +
+                    "T  dig/fill tool    F2  dev menu    H  hide help", box);
         }
 
         static string Trim(string s) => string.IsNullOrEmpty(s) ? "-" : (s.Length > 10 ? s.Substring(0, 10) : s);
