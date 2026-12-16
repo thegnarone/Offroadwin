@@ -154,8 +154,8 @@ namespace Offroad.Player
                 Repaint(second.gameObject, "TruckPaint", new Color(0.12f, 0.3f, 0.14f));
             }
 
-            Material skin = CopyOf(main.gameObject, "TruckTrim", new Color(0.85f, 0.66f, 0.52f));
-            Material clothes = CopyOf(main.gameObject, "TruckTrim", new Color(0.9f, 0.45f, 0.08f));
+            Material skin = CopyOf(main.gameObject, "TruckPaint", new Color(0.85f, 0.66f, 0.52f));
+            Material clothes = CopyOf(main.gameObject, "TruckPaint", new Color(0.9f, 0.45f, 0.08f));
             var player = OnFootPlayer.Create(skin, clothes);
             player.gameObject.SetActive(false);
 
