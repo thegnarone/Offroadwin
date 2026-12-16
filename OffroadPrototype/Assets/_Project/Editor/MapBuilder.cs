@@ -93,7 +93,9 @@ namespace Offroad.EditorTools
             cam.fieldOfView = 60f;
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 3000f;
-            camGo.AddComponent<HDAdditionalCameraData>();
+            var hdCam = camGo.AddComponent<HDAdditionalCameraData>();
+            // Temporal anti-aliasing: stops fine ground textures sparkling and crawling as the camera moves.
+            hdCam.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
             camGo.AddComponent<AudioListener>();
             var chase = camGo.AddComponent<ChaseCamera>();
             chase.target = truck.transform;
