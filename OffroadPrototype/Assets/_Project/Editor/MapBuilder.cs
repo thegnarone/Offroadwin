@@ -210,6 +210,9 @@ namespace Offroad.EditorTools
             l.normalMapTexture = AssetDatabase.LoadAssetAtPath<Texture2D>($"{GroundTextures.Folder}/{name}_Normal.png");
             l.tileSize = new Vector2(tile, tile);
             l.smoothness = smoothness;
+            // Our colour textures have no smoothness in them (alpha is 1 everywhere). Reading alpha as smoothness
+            // made the whole ground mirror-glossy, so use the number above instead.
+            l.smoothnessSource = TerrainLayerSmoothnessSource.ConstantOnly;
             l.metallic = 0f;
             l.normalScale = 1f;
             if (isNew) AssetDatabase.CreateAsset(l, path); else EditorUtility.SetDirty(l);

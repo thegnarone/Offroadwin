@@ -44,6 +44,7 @@ namespace Offroad.World
             PlaceTrees();
             PlacePosts();
             PlaceDrop2Props();
+            SandboxTown.Build(transform);
             AddWater();
             AddEdgeWalls();
             RegisterPlaces();
@@ -239,6 +240,7 @@ namespace Offroad.World
             if (x > 80f && x < 460f && z > 80f && z < 430f) return false;             // cold corner, articulation, dig pit
             if (x > 550f && x < 920f && z > 90f && z < 430f) return false;            // ford, wet zone, gravel
             if (x > 550f && x < 910f && z > 580f && z < 905f) return false;           // jump park
+            if (x > 635f && x < 765f && z > 440f && z < 560f) return false;           // town
             return true;
         }
 
@@ -451,7 +453,7 @@ namespace Offroad.World
             const float N = 0f, E = 90f, S = 180f, W = 270f;
 
             MapPoints.AddTeleport("Hub", "Hub (spawn)", 500f, 500f, W);
-            MapPoints.AddArea("Hub", "Spawn. Strips to the west, roads north, south and east to the loop.", SandboxLayout.HubMin, SandboxLayout.HubMin, SandboxLayout.HubMax, SandboxLayout.HubMax);
+            MapPoints.AddArea("Hub", "Spawn. Strips to the west, roads north, south and east to the loop. Small town 200 m east.", SandboxLayout.HubMin, SandboxLayout.HubMin, SandboxLayout.HubMax, SandboxLayout.HubMax);
 
             for (int i = 0; i < SandboxLayout.Strips.Length; i++)
             {
@@ -498,6 +500,7 @@ namespace Offroad.World
             MapPoints.AddArea("Hill climb: way down (10°)", "Hardpack.", 70f, SandboxLayout.DriveDownZ - 7f, SandboxLayout.HillX0, SandboxLayout.DriveDownZ + 7f, 3);
             MapPoints.AddArea("Hill climb", "Dirt ramps on the south face, rock ramps on the east face: 15°, 25°, 35°, 45°.", 60f, 590f, 420f, 830f, 0);
             RegisterDrop2Places();
+            SandboxTown.RegisterPlaces();
         }
 
         void RegisterDrop2Places()

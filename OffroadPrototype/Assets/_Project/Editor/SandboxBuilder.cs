@@ -31,14 +31,14 @@ namespace Offroad.EditorTools
             var soils = MakeSoils(out SoilType firm);
             var layers = new[]
             {
-                MapBuilder.Layer("Grass", 5f, 0.12f),
-                MapBuilder.Layer("Dirt", 4f, 0.18f),
-                MapBuilder.Layer("Mud", 4f, 0.6f),
-                MapBuilder.Layer("Gravel", 3f, 0.15f),
-                MapBuilder.Layer("Pavement", 6f, 0.3f),
-                MapBuilder.Layer("Sand", 5f, 0.1f),
-                MapBuilder.Layer("Rock", 6f, 0.25f),
-                MapBuilder.Layer("Snow", 5f, 0.45f),
+                MapBuilder.Layer("Grass", 5f, 0.05f),
+                MapBuilder.Layer("Dirt", 4f, 0.08f),
+                MapBuilder.Layer("Mud", 4f, 0.45f),
+                MapBuilder.Layer("Gravel", 3f, 0.06f),
+                MapBuilder.Layer("Pavement", 6f, 0.08f),
+                MapBuilder.Layer("Sand", 5f, 0.04f),
+                MapBuilder.Layer("Rock", 6f, 0.12f),
+                MapBuilder.Layer("Snow", 5f, 0.3f),
             };
             var truckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Pickup.prefab");
 

@@ -7,23 +7,26 @@ namespace Offroad.Vehicle.Parts
     {
         static Material black, metal, rubber, steelWheel, glass, lamp, tail, seat, rust, rope, shock, steel;
 
-        public static Material Black => black ??= Make("Part black", new Color(0.05f, 0.05f, 0.05f), 0.25f, 0f);
-        public static Material Metal => metal ??= Make("Part metal", new Color(0.22f, 0.22f, 0.23f), 0.45f, 0.8f);
-        public static Material Rubber => rubber ??= Make("Part rubber", new Color(0.03f, 0.03f, 0.03f), 0.12f, 0f);
-        public static Material SteelWheel => steelWheel ??= Make("Part steel wheel", new Color(0.72f, 0.72f, 0.7f), 0.4f, 0.6f);
+        public static Material Black => black ??= Worn("Part black", new Color(0.05f, 0.05f, 0.05f), 0.3f, 0f);
+        public static Material Metal => metal ??= Worn("Part metal", new Color(0.22f, 0.22f, 0.23f), 0.4f, 0.7f);
+        public static Material Rubber => rubber ??= Worn("Part rubber", new Color(0.03f, 0.03f, 0.03f), 0.15f, 0f, 0.9f);
+        public static Material SteelWheel => steelWheel ??= Worn("Part steel wheel", new Color(0.62f, 0.62f, 0.6f), 0.4f, 0.5f);
         public static Material Glass => glass ??= Make("Part glass", new Color(0.04f, 0.06f, 0.08f), 0.92f, 0f);
         public static Material Lamp => lamp ??= Make("Part lamp", new Color(0.95f, 0.93f, 0.85f), 0.9f, 0f);
         public static Material Tail => tail ??= Make("Part tail lamp", new Color(0.6f, 0.03f, 0.02f), 0.85f, 0f);
-        public static Material Seat => seat ??= Make("Part seat", new Color(0.18f, 0.16f, 0.14f), 0.2f, 0f);
-        public static Material Rust => rust ??= Make("Part rust", new Color(0.36f, 0.19f, 0.1f), 0.15f, 0.2f);
-        public static Material Spring => rope ??= Make("Part spring", new Color(0.95f, 0.72f, 0.08f), 0.45f, 0.3f);
-        public static Material Shock => shock ??= Make("Part shock", new Color(0.85f, 0.25f, 0.08f), 0.5f, 0.2f);
-        public static Material Steel => steel ??= Make("Part steel", new Color(0.5f, 0.5f, 0.52f), 0.45f, 0.75f);
+        public static Material Seat => seat ??= Worn("Part seat", new Color(0.18f, 0.16f, 0.14f), 0.2f, 0f, 0.9f);
+        public static Material Rust => rust ??= Worn("Part rust", new Color(0.36f, 0.19f, 0.1f), 0.12f, 0.1f, 1f);
+        public static Material Spring => rope ??= Worn("Part spring", new Color(0.85f, 0.64f, 0.08f), 0.4f, 0.2f);
+        public static Material Shock => shock ??= Worn("Part shock", new Color(0.78f, 0.24f, 0.08f), 0.4f, 0.1f);
+        public static Material Steel => steel ??= Worn("Part steel", new Color(0.5f, 0.5f, 0.52f), 0.4f, 0.6f);
 
         /// <summary>
-        /// The body colour of one vehicle. Named TruckPaint so recolouring code finds it.
+        /// The body colour of one vehicle: old paint, dull and a bit grimy. Named TruckPaint so recolouring code finds it.
         /// </summary>
-        public static Material Paint(Color c) => Make("TruckPaint (part)", c, 0.35f, 0.1f);
+        public static Material Paint(Color c) => Worn("TruckPaint (part)", c, 0.4f, 0.05f, 0.35f);
+
+        static Material Worn(string name, Color c, float smooth, float metallic, float bump = 0.6f) =>
+            Offroad.World.Surfaces.Worn(name, c, smooth, metallic, Offroad.World.Surfaces.Bump.Grime, bump);
 
         static Material Make(string name, Color c, float smooth, float metallic)
         {

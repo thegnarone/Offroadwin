@@ -190,7 +190,7 @@ namespace Offroad.EditorTools
 
         static float Smooth(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3f - 2f * t); }
 
-        static float Fbm(float u, float v, int period, int octaves, int seed)
+        internal static float Fbm(float u, float v, int period, int octaves, int seed)
         {
             float sum = 0f, amp = 0.5f, norm = 0f;
             for (int o = 0; o < octaves; o++)
@@ -202,7 +202,7 @@ namespace Offroad.EditorTools
             return sum / norm;
         }
 
-        static float Noise(float x, float y, int period, int seed)
+        internal static float Noise(float x, float y, int period, int seed)
         {
             int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
             float fx = x - x0, fy = y - y0;
@@ -212,7 +212,7 @@ namespace Offroad.EditorTools
             return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
         }
 
-        static float Hash(int x, int y, int period, int seed)
+        internal static float Hash(int x, int y, int period, int seed)
         {
             x = ((x % period) + period) % period; y = ((y % period) + period) % period;
             uint h = (uint)(x * 374761393 + y * 668265263 + seed * 982451653);

@@ -105,6 +105,7 @@ namespace Offroad.World
             FordZone(x, z, ref h, ref soil);
             JumpZone(x, z, ref h, ref soil);
             ColdZone(x, z, ref h, ref soil);
+            TownZone(x, z, ref h, ref soil);
 
             height = h;
         }
@@ -417,6 +418,34 @@ namespace Offroad.World
             if (top > h) h = top;
         }
 
+
+        // ------------------------------------------------------------ town
+
+        // A small crossroads town on the east road: the east road is its main street, a side street
+        // crosses it north to south. Garage north-west, parts shop north-east, fuel station south-west,
+        // diner south-east. All flat pavement, so a weak truck gets around easily.
+        public const float TownX = 700f, TownZ = 500f, StreetHalf = 5f, TownHalf = 62f;
+
+        /// <summary>Paved yards in front of and under the buildings: x0, z0, x1, z1.</summary>
+        public static readonly Rect[] TownYards =
+        {
+            Rect.MinMaxRect(648f, 505f, 692f, 534f),   // garage
+            Rect.MinMaxRect(708f, 505f, 748f, 528f),   // parts shop
+            Rect.MinMaxRect(650f, 458f, 692f, 495f),   // fuel station
+            Rect.MinMaxRect(708f, 468f, 752f, 495f),   // diner
+        };
+
+        static void TownZone(float x, float z, ref float h, ref S soil)
+        {
+            if (Mathf.Abs(x - TownX) > TownHalf || Mathf.Abs(z - TownZ) > TownHalf) return;
+            h = Base;
+            bool main = Mathf.Abs(z - TownZ) <= StreetHalf;
+            bool side = Mathf.Abs(x - TownX) <= StreetHalf && Mathf.Abs(z - TownZ) <= TownHalf - 2f;
+            if (main || side) { soil = S.Pavement; return; }
+            foreach (var r in TownYards) if (r.Contains(new Vector2(x, z))) { soil = S.Pavement; return; }
+            if (soil == S.Hardpack) soil = S.Grass;
+        }
+
         // Cold corner: a snow field with an 8 degree climb, and a flat ice pad.
         public const float SnowX0 = 100f, SnowX1 = 280f, SnowZ0 = 110f, SnowZ1 = 220f, SnowClimbZ0 = 160f, SnowClimbZ1 = 200f;
         public const float IceX0 = 310f, IceX1 = 430f, IceZ0 = 110f, IceZ1 = 220f;
@@ -448,6 +477,7 @@ namespace Offroad.World
             f *= 1f - RectMask(x, z, 570f, 100f, 910f, 200f, 30f);   // ford
             f *= 1f - RectMask(x, z, 560f, 590f, 900f, 900f, 30f);   // jump park
             f *= 1f - RectMask(x, z, 90f, 90f, 450f, 240f, 30f);     // cold corner
+            f *= 1f - RectMask(x, z, TownX - TownHalf, TownZ - TownHalf, TownX + TownHalf, TownZ + TownHalf, 30f); // town
             return f;
         }
 
