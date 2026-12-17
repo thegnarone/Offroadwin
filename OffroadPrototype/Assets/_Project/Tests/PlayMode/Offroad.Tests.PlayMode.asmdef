@@ -1,6 +1,6 @@
 {
     "name": "Offroad.Tests.PlayMode",
-    "references": [ "Offroad.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner" ],
+    "references": [ "Offroad.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner", "Unity.InputSystem" ],
     "overrideReferences": true,
     "precompiledReferences": [ "nunit.framework.dll" ],
     "autoReferenced": false,

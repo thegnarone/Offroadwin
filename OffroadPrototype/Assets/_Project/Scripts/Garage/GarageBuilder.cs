@@ -98,6 +98,8 @@ namespace Offroad.Garage
                 return;
             }
             if (input.BuildPressed) Close(test: false);
+            if (!open) return;
+            PadUpdate(input);
             // Holding a mouse button on a part turns its nuts (left: off, right: on). Letting go keeps the progress.
             if (workingKey != null && onLift != null)
             {
@@ -113,6 +115,7 @@ namespace Offroad.Garage
             myTruck = truck;
             testing = null;
             undoFor = null;
+            HidePanels = false;
             open = true;
             VehicleSwitcher.Busy = true;
             myTruck.hasDriver = false;
@@ -183,7 +186,7 @@ namespace Offroad.Garage
             int loose = onLift != null ? LooseCount() : 0;
             if (loose > 0)
             {
-                Notice.Show($"{loose} part{(loose == 1 ? " isn't" : "s aren't")} bolted down: hold right click on {(loose == 1 ? "it" : "them")} (or Undo all)");
+                Notice.Show($"{loose} part{(loose == 1 ? " isn't" : "s aren't")} bolted down: hold {RightBtn} on {(loose == 1 ? "it" : "them")} (or Undo all)");
                 return false;
             }
             open = false;
@@ -252,8 +255,8 @@ namespace Offroad.Garage
             if (old.Count > 0 && old.TrueForAll(p => p.part == partId)) { Notice.Show("That's already on"); return false; }
             if (old.Exists(p => Progress(p) > 0f))
             {
-                Notice.Show(slot.swapOnly ? $"Unbolt all of the {slot.name.ToLowerInvariant()} first: hold left click on each"
-                                          : "Unbolt the old one first: hold left click on it");
+                Notice.Show(slot.swapOnly ? $"Unbolt all of the {slot.name.ToLowerInvariant()} first: hold {LeftBtn} on each"
+                                          : $"Unbolt the old one first: hold {LeftBtn} on it");
                 return false;
             }
             if (have < need) { Notice.Show($"Need {need} of those, you have {have}"); return false; }
@@ -263,7 +266,7 @@ namespace Offroad.Garage
                 bp.Add(partId, spot, PartsBin.Take(partId));
                 bolts[Key(bp.parts[bp.parts.Count - 1])] = 0f;
             }
-            return Apply($"{spec.name} is on, loose. Hold right click on it to bolt it down.");
+            return Apply($"{spec.name} is on, loose. Hold {RightBtn} on it to bolt it down.");
         }
 
         // ------------------------------------------------------------------ bolting
@@ -447,8 +450,11 @@ namespace Offroad.Garage
         Rect CardRect => new Rect(Screen.width * 0.5f - 290f, Screen.height - 62f - 8f - CardH, 580f, CardH);
         const float CardH = 176f;
 
-        bool OverPanels(Vector2 m) =>
-            TopRect.Contains(m) || BinRect.Contains(m) || StatsRect.Contains(m) || KeysRect.Contains(m) || BottomRect.Contains(m) || CardRect.Contains(m);
+        bool OverPanels(Vector2 m) => !HidePanels && (
+            TopRect.Contains(m) || BinRect.Contains(m) || StatsRect.Contains(m) || KeysRect.Contains(m) || BottomRect.Contains(m) || CardRect.Contains(m));
+
+        /// <summary>H hides the panels to get a clear look at the build (H again, or Esc, brings them back).</summary>
+        public static bool HidePanels;
 
         /// <summary>The bin part being placed: dragged, or clicked in the bin.</summary>
         string Placing => dragging ?? picked;
@@ -460,14 +466,22 @@ namespace Offroad.Garage
             if (!open)
             {
                 if (sw == null || sw.Current == null || sw.Current.isTrailer) return;
-                string hint = testing != null ? "Testing your build.   B  back on the garage lift"
-                            : InBay(sw.Current) ? "B  put it up on the lift and build" : null;
+                string hint = testing != null ? $"Testing your build.   {LeaveBtn}  back on the garage lift"
+                            : InBay(sw.Current) ? $"{LeaveBtn}  put it up on the lift and build" : null;
                 if (hint != null) GUI.Box(new Rect(Screen.width * 0.5f - 210, 110, 420, 30), hint, panel);
                 return;
             }
             if (onLift == null) return;
+            PadEvents();
+            DrawOpen();
+            DrawPadPointer();
+        }
+
+        void DrawOpen()
+        {
             var cam = Camera.main;
             Event e = Event.current;
+            if (OnPad) e.mousePosition = padCursor;
             mouse = e.mousePosition;
             bool overUi = OverPanels(mouse);
 
@@ -482,12 +496,16 @@ namespace Offroad.Garage
             HandleMouse(e, overUi);
             DrawMarkers(cam);
             DrawNuts(cam);
-            DrawTop();
-            DrawBin();
-            DrawStats();
-            DrawKeys();
-            DrawCard();
-            DrawBottom();
+            if (!HidePanels)
+            {
+                DrawTop();
+                DrawBin();
+                DrawStats();
+                DrawKeys();
+                DrawCard();
+                DrawBottom();
+            }
+            else GUI.Box(new Rect(Screen.width * 0.5f - 130, 8, 260, 26), "H  show the panels", panel);
             // A small name tag by the mouse; the card below has the details.
             if (dragging != null) Tag(PartCatalog.Get(dragging)?.name ?? dragging);
             else if (hoverPart != null) Tag(PartCatalog.Get(hoverPart.part)?.name);
@@ -579,7 +597,8 @@ namespace Offroad.Garage
                 switch (e.keyCode)
                 {
                     case KeyCode.Escape:
-                        if (Placing != null || selPart != null || selSlot != null) { picked = null; dragging = null; selPart = null; selSlot = null; }
+                        if (HidePanels) HidePanels = false;
+                        else if (Placing != null || selPart != null || selSlot != null) { picked = null; dragging = null; selPart = null; selSlot = null; }
                         else Close(test: false);
                         e.Use();
                         break;
@@ -589,6 +608,7 @@ namespace Offroad.Garage
                     case KeyCode.W: dist = Mathf.Max(2.5f, dist - 0.5f); break;
                     case KeyCode.S: dist = Mathf.Min(12f, dist + 0.5f); break;
                     case KeyCode.F: pan = Vector3.zero; dist = 6.5f; break;
+                    case KeyCode.H: HidePanels = !HidePanels; e.Use(); break;
                 }
             }
         }
@@ -821,8 +841,15 @@ namespace Offroad.Garage
             var r = KeysRect;
             GUI.Box(r, "", panel);
             GUI.Label(new Rect(r.x + 12, r.y + 8, r.width - 20, 22), "CONTROLS", title);
-            string keys =
-                "Hold left click     unbolt the part you point at\n" +
+            string keys = OnPad
+                ? "Left stick          move the pointer\n" +
+                  "Hold A              unbolt the part you point at\n" +
+                  "Hold X              bolt it on\n" +
+                  "A                   pick a part, press a button\n" +
+                  "Right stick         turn the view\n" +
+                  "Triggers            zoom      Y  re-centre\n" +
+                  "B                   put a part back, or leave"
+                : "Hold left click     unbolt the part you point at\n" +
                 "Hold right click    bolt it on\n" +
                 "Hold mouse wheel    look around\n" +
                 "Shift + wheel       slide the view\n" +
@@ -854,7 +881,7 @@ namespace Offroad.Garage
                 GUI.Label(new Rect(x + w * 0.66f, y + 48, w * 0.34f, 92), spec.job ?? spec.blurb, rowSmall);
                 bool need4 = slot != null && slot.spots.Length > 1;
                 GUI.Label(new Rect(x, r.yMax - 30, w, 22),
-                    (need4 ? $"Goes on as a set of {slot.spots.Length}.  " : "") + "Click a glowing spot to fit it.  Esc or right click: put it back.", hint);
+                    (need4 ? $"Goes on as a set of {slot.spots.Length}.  " : "") + (OnPad ? "A on a glowing spot fits it.  B: put it back." : "Click a glowing spot to fit it.  Esc or right click: put it back."), hint);
                 return;
             }
             if (focus != null)
@@ -896,13 +923,13 @@ namespace Offroad.Garage
                     bx += 276; if (bx > r.xMax - 280) { bx = x; by += 32; }
                 }
                 if (!any) GUI.Label(new Rect(x, by, w, 22), "Nothing in the bin fits. Find or salvage one.", small);
-                GUI.Label(new Rect(x, r.yMax - 30, w, 22), "Click one to fit it. It goes on loose: then hold right click on it to bolt it down.", hint);
+                GUI.Label(new Rect(x, r.yMax - 30, w, 22), $"{(OnPad ? "Press" : "Click")} one to fit it. It goes on loose: then hold {RightBtn} on it to bolt it down.", hint);
                 return;
             }
             int loose = LooseCount();
             GUI.Label(new Rect(x, y, w, 24), "Point at a part to work on it", title);
             GUI.Label(new Rect(x, y + 30, w, 70),
-                "Every part on the " + onLift.displayName.ToLowerInvariant() + " has a dot: point at it to see it, hold left click to unbolt it.\n" +
+                "Every part on the " + onLift.displayName.ToLowerInvariant() + " has a dot: point at it to see it, hold " + LeftBtn + " to unbolt it.\n" +
                 "Pick a part in the bin on the left to see what it would change, then click where it goes.\n" +
                 "Empty spots glow amber.", small);
             if (loose > 0)
@@ -1039,7 +1066,7 @@ namespace Offroad.Garage
             GUI.color = Color.white;
             if (GUI.Button(new Rect(bx + 165, by, 150, 40), "Undo all", button)) { UndoAll(); picked = null; selPart = null; selSlot = null; }
             GUI.color = ready ? Color.white : new Color(1f, 1f, 1f, 0.5f);
-            if (GUI.Button(new Rect(bx + 330, by, 150, 40), "Done  (B)", button)) Close(test: false);
+            if (GUI.Button(new Rect(bx + 330, by, 150, 40), $"Done  ({LeaveBtn})", button)) Close(test: false);
             GUI.color = Color.white;
         }
 

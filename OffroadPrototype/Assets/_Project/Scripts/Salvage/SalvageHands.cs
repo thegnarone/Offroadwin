@@ -15,6 +15,8 @@ namespace Offroad.Salvage
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class SalvageHands : MonoBehaviour
     {
+        static string Hold => InputReader.Button("left click", "RB", "R");
+        static string Use => InputReader.Button("E", "B", "A");
         public static SalvageHands Instance { get; private set; }
         /// <summary>This PC's player id in co-op (0 alone).</summary>
         public static Func<int> LocalPlayer = () => 0;
@@ -158,7 +160,7 @@ namespace Offroad.Salvage
             if (Me == null) return false;
             if (Carrying != null) { PutDown(); return true; }
             if (aimPart == null) return false;
-            if (aimPart.StrappedTo != null) { Notice.Show("It's strapped down: hold left click to undo the straps"); return true; }
+            if (aimPart.StrappedTo != null) { Notice.Show($"It's strapped down: hold {Hold} to undo the straps"); return true; }
             if (aimPart.Remote && aimPart.HeldBy >= 0) return true;
             PickUp(aimPart);
             return true;
@@ -213,14 +215,14 @@ namespace Offroad.Salvage
             if (Carrying != null)
             {
                 var truck = Carrying.VehicleUnder();
-                text = $"Carrying: {Carrying.Spec?.name}.   E  put it down" + (truck != null ? $" in the {truck.displayName}" : "") +
+                text = $"Carrying: {Carrying.Spec?.name}.   {Use}  put it down" + (truck != null ? $" in the {truck.displayName}" : "") +
                        (LoosePart.InDropZone(Carrying.Centre) ? "   (on the PARTS IN pad: it goes in your bin)" : "");
             }
             else if (aimWreck != null)
             {
                 var pt = aimWreck.points[aimPoint];
                 var spec = PartCatalog.Get(pt.partId);
-                text = $"{spec?.name}  ({VehiclePart.Describe(pt.condition)})\nHold left click: unbolt it";
+                text = $"{spec?.name}  ({VehiclePart.Describe(pt.condition)})\nHold {Hold}: unbolt it";
                 bar = pt.progress;
                 if (cam != null) Nuts(cam, aimWreck.WorldPoint(aimPoint), pt.progress);
             }
@@ -228,9 +230,9 @@ namespace Offroad.Salvage
             {
                 var spec = aimPart.Spec;
                 var under = aimPart.StrappedTo != null ? aimPart.StrappedTo : aimPart.VehicleUnder();
-                string what = aimPart.StrappedTo != null ? "Strapped down.   Hold left click: undo the straps"
-                            : under != null ? $"E  pick it up.   Hold left click: strap it down to the {under.displayName}"
-                            : "E  pick it up.   Take it to the PARTS IN pad at the garage";
+                string what = aimPart.StrappedTo != null ? $"Strapped down.   Hold {Hold}: undo the straps"
+                            : under != null ? $"{Use}  pick it up.   Hold {Hold}: strap it down to the {under.displayName}"
+                            : $"{Use}  pick it up.   Take it to the PARTS IN pad at the garage";
                 text = $"{spec?.name}  ({VehiclePart.Describe(aimPart.condition)})\n{what}";
                 if (aimPart.strapProgress > 0f) bar = aimPart.strapProgress;
                 if (cam != null) Dot(cam, aimPart.Centre);

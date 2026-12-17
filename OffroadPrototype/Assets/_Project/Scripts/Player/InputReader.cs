@@ -21,6 +21,7 @@ namespace Offroad.Player
         InputAction winch, reelIn, reelOut, zoomPad;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
+        InputAction padPoint, padLook, padClick, padAlt, padCancel, padCentre;
 
         /// <summary>Which devices this window listens to: "keyboard" (keyboard + mouse), "gamepad", or "" for all. From -input on the command line.</summary>
         public static string DeviceChoice = "";
@@ -217,6 +218,16 @@ namespace Offroad.Player
             menuPick.AddBinding("<Joystick>/trigger");
             menuPrevTab.AddBinding("<Joystick>/button7"); menuNextTab.AddBinding("<Joystick>/button8");
 
+            // The garage on a controller: left stick moves a pointer, A is a left click, X a right click,
+            // B steps back, Y re-centres the view, the right stick turns it. Back / minus opens and closes it.
+            build.AddBinding("<Gamepad>/select"); build.AddBinding("<Joystick>/button11");
+            padPoint = map.AddAction("PadPoint", binding: "<Gamepad>/leftStick"); padPoint.AddBinding("<Joystick>/stick");
+            padLook = map.AddAction("PadLook", binding: "<Gamepad>/rightStick");
+            padClick = map.AddAction("PadClick", binding: "<Gamepad>/buttonSouth"); padClick.AddBinding("<Joystick>/trigger");
+            padAlt = map.AddAction("PadAlt", binding: "<Gamepad>/buttonWest"); padAlt.AddBinding("<Joystick>/button4");
+            padCancel = map.AddAction("PadCancel", binding: "<Gamepad>/buttonEast"); padCancel.AddBinding("<Joystick>/button2");
+            padCentre = map.AddAction("PadCentre", binding: "<Gamepad>/buttonNorth"); padCentre.AddBinding("<Joystick>/button5");
+
             ApplyDeviceChoice();
             InputSystem.onDeviceChange += OnDeviceChange;
             if (DeviceChoice == "gamepad")
@@ -230,6 +241,18 @@ namespace Offroad.Player
             foreach (var d in InputSystem.devices) LogDevice(d);
             map.Enable();
         }
+
+        /// <summary>Controller pointer (garage): left stick.</summary>
+        public Vector2 PadPoint => padPoint.ReadValue<Vector2>();
+        /// <summary>Controller view turn (garage): right stick.</summary>
+        public Vector2 PadLook => padLook.ReadValue<Vector2>() + JoystickLook();
+        public bool PadClick => padClick.IsPressed();
+        public bool PadAlt => padAlt.IsPressed();
+        public bool PadCancelPressed => padCancel.WasPressedThisFrame();
+        public bool PadCentrePressed => padCentre.WasPressedThisFrame();
+        /// <summary>The button name to show: the keyboard/mouse one, or the controller one if a controller is in use.</summary>
+        public string Btn(string keyboard, string pad, string joystick) => !UsingPad ? keyboard : UsingJoystick ? joystick : pad;
+        public static string Button(string keyboard, string pad, string joystick) => Instance != null ? Instance.Btn(keyboard, pad, joystick) : keyboard;
 
         public bool MenuUpPressed => menuUp.WasPressedThisFrame();
         public bool MenuDownPressed => menuDown.WasPressedThisFrame();

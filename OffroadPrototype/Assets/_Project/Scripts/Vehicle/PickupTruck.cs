@@ -222,7 +222,8 @@ namespace Offroad.Vehicle
             if (input.DriveModePressed)
                 driveMode = (DriveMode)(((int)driveMode + 1) % 3);
             if (input.LockerPressed) rearLocker = !rearLocker;
-            if (input.ResetPressed) Recover();
+            // In the garage bay (or on a test drive) the controller's Back button opens the garage instead.
+            if (input.ResetPressed && !(input.UsingPad && Offroad.Garage.GarageBuilder.WantsBackButton(this))) Recover();
         }
 
         void FixedUpdate()
