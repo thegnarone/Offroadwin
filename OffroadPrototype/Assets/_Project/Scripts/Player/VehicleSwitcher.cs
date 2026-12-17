@@ -54,6 +54,7 @@ namespace Offroad.Player
 
         void Start()
         {
+            Offroad.Garage.GarageBuilder.EnsureExists();
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
@@ -74,9 +75,34 @@ namespace Offroad.Player
         {
             var input = InputReader.Instance;
             InReach = OnFoot ? NearestInReach() : null;
-            if (input == null || !input.InteractPressed) return;
+            if (input == null || Busy) return;
+            if (!OnFoot && input.HitchPressed) ToggleHitch(Current);
+            if (!input.InteractPressed) return;
             if (!OnFoot) GetOut();
+            else if (InReach != null && InReach.isTrailer)
+            {
+                var anchor = InReach.GetComponent<EarthAnchor>();
+                Offroad.UI.Notice.Show(anchor != null ? anchor.Toggle() : $"{InReach.displayName}: back a truck up to its tongue and press X to tow it");
+            }
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
+        }
+
+        /// <summary>Something else has the controls (the garage build mode): E and X do nothing.</summary>
+        public static bool Busy;
+
+        /// <summary>X while driving: hitch the trailer behind you, or drop the one you're towing.</summary>
+        public static void ToggleHitch(PickupTruck truck)
+        {
+            if (truck == null || truck.isTrailer) return;
+            var towing = TrailerHitch.TowedByTruck(truck);
+            if (towing != null) { towing.Detach(); Offroad.UI.Notice.Show($"Dropped {towing.Trailer.displayName}"); return; }
+            var near = TrailerHitch.NearestFree(truck);
+            if (near == null) { Offroad.UI.Notice.Show("No trailer tongue near your tow hook: back up to one (within 1.5 m)"); return; }
+            if (DrivenByOther != null && DrivenByOther(near.Trailer)) { Offroad.UI.Notice.Show("Someone else has that trailer"); return; }
+            var anchor = near.GetComponent<EarthAnchor>();
+            if (anchor != null && anchor.Planted) { Offroad.UI.Notice.Show("Its anchor is planted: pull it up first (E on foot)"); return; }
+            near.Attach(truck);
+            Offroad.UI.Notice.Show($"Hitched {near.Trailer.displayName}. X to drop it.");
         }
 
         public void EnterVehicle(PickupTruck v)
@@ -180,6 +206,7 @@ namespace Offroad.Player
 
             // Players start in an old micro truck; the pickups stay on the map.
             Offroad.Vehicle.Parts.StarterTrucks.Ensure(0);
+            Offroad.Vehicle.Parts.StarterTrucks.EnsureTrailers();
 
             Material skin = CopyOf(main.gameObject, "TruckPaint", new Color(0.85f, 0.66f, 0.52f));
             Material clothes = CopyOf(main.gameObject, "TruckPaint", new Color(0.9f, 0.45f, 0.08f));

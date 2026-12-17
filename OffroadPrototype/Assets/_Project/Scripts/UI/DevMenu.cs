@@ -182,6 +182,9 @@ namespace Offroad.UI
             {
                 Add("World", "tool.rate", "Shovel speed (m/s)", 0.1f, 3f, "0.00", () => tool.rate, v => tool.rate = v);
                 Add("World", "tool.radius", "Shovel size (m)", tool.minRadius, tool.maxRadius, "0.0", () => tool.radius, v => tool.radius = v);
+                Add("World", "garage.nut", "Garage: seconds per nut (wrench)", 0.1f, 3f, "0.00", () => Offroad.Garage.BoltTuning.SecondsPerNut, v => Offroad.Garage.BoltTuning.SecondsPerNut = v);
+                Add("World", "garage.ratchet", "Garage: ratchet speed (x wrench)", 1f, 6f, "0.0", () => Offroad.Garage.BoltTuning.RatchetSpeed, v => Offroad.Garage.BoltTuning.RatchetSpeed = v);
+                Add("World", "garage.impact", "Garage: impact gun speed (x wrench)", 1f, 15f, "0.0", () => Offroad.Garage.BoltTuning.ImpactSpeed, v => Offroad.Garage.BoltTuning.ImpactSpeed = v);
             }
             if (chaseCamera != null)
                 Add("World", "cam.dist", "Camera distance", chaseCamera.minDistance, chaseCamera.maxDistance, "0.0",

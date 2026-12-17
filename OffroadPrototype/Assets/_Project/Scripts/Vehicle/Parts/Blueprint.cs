@@ -76,9 +76,92 @@ namespace Offroad.Vehicle.Parts
             b.Add(PartIds.MicroBed, new Vector3(0f, 0f, -0.82f));
             b.Add(PartIds.SmallWinch, new Vector3(0f, 0.45f, 1.66f));
             b.Add(PartIds.TowHook, new Vector3(0f, 0.42f, -1.87f));
+            b.Add(PartIds.SpringsStock, new Vector3(0f, 0f, axleZ));
+            b.Add(PartIds.SpringsStock, new Vector3(0f, 0f, -axleZ));
+            return b;
+        }
+
+        /// <summary>
+        /// A small tandem-axle trailer: frame, two free-rolling axles, a plank deck and room for tools.
+        /// No engine and no seat: it goes where a truck tows it, and does its job when parked.
+        /// </summary>
+        public static Blueprint Trailer(string name = "Trailer 1", string displayName = "Trailer", Color? paint = null)
+        {
+            var b = new Blueprint { name = name, displayName = displayName, paint = paint ?? new Color(0.3f, 0.3f, 0.3f), wornMin = 0.5f, wornMax = 0.8f };
+            float z = TrailerDims.AxleZ, x = MicroDims.Track * 0.5f;
+            b.Add(PartIds.TrailerFrame, Vector3.zero);
+            b.Add(PartIds.TrailerAxle, new Vector3(0f, 0f, z));
+            b.Add(PartIds.TrailerAxle, new Vector3(0f, 0f, -z));
+            b.Add(PartIds.MicroWheel, new Vector3(-x, 0f, z));
+            b.Add(PartIds.MicroWheel, new Vector3(x, 0f, z));
+            b.Add(PartIds.MicroWheel, new Vector3(-x, 0f, -z));
+            b.Add(PartIds.MicroWheel, new Vector3(x, 0f, -z));
+            b.Add(PartIds.SpringsStock, new Vector3(0f, 0f, z));
+            b.Add(PartIds.SpringsStock, new Vector3(0f, 0f, -z));
+            b.Add(PartIds.TrailerDeck, Vector3.zero);
             return b;
         }
     }
+
+    public static class TrailerDims
+    {
+        public const float AxleZ = 0.42f;
+        public const float DeckTop = 0.63f;
+    }
+
+    /// <summary>
+    /// A place in the garage where a part can go: what kind of part fits, where it bolts on, and where its
+    /// glowing marker shows. A slot with several spots (a set of wheels) fills them all at once.
+    /// </summary>
+    public class BuildSlot
+    {
+        public string name;
+        public PartKind kind;
+        public Vector3[] spots;
+        /// <summary>Can't be emptied, only swapped (a truck needs its wheels to stand on).</summary>
+        public bool swapOnly;
+        public Vector3 marker;
+
+        public bool Holds(PartPlacement p)
+        {
+            var spec = PartCatalog.Get(p.part);
+            if (spec == null || spec.kind != kind) return false;
+            foreach (var s in spots) if ((s - p.position).sqrMagnitude < 0.01f) return true;
+            return false;
+        }
+    }
+
+    /// <summary>The slots each kind of frame offers in the garage (first, fixed-slot version of build mode).</summary>
+    public static class BuildSlots
+    {
+        public static List<BuildSlot> For(Blueprint bp)
+        {
+            var list = new List<BuildSlot>();
+            bool trailer = bp.parts.Exists(p => p.part == PartIds.TrailerFrame);
+            float x = MicroDims.Track * 0.5f;
+            float az = trailer ? TrailerDims.AxleZ : MicroDims.Wheelbase * 0.5f;
+            list.Add(new BuildSlot
+            {
+                name = "Wheels (set of 4)", kind = PartKind.Wheel, swapOnly = true,
+                spots = new[] { new Vector3(-x, 0f, az), new Vector3(x, 0f, az), new Vector3(-x, 0f, -az), new Vector3(x, 0f, -az) },
+                marker = new Vector3(-x - 0.15f, 0.4f, az),
+            });
+            list.Add(new BuildSlot { name = "Front springs", kind = PartKind.Springs, spots = new[] { new Vector3(0f, 0f, az) }, marker = new Vector3(x - 0.1f, 0.62f, az) });
+            list.Add(new BuildSlot { name = "Rear springs", kind = PartKind.Springs, spots = new[] { new Vector3(0f, 0f, -az) }, marker = new Vector3(x - 0.1f, 0.62f, -az) });
+            if (trailer)
+            {
+                list.Add(new BuildSlot { name = "Deck, front", kind = PartKind.Tool, spots = new[] { new Vector3(0f, TrailerDims.DeckTop, 0.55f) }, marker = new Vector3(0f, TrailerDims.DeckTop + 0.2f, 0.55f) });
+                list.Add(new BuildSlot { name = "Deck, rear", kind = PartKind.Tool, spots = new[] { new Vector3(0f, TrailerDims.DeckTop, -0.75f) }, marker = new Vector3(0f, TrailerDims.DeckTop + 0.2f, -0.75f) });
+            }
+            else
+            {
+                list.Add(new BuildSlot { name = "Engine", kind = PartKind.Engine, spots = new[] { new Vector3(0f, 0.38f, 0.3f) }, marker = new Vector3(0.45f, 0.4f, 0.3f) });
+                list.Add(new BuildSlot { name = "Bed", kind = PartKind.Tool, spots = new[] { new Vector3(0f, MicroDims.BedY + 0.03f, -1.0f) }, marker = new Vector3(0f, MicroDims.BedY + 0.25f, -1.0f) });
+            }
+            return list;
+        }
+    }
+
 
     /// <summary>Sizes of the micro truck, shared by its parts so they line up.</summary>
     public static class MicroDims

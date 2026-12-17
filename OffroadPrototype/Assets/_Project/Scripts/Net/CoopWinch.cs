@@ -76,7 +76,7 @@ namespace Offroad.Net
         void ServerWinch(NetworkConnection conn, WinchMsg msg, Channel channel)
         {
             if (msg.Truck >= serverDrivers.Length) return;
-            int d = serverDrivers[msg.Truck];
+            int d = EffectiveDriver(serverDrivers, msg.Truck);
             bool allowed = d == conn.ClientId || (d == -1 && IsHostsOwnClient(conn));
             if (!allowed) return;
             serverWinches[msg.Truck] = msg;

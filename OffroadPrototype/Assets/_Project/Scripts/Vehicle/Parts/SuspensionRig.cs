@@ -115,6 +115,7 @@ namespace Offroad.Vehicle.Parts
             var tube = NewPiece("AxleTube", true, 0.075f, 0.075f, PartMaterials.Metal);
             var pumpkin = NewPiece("Diff", false, 0.26f, 0.24f, PartMaterials.Metal);
             var shaft = NewPiece("RearDriveshaft", true, 0.05f, 0.05f, PartMaterials.Steel);
+            if (!l.axle.driven) { pumpkin.t.gameObject.SetActive(false); shaft.t.gameObject.SetActive(false); } // trailer axle: nothing drives it
             var leaves = new List<(Piece a, Piece b, float frac, float drop)>();
             var shocks = new List<Piece>();
             var clamps = new List<Piece>();

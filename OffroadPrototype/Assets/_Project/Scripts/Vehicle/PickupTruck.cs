@@ -27,6 +27,14 @@ namespace Offroad.Vehicle
         public string displayName = "Pickup";
         [Tooltip("Dev menu: saved tweaks are kept apart per kind of truck by this prefix (empty = the pickup).")]
         public string tuningKey = "";
+        [Tooltip("A trailer: nobody drives it, it rolls free while towed and holds its brakes when parked.")]
+        public bool isTrailer;
+        /// <summary>Set by its hitch while a truck tows it: brakes off.</summary>
+        [System.NonSerialized] public bool towed;
+        /// <summary>Set by its hitch: how hard the towing truck is braking (0-1). Trailer brakes follow it.</summary>
+        [System.NonSerialized] public float towBrake;
+        /// <summary>How hard this truck is braking right now, 0-1 (a trailer behind it brakes with it).</summary>
+        public float BrakeOut { get; private set; }
 
         [Header("Tyres (index into TyreCatalog)")]
         public int tyreSize = TyreCatalog.StockSize;
@@ -117,20 +125,33 @@ namespace Offroad.Vehicle
         void Awake()
         {
             rb = GetComponent<Rigidbody>();
-            ApplyBody();
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             rb.solverIterations = 12;
             rb.linearDamping = 0f;
             rb.angularDamping = 0.05f;
-            wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
-            foreach (var w in wheels) w.Init(rb);
             Treads = new TyreTread[TyreCatalog.Treads.Length];
             for (int i = 0; i < Treads.Length; i++) Treads[i] = TyreCatalog.Treads[i].Copy();
-            stockRadius = frontLeft.radius; stockWidth = frontLeft.width; stockInertia = frontLeft.inertia;
-            ApplyTyres();
+            SetUpWheels();
             EngineRpm = idleRpm;
             if (GetComponent<Winch>() == null) gameObject.AddComponent<Winch>();
+        }
+
+        void SetUpWheels()
+        {
+            ApplyBody();
+            wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
+            foreach (var w in wheels) w.Init(rb);
+            stockRadius = frontLeft.radius; stockWidth = frontLeft.width; stockInertia = frontLeft.inertia;
+            ApplyTyres();
+        }
+
+        /// <summary>Garage: the parts were swapped (new wheels, weight, engine). Pick everything up again.</summary>
+        public void Reinit()
+        {
+            SetUpWheels();
+            steer = 0f; Gear = 1; shiftTimer = 0f;
+            EngineRpm = idleRpm;
         }
 
         /// <summary>Push mass, centre of mass and inertia to the physics body (after changing them).</summary>
@@ -234,6 +255,8 @@ namespace Offroad.Vehicle
             // Low range softens the pedal (as real trucks do) so you can crawl without spinning the tyres.
             if (driveMode == DriveMode.FourLow && gentleLowRangePedal) throttle *= throttle;
             float brake = Gear > 0 ? brakeIn : throttleIn;
+            if (towed) brake = Mathf.Max(brake, towBrake);
+            BrakeOut = brake;
             ThrottleOut = throttle;
 
             // ---- Steering (Ackermann: inside wheel turns more) ----
@@ -283,9 +306,9 @@ namespace Offroad.Vehicle
             float bf = brakeTotal * brakeFrontShare * 0.5f;
             float br = brakeTotal * (1f - brakeFrontShare) * 0.5f + (handbrake ? handbrakeTorque : 0f);
             // Keep the truck parked: hold the brakes when there's no throttle and it's almost stopped.
-            if (throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f) { bf = Mathf.Max(bf, 800f); br = Mathf.Max(br, 800f); }
+            if (!towed && throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f) { bf = Mathf.Max(bf, 800f); br = Mathf.Max(br, 800f); }
             // Nobody inside: parking brake and all brakes on.
-            if (!hasDriver) { bf = Mathf.Max(bf, frontLeft.maxBrakeTorque); br = Mathf.Max(br, rearLeft.maxBrakeTorque + handbrakeTorque); }
+            if (!hasDriver && !towed) { bf = Mathf.Max(bf, frontLeft.maxBrakeTorque); br = Mathf.Max(br, rearLeft.maxBrakeTorque + handbrakeTorque); }
 
             frontLeft.StepTyre(tf, bf, dt);
             frontRight.StepTyre(tf, bf, dt);

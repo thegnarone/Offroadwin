@@ -6,6 +6,7 @@ using FishNet.Managing;
 using FishNet.Managing.Object;
 using FishNet.Transporting;
 using FishNet.Transporting.Tugboat;
+using Offroad.Garage;
 using Offroad.Player;
 using Offroad.Terrain;
 using Offroad.Vehicle;
@@ -129,6 +130,9 @@ namespace Offroad.Net
         {
             DeformableTerrain.StampMade -= OnStampMade;
             TearDownWinchSync();
+            GarageBuilder.Rebuilt -= OnRebuilt;
+            TrailerHitch.Changed -= OnHitchChanged;
+            EarthAnchor.Changed -= OnAnchorChanged;
             if (Mode != Role.Off) Leave();
             if (Instance == this) Instance = null;
         }
@@ -171,6 +175,7 @@ namespace Offroad.Net
         {
             trucks.Clear();
             if (FindObjectsByType<PickupTruck>().Length == 0) return;
+            Vehicle.Parts.StarterTrucks.EnsureTrailers();
             for (int i = 0; i < MaxPlayers && i < Vehicle.Parts.StarterTrucks.Trucks.Length; i++)
             {
                 var t = Vehicle.Parts.StarterTrucks.Ensure(i);
@@ -213,6 +218,7 @@ namespace Offroad.Net
             client.RegisterBroadcast<ResetGroundMsg>(ClientResetGround);
             client.RegisterBroadcast<PlayerLeftMsg>(ClientPlayerLeft);
             SetUpWinchSync(server, client);
+            SetUpBuildSync(server, client);
             client.OnAuthenticated += () => client.Broadcast(new HelloMsg { Version = 1 });
             client.OnClientConnectionState += ClientConnectionChanged;
         }
@@ -346,13 +352,14 @@ namespace Offroad.Net
             }
             net.ServerManager.Broadcast(conn, new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
             SendWinchesTo(conn);
+            SendBuildsTo(conn);
             Debug.Log($"[Coop] player {conn.ClientId} joined{(own ? " (host)" : $", sent {count} ground changes")}");
         }
 
         void ServerTruckState(NetworkConnection conn, TruckStateMsg msg, Channel channel)
         {
             if (msg.Truck >= serverDrivers.Length) return;
-            int d = serverDrivers[msg.Truck];
+            int d = EffectiveDriver(serverDrivers, msg.Truck);
             bool allowed = d == conn.ClientId || (d == -1 && IsHostsOwnClient(conn));
             if (allowed) net.ServerManager.BroadcastExcept(conn, msg, true, Channel.Unreliable);
         }
@@ -415,7 +422,7 @@ namespace Offroad.Net
                 else if (w >= 0 && drivers[w] != -1)
                 {
                     waitingFor = null;
-                    int free = firstPick ? Array.IndexOf(drivers, -1) : -1;
+                    int free = firstPick ? FirstFreeTruck() : -1;
                     if (free >= 0) Ask(free); else Say("Someone else got in first.");
                 }
             }
@@ -433,8 +440,7 @@ namespace Offroad.Net
                 int pick = sw.Current != null ? trucks.IndexOf(sw.Current) : -1;
                 if (pick < 0 || drivers[pick] != -1)
                 {
-                    pick = -1;
-                    for (int i = 0; i < drivers.Length && pick < 0; i++) if (drivers[i] == -1) pick = i;
+                    pick = FirstFreeTruck();
                 }
                 if (pick >= 0) Ask(pick);
             }
@@ -460,7 +466,11 @@ namespace Offroad.Net
             }
         }
 
-        bool HasAuthority(int truck) => drivers[truck] == myId && myId >= 0 || (drivers[truck] == -1 && Mode == Role.Host);
+        bool HasAuthority(int truck)
+        {
+            int d = EffectiveDriver(drivers, truck);
+            return d == myId && myId >= 0 || (d == -1 && Mode == Role.Host);
+        }
 
         void ClientTruckState(TruckStateMsg msg, Channel channel)
         {
@@ -584,7 +594,7 @@ namespace Offroad.Net
                     if (!HasAuthority(i)) continue;
                     var body = trucks[i].Body;
                     bool moving = body.linearVelocity.sqrMagnitude > 0.0025f || body.angularVelocity.sqrMagnitude > 0.0025f;
-                    if (moving || drivers[i] == myId || slowTick) net.ClientManager.Broadcast(StateOf(i), Channel.Unreliable);
+                    if (moving || EffectiveDriver(drivers, i) == myId || slowTick) net.ClientManager.Broadcast(StateOf(i), Channel.Unreliable);
                 }
             SoftBumps();
             StepPuppets();
@@ -774,6 +784,59 @@ namespace Offroad.Net
             }
             var shotDir = System.IO.Path.Combine(Application.dataPath, "..");
             ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, $"nettest_{role}.png"));
+            yield return new WaitForSeconds(1f);
+
+            // Garage: the host puts its truck on the lift, swaps the engine (left half bolted for the
+            // picture), then finishes. The other side should see the new engine arrive.
+            if (role == "host") { input.ScriptReel = 0; input.ScriptWinch = false; mineT.GetComponent<Vehicle.Winch>()?.Release(); }
+            yield return new WaitForSeconds(1f);
+            var gb = GarageBuilder.Instance;
+            if (role == "host" && gb != null)
+            {
+                mineT.TeleportTo(new Vector3(658f, 0f, 521f), 0f);
+                yield return new WaitForSeconds(1.5f);
+                gb.OpenOn(mineT, mineT);
+                var slot = System.Linq.Enumerable.First(gb.Slots, s => s.kind == Vehicle.Parts.PartKind.Engine);
+                gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), -1, 10f);
+                gb.Drop(Vehicle.Parts.PartIds.EngineRattler, slot);
+                gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), 1, 1.4f);
+                yield return new WaitForSeconds(1.5f);
+                ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, "nettest_garage.png"));
+                yield return new WaitForSeconds(1f);
+                gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), 1, 10f);
+                Debug.Log($"[NetTest] host: garage done={gb.Done()}");
+            }
+            else yield return new WaitForSeconds(5f);
+            yield return new WaitForSeconds(2f);
+            foreach (var t in trucks)
+            {
+                var asm = t.GetComponent<Vehicle.Parts.VehicleAssembly>();
+                if (asm != null && asm.blueprintJson.Contains(Vehicle.Parts.PartIds.EngineRattler))
+                    Debug.Log($"[NetTest] {role}: {t.name} has the Rattler engine ({t.mass:0} kg, {(t.Remote ? "shown" : "simulated")})");
+            }
+
+            // Trailer: the host hitches Trailer 1 and pulls it a few metres; the other side watches it follow.
+            var trailer = trucks.Find(t => t.name == "Trailer 1");
+            var hitch = trailer != null ? trailer.GetComponent<TrailerHitch>() : null;
+            if (role == "host" && hitch != null)
+            {
+                Quaternion r = trailer.transform.rotation;
+                Vector3 pos = hitch.CouplerWorld - r * TrailerHitch.TowPointOf(mineT) + Vector3.up * 0.05f;
+                mineT.Body.position = pos; mineT.Body.rotation = r;
+                mineT.transform.SetPositionAndRotation(pos, r);
+                mineT.Body.linearVelocity = Vector3.zero; mineT.Body.angularVelocity = Vector3.zero;
+                yield return new WaitForFixedUpdate();
+                hitch.Attach(mineT);
+                yield return new WaitForSeconds(1f);
+                input.Scripted = true; input.ScriptBrake = 0f; input.ScriptThrottle = 0.5f; input.ScriptSteer = 0f;
+            }
+            for (int s = 0; s < 6; s++)
+            {
+                yield return new WaitForSeconds(1f);
+                if (trailer != null)
+                    Debug.Log($"[NetTest] {role} trailer t={s + 1}: Trailer 1 {(trailer.Remote ? "shown" : "simulated")} at ({trailer.transform.position.x:0.0}, {trailer.transform.position.z:0.0}) towed by {(hitch.TowedBy != null ? hitch.TowedBy.name : "nobody")}");
+                if (s == 3 && role == "host") { input.ScriptThrottle = 0f; input.ScriptBrake = 1f; }
+            }
             yield return new WaitForSeconds(4f);
             Debug.Log($"[NetTest] {role}: done");
             Application.Quit();

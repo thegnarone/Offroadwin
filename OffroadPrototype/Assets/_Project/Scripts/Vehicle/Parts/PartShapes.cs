@@ -44,6 +44,8 @@ namespace Offroad.Vehicle.Parts
     /// <summary>The shapes and colliders each part makes. Placeholder primitives for now; real models swap in later.</summary>
     public static class PartShapes
     {
+        static Material concrete, wood;
+
         public static void Nothing(PartBuild b) { }
 
         public static void MicroFrame(PartBuild b)
@@ -151,7 +153,78 @@ namespace Offroad.Vehicle.Parts
             b.WinchHook = b.ToVehicle(new Vector3(0f, 0f, 0.1f));
         }
 
+        public static void RattlerEngine(PartBuild b)
+        {
+            MicroEngine(b);
+            // Bigger block with a fat air cleaner on top: you can tell it's not the stock 660.
+            b.Box("Block4", new Vector3(0f, 0.02f, 0.03f), new Vector3(0.46f, 0.36f, 0.48f), PartMaterials.Rust);
+            b.Cylinder("AirCleaner", new Vector3(0f, 0.27f, 0.02f), new Vector3(0.3f, 0.08f, 0.3f), PartMaterials.Steel);
+        }
+
+        public static void Counterweight(PartBuild b)
+        {
+            concrete ??= Offroad.World.Surfaces.Worn("Part concrete", new Color(0.55f, 0.54f, 0.5f), 0.08f, 0f, Offroad.World.Surfaces.Bump.Grime, 1f);
+            b.Box("Block", new Vector3(0f, 0.2f, 0f), new Vector3(0.6f, 0.4f, 0.5f), concrete);
+            b.Box("Lug", new Vector3(0f, 0.43f, 0f), new Vector3(0.2f, 0.06f, 0.04f), PartMaterials.Rust);
+            b.Solid("Counterweight", new Vector3(0f, 0.2f, 0f), new Vector3(0.6f, 0.4f, 0.5f));
+        }
+
+        /// <summary>A steel post with a spike beside it that is driven into the ground to hold the rig still (EarthAnchor).</summary>
+        public static void AnchorPost(PartBuild b)
+        {
+            var yellow = PartMaterials.Spring;
+            b.Box("Base", new Vector3(0f, 0.03f, 0f), new Vector3(0.4f, 0.06f, 0.4f), PartMaterials.Black);
+            b.Box("Post", new Vector3(0f, 0.55f, 0f), new Vector3(0.12f, 1.0f, 0.12f), yellow);
+            b.Box("Brace", new Vector3(0f, 0.3f, 0.2f), new Vector3(0.06f, 0.5f, 0.06f), yellow, new Vector3(-35f, 0f, 0f));
+            b.Cylinder("TieRing", new Vector3(0f, 1.1f, 0f), new Vector3(0.16f, 0.03f, 0.16f), PartMaterials.Metal, new Vector3(90f, 0f, 0f));
+            // The spike sits in a guide through the deck, ready to drop: EarthAnchor moves it down when the rig is planted.
+            var spike = b.Cylinder("Spike", new Vector3(0.25f, -0.2f, -0.4f), new Vector3(0.07f, 0.9f, 0.07f), PartMaterials.Steel);
+            b.Box("SpikeGuide", new Vector3(0.25f, 0.06f, -0.4f), new Vector3(0.16f, 0.12f, 0.16f), PartMaterials.Black);
+            b.Solid("Post", new Vector3(0f, 0.55f, 0f), new Vector3(0.14f, 1.0f, 0.14f));
+            b.TowPoint = b.ToVehicle(new Vector3(0f, 1.1f, 0f));
+            b.Anchor = spike;
+        }
+
+        /// <summary>Two rails, crossmembers and an A-frame tongue ending in a coupler at hook height.</summary>
+        public static void TrailerFrame(PartBuild b)
+        {
+            float y = MicroDims.FrameY;
+            b.Box("RailL", new Vector3(-0.45f, y, -0.05f), new Vector3(0.07f, 0.12f, 2.5f), PartMaterials.Black);
+            b.Box("RailR", new Vector3(0.45f, y, -0.05f), new Vector3(0.07f, 0.12f, 2.5f), PartMaterials.Black);
+            foreach (float z in new[] { 1.15f, 0.55f, -0.65f, -1.25f })
+                b.Box("Cross", new Vector3(0f, y, z), new Vector3(0.9f, 0.08f, 0.07f), PartMaterials.Black);
+            // Tongue: two arms meeting at the coupler.
+            Vector3 coupler = new Vector3(0f, 0.42f, 2.15f);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Vector3 from = new Vector3(s * 0.45f, y, 1.2f);
+                Vector3 mid = (from + coupler) * 0.5f;
+                Vector3 d = coupler - from;
+                var arm = b.Box("TongueArm", mid, new Vector3(0.07f, 0.09f, d.magnitude), PartMaterials.Black);
+                arm.localRotation = Quaternion.LookRotation(d);
+            }
+            b.Box("Coupler", coupler + new Vector3(0f, 0.04f, -0.05f), new Vector3(0.12f, 0.1f, 0.22f), PartMaterials.Metal);
+            b.Box("Jack", new Vector3(0.18f, 0.35f, 1.75f), new Vector3(0.06f, 0.5f, 0.06f), PartMaterials.Steel);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                // Mudguards over each pair of wheels, on short stays from the frame.
+                b.Box("Fender", new Vector3(s * 0.66f, 0.74f, 0f), new Vector3(0.26f, 0.03f, 1.55f), PartMaterials.Rust);
+                b.Box("FenderStay", new Vector3(s * 0.54f, 0.64f, 0f), new Vector3(0.03f, 0.2f, 0.5f), PartMaterials.Black);
+            }
+            b.Solid("Frame", new Vector3(0f, y, -0.05f), new Vector3(1.0f, 0.12f, 2.5f));
+            b.Coupler = b.ToVehicle(coupler);
+        }
+
+        public static void TrailerDeck(PartBuild b)
+        {
+            wood ??= Offroad.World.Surfaces.Worn("Part planks", new Color(0.42f, 0.3f, 0.19f), 0.1f, 0f, Offroad.World.Surfaces.Bump.Grime, 1f);
+            for (int i = 0; i < 5; i++)
+                b.Box("Plank", new Vector3(-0.44f + i * 0.22f, 0.6f, -0.05f), new Vector3(0.2f, 0.05f, 2.5f), wood);
+            b.Solid("Deck", new Vector3(0f, 0.6f, -0.05f), new Vector3(1.1f, 0.05f, 2.5f));
+        }
+
         public static void TowHook(PartBuild b)
+
         {
             b.Box("Receiver", Vector3.zero, new Vector3(0.08f, 0.08f, 0.2f), PartMaterials.Black);
             b.Cylinder("Ring", new Vector3(0f, 0f, -0.1f), new Vector3(0.09f, 0.015f, 0.09f), PartMaterials.Metal);

@@ -1,3 +1,4 @@
+using Offroad.Garage;
 using Offroad.Player;
 using Offroad.Vehicle;
 using Offroad.World;
@@ -48,6 +49,8 @@ namespace Offroad.UI
                 label.normal.textColor = Color.white;
             }
             GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
+            if (GarageBuilder.Open) return;   // the garage draws its own screen (and notices)
+            if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, 70, 600, 32), Notice.Text, box);
             var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
             if (coop != null) GUI.Box(new Rect(Screen.width - 640, 32, 630, 46), coop, box);
             pad = InputReader.Instance != null && InputReader.Instance.UsingPad;
@@ -138,7 +141,11 @@ namespace Offroad.UI
 
         void OnFootGui(VehicleSwitcher sw)
         {
-            string text = sw.InReach != null ? $"On foot      {(Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A")}  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
+            string key = Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A";
+            string text = sw.InReach == null ? "On foot      walk up to a truck to get in"
+                : !sw.InReach.isTrailer ? $"On foot      {key}  get in: {sw.InReach.displayName}"
+                : sw.InReach.TryGetComponent(out EarthAnchor anchor) ? $"On foot      {key}  {(anchor.Planted ? "pull up" : "plant")} the anchor on {sw.InReach.displayName}"
+                : $"On foot      {sw.InReach.displayName}: tow it with a truck (X at the tongue)";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
             GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
             if (showHelp) ControlsPanel.Draw(ControlsPanel.Mode.OnFoot, Device, false, tool != null && tool.Active);

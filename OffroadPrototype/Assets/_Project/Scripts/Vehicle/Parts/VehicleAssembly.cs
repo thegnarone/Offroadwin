@@ -25,6 +25,8 @@ namespace Offroad.Vehicle.Parts
     {
         [TextArea] public string blueprintJson;
         public List<VehiclePart> parts = new List<VehiclePart>();
+        /// <summary>The number its parts' wear was rolled from (kept so a rebuild in the garage rolls the same).</summary>
+        public int seed;
 
         public Blueprint Blueprint => string.IsNullOrEmpty(blueprintJson) ? null : Blueprint.FromJson(blueprintJson);
 

@@ -18,6 +18,28 @@ namespace Offroad.Vehicle.Parts
             ("Micro 4 (green)", "Green micro", new Color(0.45f, 0.58f, 0.42f)),
         };
 
+        /// <summary>Small trailers parked by the town garage, for anyone to build on and tow.</summary>
+        public static readonly (string name, string display, Vector3 spot)[] Trailers =
+        {
+            ("Trailer 1", "Trailer 1", new Vector3(683f, 0f, 522f)),
+            ("Trailer 2", "Trailer 2", new Vector3(687.5f, 0f, 522f)),
+        };
+
+        /// <summary>Make the parked trailers unless they exist. Same names and spots on every PC.</summary>
+        public static void EnsureTrailers()
+        {
+            for (int i = 0; i < Trailers.Length; i++)
+            {
+                var (name, display, spot) = Trailers[i];
+                if (GameObject.Find(name) != null) continue;
+                Vector3 pos = spot;
+                if (DeformableTerrain.At(pos) == null) continue;   // not the sandbox map
+                pos.y = DeformableTerrain.HeightAt(pos) + 0.3f;
+                var t = VehicleFactory.Build(Blueprints.Trailer(name, display, new Color(0.25f + i * 0.2f, 0.3f, 0.28f)), pos, Quaternion.Euler(0f, 180f, 0f), seed: 101 + i);
+                if (t != null) t.hasDriver = false;
+            }
+        }
+
         public static bool IsStarter(PickupTruck t) => t != null && t.name.StartsWith("Micro ");
 
         /// <summary>Make starter truck number i (0 to 3) unless it already exists. Returns the truck.</summary>

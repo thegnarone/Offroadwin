@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Offroad.Vehicle.Parts
 {
-    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin }
+    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool }
 
     public static class PartIds
     {
@@ -19,6 +19,22 @@ namespace Offroad.Vehicle.Parts
         public const string MicroBed = "plate.micro_bed";
         public const string SmallWinch = "winch.small";
         public const string TowHook = "hook.tow";
+
+        // Swappable in the garage (first build-mode test).
+        public const string SpringsStock = "springs.stock";
+        public const string SpringsLift = "springs.soft_lift";
+        public const string SpringsHeavy = "springs.heavy_duty";
+        public const string WheelAllTerrain = "wheel.steel_13_at";
+        public const string WheelMud = "wheel.steel_12_mud";
+        public const string EngineRattler = "engine.gas_1000_rattler";
+        public const string Counterweight = "tool.counterweight";
+        public const string AnchorPost = "tool.anchor_post";
+
+        // The small trailer: a frame you tow somewhere and use.
+        public const string TrailerFrame = "frame.trailer_small";
+        public const string TrailerAxle = "axle.trailer";
+        public const string TrailerDeck = "plate.trailer_deck";
+
     }
 
     /// <summary>An engine and the gearbox bolted to it.</summary>
@@ -48,6 +64,18 @@ namespace Offroad.Vehicle.Parts
         public float antiRoll;
         /// <summary>Worn dampers: damping x (min + (1 - min) x condition). Bouncy, so you can see it.</summary>
         public float wornDampingMin = 0.45f;
+        public AxleStats Copy() => (AxleStats)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// A pair of springs and shocks for one axle. They change the axle's own numbers: stiffness, how far
+    /// the wheels can move, and ride height. An axle with no springs sits down on its bump stops.
+    /// </summary>
+    public class SpringStats
+    {
+        public float rateScale = 1f, travelScale = 1f, dampingScale = 1f;
+        /// <summary>Extra ride height, metres.</summary>
+        public float lift;
     }
 
     /// <summary>A wheel and tyre.</summary>
@@ -75,6 +103,9 @@ namespace Offroad.Vehicle.Parts
         public EngineStats engine;
         public AxleStats axle;
         public WheelStats wheel;
+        public SpringStats springs;
+        /// <summary>Short words for the parts bin: the trade-off at a glance.</summary>
+        public string blurb = "";
         public Action<PartBuild> build;
     }
 
@@ -109,7 +140,7 @@ namespace Offroad.Vehicle.Parts
             {
                 id = PartIds.MicroFrontAxle, name = "Front struts and steering", kind = PartKind.Axle,
                 job = "Holds the front wheels on struts, steers them, and drives them in 4x4.",
-                massKg = 48f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.2f, 0.3f, 0.3f),
+                massKg = 40f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.2f, 0.3f, 0.3f),
                 axle = new AxleStats
                 {
                     type = SuspensionType.Struts, steering = true, driven = true, track = MicroDims.Track,
@@ -122,7 +153,7 @@ namespace Offroad.Vehicle.Parts
             {
                 id = PartIds.MicroRearAxle, name = "Rear axle on leaf springs", kind = PartKind.Axle,
                 job = "A solid axle that drives the rear wheels, hung on leaf springs.",
-                massKg = 62f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.25f, 0.3f),
+                massKg = 54f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.25f, 0.3f),
                 axle = new AxleStats
                 {
                     type = SuspensionType.LeafLiveAxle, steering = false, driven = true, track = MicroDims.Track,
@@ -133,7 +164,7 @@ namespace Offroad.Vehicle.Parts
             });
             Add(new PartSpec
             {
-                id = PartIds.MicroWheel, name = "Steel wheel, 145R12 highway tyre", kind = PartKind.Wheel,
+                id = PartIds.MicroWheel, name = "Steel wheel, 145R12 highway tyre", kind = PartKind.Wheel, blurb = "Stock. Fine on roads, slides about in mud.",
                 job = "Rolls on the ground. The tyre decides grip and how deep it sinks.",
                 massKg = 11f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(0.15f, 0.55f, 0.55f),
                 wheel = new WheelStats { tyreSize = TyreCatalog.MicroStockSize, tyreTread = 1, pressureKPa = 280f, spinInertia = 0.6f },
@@ -141,7 +172,7 @@ namespace Offroad.Vehicle.Parts
             });
             Add(new PartSpec
             {
-                id = PartIds.MicroEngine, name = "660 cc three-cylinder and 5-speed", kind = PartKind.Engine,
+                id = PartIds.MicroEngine, name = "660 cc 3-cylinder", blurb = "The stock engine: about 45 hp, light and revvy, weak at pulling.", kind = PartKind.Engine,
                 job = "Makes the power. Small, light and revvy, weak at pulling.",
                 massKg = 95f, massCenter = new Vector3(0f, 0f, -0.1f), massSize = new Vector3(0.45f, 0.4f, 0.8f),
                 engine = new EngineStats
@@ -197,6 +228,122 @@ namespace Offroad.Vehicle.Parts
                 job = "Something to tie a rope or tow bar to.",
                 massKg = 5f, massCenter = Vector3.zero, massSize = new Vector3(0.2f, 0.1f, 0.2f),
                 build = PartShapes.TowHook,
+            });
+            FillSwaps();
+            FillTrailer();
+        }
+
+        /// <summary>Parts that swap into the micro truck's slots in the garage. Each one trades something away.</summary>
+        static void FillSwaps()
+        {
+            Add(new PartSpec
+            {
+                id = PartIds.SpringsStock, name = "Stock springs and shocks", kind = PartKind.Springs,
+                job = "Hold the truck up and soak up bumps.",
+                blurb = "Factory ride. Nothing special.",
+                massKg = 8f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.0f, 0.2f, 0.3f),
+                springs = new SpringStats(),
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.SpringsLift, name = "Soft lift springs", kind = PartKind.Springs,
+                job = "Hold the truck up and soak up bumps.",
+                blurb = "+6 cm higher, more wheel travel. Softer: leans and wallows.",
+                massKg = 9f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.0f, 0.2f, 0.3f),
+                springs = new SpringStats { rateScale = 0.72f, travelScale = 1.4f, dampingScale = 0.85f, lift = 0.06f },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.SpringsHeavy, name = "Heavy-duty springs", kind = PartKind.Springs,
+                job = "Hold the truck up and soak up bumps.",
+                blurb = "Carries weight without sagging. Stiff and bouncy when empty, less travel.",
+                massKg = 12f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.0f, 0.2f, 0.3f),
+                springs = new SpringStats { rateScale = 1.7f, travelScale = 0.85f, dampingScale = 1.35f, lift = 0.02f },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.WheelAllTerrain, name = "Steel wheel, 165R13 all-terrain", kind = PartKind.Wheel,
+                job = "Rolls on the ground. The tyre decides grip and how deep it sinks.",
+                blurb = "A bit taller and wider. Good everywhere, great nowhere.",
+                massKg = 13f, massCenter = new Vector3(0f, 0.29f, 0f), massSize = new Vector3(0.17f, 0.6f, 0.6f),
+                wheel = new WheelStats { tyreSize = TyreCatalog.MicroStockSize + 1, tyreTread = 2, pressureKPa = 240f, spinInertia = 0.7f },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.WheelMud, name = "Steel wheel, 25 x 8 mud tyre", kind = PartKind.Wheel,
+                job = "Rolls on the ground. The tyre decides grip and how deep it sinks.",
+                blurb = "Big lugs, more height, floats on mud. Heavy to spin, slow on hard ground.",
+                massKg = 16f, massCenter = new Vector3(0f, 0.32f, 0f), massSize = new Vector3(0.2f, 0.64f, 0.64f),
+                wheel = new WheelStats { tyreSize = TyreCatalog.MicroStockSize + 2, tyreTread = 4, pressureKPa = 200f, spinInertia = 0.9f },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.EngineRattler, name = "1.0 L 4-cyl \"Rattler\"", kind = PartKind.Engine,
+                job = "Makes the power. Small, light and revvy, weak at pulling.",
+                blurb = "About a third more pull than the 660. Heavier, and drinks more (later).",
+                massKg = 128f, massCenter = new Vector3(0f, 0f, -0.1f), massSize = new Vector3(0.5f, 0.45f, 0.85f),
+                engine = new EngineStats
+                {
+                    torqueRpm = new[] { 900f, 2000f, 3000f, 3600f, 4500f, 5500f, 6300f },
+                    torqueNm = new[] { 55f, 72f, 80f, 82f, 78f, 68f, 55f },
+                    idleRpm = 850f, redlineRpm = 6000f, stallRpm = 2200f, stallTorqueRatio = 1.9f, engineBraking = 34f,
+                    gearRatios = new[] { 3.65f, 2.2f, 1.43f, 1.0f, 0.85f },
+                    reverseRatio = 3.8f, finalDrive = 5.13f, lowRangeRatio = 2.1f,
+                },
+                build = PartShapes.RattlerEngine,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.Counterweight, name = "Concrete counterweight", kind = PartKind.Tool,
+                job = "Just weight: holds the back down, or keeps a rig from tipping.",
+                blurb = "120 kg block. More grip on the axle under it, slower everywhere.",
+                massKg = 120f, massCenter = new Vector3(0f, 0.2f, 0f), massSize = new Vector3(0.6f, 0.4f, 0.5f),
+                build = PartShapes.Counterweight,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.AnchorPost, name = "Earth anchor post", kind = PartKind.Tool,
+                job = "Drives a spike into the ground so the rig holds still: a winch point anywhere.",
+                blurb = "Park it, plant it (E on foot), hook your winch to the post top.",
+                massKg = 45f, massCenter = new Vector3(0f, 0.4f, 0f), massSize = new Vector3(0.3f, 1.0f, 0.3f),
+                build = PartShapes.AnchorPost,
+            });
+        }
+
+        /// <summary>A small unpowered tandem-axle trailer: tow it somewhere, then use what is bolted on it.</summary>
+        static void FillTrailer()
+        {
+            Add(new PartSpec
+            {
+                id = PartIds.TrailerFrame, name = "Small trailer frame with tongue", kind = PartKind.Frame,
+                job = "The skeleton of a trailer, with a coupler that drops onto a tow hook.",
+                massKg = 70f, massCenter = new Vector3(0f, MicroDims.FrameY, 0.1f), massSize = new Vector3(1.0f, 0.12f, 3.2f),
+                build = PartShapes.TrailerFrame,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.TrailerAxle, name = "Trailer axle on leaf springs", kind = PartKind.Axle,
+                job = "Two free-rolling wheels on leaf springs. Brakes only when parked.",
+                massKg = 35f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.2f, 0.25f),
+                axle = new AxleStats
+                {
+                    type = SuspensionType.LeafLiveAxle, steering = false, driven = false, track = MicroDims.Track,
+                    mountY = 0.37f, travel = 0.15f, springRate = 20000f, bumpDamping = 1200f, reboundDamping = 2000f,
+                    brakeTorque = 500f, handbrake = true, antiRoll = 0f,
+                },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.TrailerDeck, name = "Plank deck", kind = PartKind.Plate,
+                job = "Something to stand things on.",
+                massKg = 40f, massCenter = new Vector3(0f, 0.62f, 0f), massSize = new Vector3(1.3f, 0.06f, 2.3f),
+                build = PartShapes.TrailerDeck,
             });
         }
     }

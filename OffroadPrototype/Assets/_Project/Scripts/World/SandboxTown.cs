@@ -12,6 +12,11 @@ namespace Offroad.World
     {
         const float G = SandboxLayout.Base; // ground height everywhere in town
 
+        // The garage lift in the open left bay: drive on, press B, build (GarageBuilder).
+        public const float LiftX = 658f, LiftZ = 524f, Ground = SandboxLayout.Base;
+        /// <summary>The bay a vehicle has to be in to go up on the lift.</summary>
+        public static readonly Rect LiftBay = new Rect(655.5f, 517f, 5f, 12.5f);
+
         static Transform root;
         static Material siding, roofMetal, concrete, brick, cream, teal, glass, dark, red, white, yellow, lineWhite, pole, wood, rubber, rollDoor, green;
 
@@ -40,7 +45,7 @@ namespace Offroad.World
             MapPoints.AddArea("Town", "Small crossroads town. Flat pavement all round: easy going for a small truck.",
                               SandboxLayout.TownX - SandboxLayout.TownHalf, SandboxLayout.TownZ - SandboxLayout.TownHalf,
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
-            MapPoints.AddArea("Garage", "Left bay is open: drive in. Nothing to fix here yet.", 648f, 505f, 692f, 534f, 2);
+            MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
             MapPoints.AddArea("Parts shop", "Closed for now.", 708f, 505f, 748f, 528f, 2);
             MapPoints.AddArea("Fuel station", "Pumps don't work yet.", 650f, 458f, 692f, 495f, 2);
             MapPoints.AddArea("Diner", "Closed for now.", 708f, 468f, 752f, 495f, 2);
@@ -73,6 +78,14 @@ namespace Offroad.World
             for (int i = 0; i < 3; i++) Drum(g, new Vector3(673.8f - i * 0.9f, G, 527.5f), i == 1 ? red : teal);
             Tyres(g, new Vector3(654f, G, 524f), 5);
             Tyres(g, new Vector3(654f, G, 522.8f), 3);
+            // The lift: two yellow posts, floor pads and a hose reel. Nothing on it collides with a truck driving in.
+            foreach (float px in new[] { LiftX - 2.25f, LiftX + 2.25f })
+            {
+                Box(g, "Lift post", new Vector3(px, G + 1.6f, LiftZ), new Vector3(0.28f, 3.2f, 0.32f), yellow);
+                Box(g, "Lift arm", new Vector3(px + (px < LiftX ? 0.45f : -0.45f), G + 0.06f, LiftZ), new Vector3(0.9f, 0.08f, 0.16f), dark, collide: false);
+            }
+            Wall(g, LiftX - 1.1f, LiftX + 1.1f, LiftZ - 2.6f, LiftZ + 2.6f, 0f, 0.025f, yellow, collide: false);
+            Wall(g, LiftX - 1.0f, LiftX + 1.0f, LiftZ - 2.5f, LiftZ + 2.5f, 0f, 0.03f, dark, collide: false);
             // Floor inside is a little darker concrete.
             Wall(g, x0 + t, x1 - t, z0 + t, z1 - t, -0.05f, 0.02f, concrete, collide: false);
         }

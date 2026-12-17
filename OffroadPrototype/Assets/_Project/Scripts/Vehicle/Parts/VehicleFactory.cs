@@ -15,6 +15,10 @@ namespace Offroad.Vehicle.Parts
         public Vector3? WinchHook;
         /// <summary>Set by a hook: where ropes tie on, in the vehicle's own space.</summary>
         public Vector3? TowPoint;
+        /// <summary>Set by a trailer frame: where its coupler drops onto a tow hook, in the vehicle's own space.</summary>
+        public Vector3? Coupler;
+        /// <summary>Set by an earth anchor: the spike that drives into the ground.</summary>
+        public Transform Anchor;
         public PhysicsMaterial bodyMaterial;
 
         public Vector3 ToVehicle(Vector3 local) => part.localPosition + local;
@@ -64,20 +68,75 @@ namespace Offroad.Vehicle.Parts
 
         public static PickupTruck Build(Blueprint bp, Vector3 position, Quaternion rotation, int seed = 0)
         {
-            bodyMaterial ??= new PhysicsMaterial("TruckBody") { dynamicFriction = 0.4f, staticFriction = 0.5f };
             var root = new GameObject(bp.name);
             root.SetActive(false);
             root.transform.SetPositionAndRotation(position, rotation);
-            var rb = root.AddComponent<Rigidbody>();
-            var assembly = root.AddComponent<VehicleAssembly>();
+            root.AddComponent<Rigidbody>();
+            var truck = Assemble(root, bp, seed, null);
+            if (truck == null) { Object.Destroy(root); return null; }
+            root.SetActive(true);
+            return truck;
+        }
+
+        /// <summary>
+        /// Garage: rebuild a vehicle that already exists from a changed blueprint, keeping the same object,
+        /// name and driving component, so everything that knows it (co-op, the camera, the player) still does.
+        /// Returns false (and leaves the vehicle as it was) if the blueprint can't make a vehicle.
+        /// </summary>
+        public static bool Rebuild(PickupTruck truck, Blueprint bp)
+        {
+            if (truck == null || bp == null) return false;
+            if (!CanBuild(bp, out string why)) { Debug.LogWarning($"[Parts] {truck.name}: can't rebuild: {why}"); return false; }
+            var root = truck.gameObject;
+            var assembly = root.GetComponent<VehicleAssembly>();
+            int seed = assembly != null ? assembly.seed : 0;
+            root.GetComponent<Winch>()?.Release();
+            for (int i = root.transform.childCount - 1; i >= 0; i--)
+            {
+                var child = root.transform.GetChild(i).gameObject;
+                child.SetActive(false);
+                child.transform.SetParent(null);
+                Object.Destroy(child);
+            }
+            foreach (var rig in root.GetComponents<SuspensionRig>()) Object.DestroyImmediate(rig);
+            foreach (var a in root.GetComponents<EarthAnchor>()) Object.DestroyImmediate(a);
+            foreach (var h in root.GetComponents<TrailerHitch>()) h.Strip();
+            if (assembly != null) assembly.parts.Clear();
+            Assemble(root, bp, seed, truck);
+            truck.Reinit();
+            return true;
+        }
+
+        /// <summary>Whether a blueprint makes something that can stand on its wheels (for now: two axles with two wheels each).</summary>
+        public static bool CanBuild(Blueprint bp, out string why)
+        {
+            int axles = 0, wheels = 0;
+            foreach (var p in bp.parts)
+            {
+                var s = PartCatalog.Get(p.part);
+                if (s == null) continue;
+                if (s.kind == PartKind.Axle) axles++;
+                if (s.kind == PartKind.Wheel) wheels++;
+            }
+            why = axles != 2 ? "needs two axles" : wheels != 4 ? "needs four wheels" : null;
+            return why == null;
+        }
+
+        static PickupTruck Assemble(GameObject root, Blueprint bp, int seed, PickupTruck truck)
+        {
+            bodyMaterial ??= new PhysicsMaterial("TruckBody") { dynamicFriction = 0.4f, staticFriction = 0.5f };
+            var assembly = root.GetComponent<VehicleAssembly>() ?? root.AddComponent<VehicleAssembly>();
             assembly.blueprintJson = bp.ToJson();
+            assembly.seed = seed;
             Material paint = PartMaterials.Paint(bp.paint);
 
             var placedAxles = new List<(PartSpec spec, VehiclePart part)>();
             var placedWheels = new List<(PartSpec spec, VehiclePart part)>();
+            var placedSprings = new List<(PartSpec spec, VehiclePart part)>();
             EngineStats engine = null;
             VehiclePart enginePart = null;
-            Vector3? winchHook = null, towPoint = null;
+            Vector3? winchHook = null, towPoint = null, coupler = null;
+            Transform anchorSpike = null;
             uint rng = Hash((uint)seed ^ Hash(bp.name));
 
             for (int i = 0; i < bp.parts.Count; i++)
@@ -102,18 +161,24 @@ namespace Offroad.Vehicle.Parts
                 spec.build?.Invoke(build);
                 if (build.WinchHook.HasValue) winchHook = build.WinchHook;
                 if (build.TowPoint.HasValue) towPoint = build.TowPoint;
+                if (build.Coupler.HasValue) coupler = build.Coupler;
+                if (build.Anchor != null) anchorSpike = build.Anchor;
 
                 switch (spec.kind)
                 {
                     case PartKind.Axle: placedAxles.Add((spec, vp)); break;
                     case PartKind.Wheel: placedWheels.Add((spec, vp)); break;
+                    case PartKind.Springs: placedSprings.Add((spec, vp)); break;
                     case PartKind.Engine: engine = spec.engine; enginePart = vp; break;
                 }
             }
 
-            var truck = root.AddComponent<PickupTruck>();
+            bool fresh = truck == null;
+            if (fresh) truck = root.AddComponent<PickupTruck>();
+            truck.frontLeft = truck.frontRight = truck.rearLeft = truck.rearRight = null;
             truck.displayName = bp.displayName;
-            truck.tuningKey = "micro.";
+            truck.isTrailer = coupler.HasValue;
+            truck.tuningKey = truck.isTrailer ? "trailer." : "micro.";
             truck.bodyWidth = 0f; truck.bodyLength = 0f;
 
             // ---- Wheels: each one goes on the axle nearest it ----
@@ -128,14 +193,15 @@ namespace Offroad.Vehicle.Parts
                     if (d < best) { best = d; axle = a; }
                 }
                 if (axle.spec == null) { Debug.LogWarning($"[Parts] {bp.name}: a wheel has no axle to sit on"); continue; }
-                var wheel = MakeWheel(root.transform, wspec, wpart, axle.spec.axle, axle.part.condition);
+                AxleStats sprung = WithSprings(axle.spec.axle, axle.part.transform.localPosition.z, placedSprings);
+                var wheel = MakeWheel(root.transform, wspec, wpart, sprung, axle.part.condition);
                 bool front = axle.part.transform.localPosition.z > 0f;
                 bool left = wpart.transform.localPosition.x < 0f;
                 if (front && left) truck.frontLeft = wheel;
                 else if (front) truck.frontRight = wheel;
                 else if (left) truck.rearLeft = wheel;
                 else truck.rearRight = wheel;
-                rig.Add(wheel, axle.spec.axle, front, left);
+                rig.Add(wheel, sprung, front, left);
                 if (front) { truck.frontAntiRoll = axle.spec.axle.antiRoll; }
                 else { truck.rearAntiRoll = axle.spec.axle.antiRoll; truck.handbrakeTorque = axle.spec.axle.handbrake ? axle.spec.axle.brakeTorque * 1.4f : 0f; }
                 truck.stockTyreSize = truck.tyreSize = wspec.wheel.tyreSize;
@@ -145,13 +211,15 @@ namespace Offroad.Vehicle.Parts
             if (truck.frontLeft == null || truck.frontRight == null || truck.rearLeft == null || truck.rearRight == null)
             {
                 Debug.LogError($"[Parts] {bp.name}: needs two axles with two wheels each to drive (for now)");
-                Object.Destroy(root);
                 return null;
             }
             float fb = truck.frontLeft.maxBrakeTorque, rbk = truck.rearLeft.maxBrakeTorque;
             truck.brakeFrontShare = fb / (fb + rbk);
 
             // ---- Engine and gearbox ----
+            // The power source. Today that is a petrol engine; other kinds (air, hydraulic, wind) are meant
+            // to plug in here later as their own part kinds feeding the same drive numbers.
+            truck.engineTorqueScale = 1f;
             if (engine != null)
             {
                 float worn = Mathf.Lerp(engine.wornPowerMin, 1f, enginePart.condition);
@@ -170,7 +238,7 @@ namespace Offroad.Vehicle.Parts
                 truck.drivelineEfficiency = engine.drivelineEfficiency;
                 truck.maxGearInLow = Mathf.Min(truck.maxGearInLow, truck.gearRatios.Length);
             }
-            else truck.engineTorqueScale = 0f;   // no engine: it rolls, nothing more
+            else { truck.engineTorqueScale = 0f; truck.engineBraking = 0f; }   // no engine: it rolls, nothing more
 
             // ---- Weight and balance, added up from the parts ----
             assembly.ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out Bounds box);
@@ -182,18 +250,44 @@ namespace Offroad.Vehicle.Parts
             truck.dragArea = 0.5f * box.size.x * Mathf.Max(1f, box.max.y - 0.3f);
 
             // ---- Winch and tow point ----
-            if (winchHook.HasValue || towPoint.HasValue)
+            // Every vehicle has a winch component (it is also how ropes find things to tie to); without a
+            // winch part its own rope is 0 m long.
             {
-                var w = root.AddComponent<Winch>();
-                if (winchHook.HasValue) w.hookPoint = winchHook.Value;
-                else w.maxLength = 0f;
+                var w = root.GetComponent<Winch>() ?? root.AddComponent<Winch>();
+                w.hookPoint = winchHook ?? coupler ?? new Vector3(0f, 0.45f, box.max.z);
+                w.maxLength = winchHook.HasValue ? 40f : 0f;
                 w.rearTiePoint = towPoint ?? new Vector3(0f, 0.45f, box.min.z);
             }
 
+            // ---- Trailer coupler and earth anchor ----
+            var hitch = root.GetComponent<TrailerHitch>();
+            if (coupler.HasValue) { if (hitch == null) hitch = root.AddComponent<TrailerHitch>(); hitch.coupler = coupler.Value; }
+            else if (hitch != null) Object.DestroyImmediate(hitch);
+            if (anchorSpike != null) root.AddComponent<EarthAnchor>().spike = anchorSpike;
+
             rig.Build(paint);
-            root.SetActive(true);
             Debug.Log($"[Parts] built {bp.name}: {assembly.parts.Count} parts, {mass:0} kg, balance {com.z:0.00} m forward, {com.y:0.00} m up");
             return truck;
+        }
+
+        /// <summary>The axle as its springs make it: an axle with no springs sits low and stiff on its bump stops.</summary>
+        static AxleStats WithSprings(AxleStats axle, float axleZ, List<(PartSpec spec, VehiclePart part)> springs)
+        {
+            SpringStats s = null;
+            foreach (var (spec, part) in springs)
+                if (Mathf.Abs(part.transform.localPosition.z - axleZ) < 0.3f) s = spec.springs;
+            var a = axle.Copy();
+            if (s == null)
+            {
+                a.springRate *= 0.3f; a.travel *= 0.35f; a.mountY -= 0.05f;
+                return a;
+            }
+            a.springRate *= s.rateScale;
+            a.travel *= s.travelScale;
+            a.bumpDamping *= s.dampingScale;
+            a.reboundDamping *= s.dampingScale;
+            a.mountY += s.lift;
+            return a;
         }
 
         static RaycastWheel MakeWheel(Transform root, PartSpec wspec, VehiclePart wpart, AxleStats axle, float axleCondition)
