@@ -262,6 +262,7 @@ namespace Offroad.World
             p.transform.position = new Vector3(x, y + 0.6f, z);
             p.transform.localScale = new Vector3(0.45f, 0.9f, 0.45f);
             p.GetComponent<MeshRenderer>().sharedMaterial = post;
+            p.AddComponent<Offroad.Vehicle.WinchAnchor>().tiePoint = new Vector3(0f, 0.6f, 0f);
         }
 
         // ------------------------------------------------------------ drop 2: built objects
@@ -323,6 +324,7 @@ namespace Offroad.World
                     a.GetComponent<MeshRenderer>().sharedMaterial = boulder != null ? boulder : mat;
                 }
                 a.transform.SetParent(parent, true);
+                a.AddComponent<Offroad.Vehicle.WinchAnchor>().tiePoint = new Vector3(0f, i == 2 ? 0.4f : 0.6f, 0f);
             }
         }
 
@@ -535,7 +537,7 @@ namespace Offroad.World
             MapPoints.AddTeleport(dig, "Stuck in the recovery hole", SandboxLayout.HoleX, SandboxLayout.HoleZ, N);
             MapPoints.AddArea("Dig pit", "30 x 30 m of loose dirt, 2 m deep. T for the dig tool.",
                               SandboxLayout.PitX - SandboxLayout.PitHalf, SandboxLayout.PitZ - SandboxLayout.PitHalf, SandboxLayout.PitX + SandboxLayout.PitHalf, SandboxLayout.PitZ + SandboxLayout.PitHalf, 2);
-            MapPoints.AddArea("Recovery hole", "Sticky clay pocket. Winch anchors north: stump 15 m, post 30 m, rock 45 m (winch coming later).",
+            MapPoints.AddArea("Recovery hole", "Sticky clay pocket. Winch anchors north: stump 15 m, post 30 m, rock 45 m. R hooks the nearest one ahead, hold F to reel in.",
                               SandboxLayout.HoleX - 6f, SandboxLayout.HoleZ - 7f, SandboxLayout.HoleX + 6f, SandboxLayout.HoleZ + 50f, 2);
 
             // Wet zone

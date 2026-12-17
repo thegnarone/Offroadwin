@@ -125,6 +125,7 @@ namespace Offroad.Vehicle
             stockRadius = frontLeft.radius; stockWidth = frontLeft.width; stockInertia = frontLeft.inertia;
             ApplyTyres();
             EngineRpm = idleRpm;
+            if (GetComponent<Winch>() == null) gameObject.AddComponent<Winch>();
         }
 
         /// <summary>Push mass, centre of mass and inertia to the physics body (after changing them).</summary>
@@ -384,6 +385,7 @@ namespace Offroad.Vehicle
         /// <summary>Moves the truck to a spot on the ground, facing `yaw` degrees (0 = north), stopped.</summary>
         public void TeleportTo(Vector3 ground, float yaw)
         {
+            GetComponent<Winch>()?.Release();
             float y = Terrain.DeformableTerrain.HeightAt(ground, ground.y);
             rb.position = new Vector3(ground.x, y + 1.0f, ground.z);
             rb.rotation = Quaternion.Euler(0f, yaw, 0f);

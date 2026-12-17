@@ -128,6 +128,7 @@ namespace Offroad.Net
         void OnDestroy()
         {
             DeformableTerrain.StampMade -= OnStampMade;
+            TearDownWinchSync();
             if (Mode != Role.Off) Leave();
             if (Instance == this) Instance = null;
         }
@@ -222,6 +223,7 @@ namespace Offroad.Net
             client.RegisterBroadcast<StampsMsg>(ClientStamps);
             client.RegisterBroadcast<ResetGroundMsg>(ClientResetGround);
             client.RegisterBroadcast<PlayerLeftMsg>(ClientPlayerLeft);
+            SetUpWinchSync(server, client);
             client.OnAuthenticated += () => client.Broadcast(new HelloMsg { Version = 1 });
             client.OnClientConnectionState += ClientConnectionChanged;
         }
@@ -354,6 +356,7 @@ namespace Offroad.Net
                 net.ServerManager.Broadcast(conn, new StampsMsg { Stamps = groundHistory.GetRange(i, n).ToArray() });
             }
             net.ServerManager.Broadcast(conn, new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
+            SendWinchesTo(conn);
             Debug.Log($"[Coop] player {conn.ClientId} joined{(own ? " (host)" : $", sent {count} ground changes")}");
         }
 
@@ -581,7 +584,7 @@ namespace Offroad.Net
 
         void FixedUpdate()
         {
-            if (!Connected) { StepPuppets(); return; }
+            if (!Connected) { ClearBumps(); StepPuppets(); return; }
             // Our trucks: every third physics step (about 33 a second); parked ones that aren't moving twice a second.
             fixedSteps++;
             bool slowTick = (slowTimer += Time.fixedDeltaTime) >= 0.5f;
@@ -594,6 +597,7 @@ namespace Offroad.Net
                     bool moving = body.linearVelocity.sqrMagnitude > 0.0025f || body.angularVelocity.sqrMagnitude > 0.0025f;
                     if (moving || drivers[i] == myId || slowTick) net.ClientManager.Broadcast(StateOf(i), Channel.Unreliable);
                 }
+            SoftBumps();
             StepPuppets();
         }
 
@@ -750,6 +754,35 @@ namespace Offroad.Net
             if (role == "join") { input.ScriptThrottle = 0f; input.ScriptBrake = 1f; }
             yield return new WaitForSeconds(3f);
             foreach (var o in others.Values) Debug.Log($"[NetTest] {role}: sees player {o.Id + 1} {(o.OnFoot ? "on foot" : "driving")} at {o.LabelPoint}");
+
+            // Winch: the host parks 18 m behind the other player's truck, hooks it and reels it in.
+            // Each side reports the gap and whether it sees the rope.
+            if (role == "join") { input.ScriptBrake = 0f; }
+            PickupTruck mineT = sw.Current, theirs = null;
+            for (int i = 0; i < trucks.Count; i++) if (drivers[i] >= 0 && drivers[i] != myId) theirs = trucks[i];
+            if (role == "host" && theirs != null)
+            {
+                Vector3 back = theirs.transform.position - Vector3.ProjectOnPlane(theirs.transform.forward, Vector3.up).normalized * 18f;
+                mineT.TeleportTo(back, theirs.transform.eulerAngles.y);
+                yield return new WaitForSeconds(1.5f);
+                input.Scripted = true;
+                input.ScriptWinch = true;
+                yield return null; yield return null;
+                input.ScriptReel = 1;
+            }
+            for (int s = 0; s < 12; s++)
+            {
+                yield return new WaitForSeconds(1f);
+                var line = new System.Text.StringBuilder($"[NetTest] {role} winch t={s + 1}:");
+                foreach (var t in trucks)
+                {
+                    var w = t.GetComponent<Vehicle.Winch>();
+                    if (w != null && w.Hooked) line.Append($" | {t.name} rope to {w.TargetWinch?.name ?? w.TargetAnchor?.name} {w.Distance:0.0} m (rope {w.Length:0.0}, {(w.Reel > 0 ? "reeling" : "holding")}, pull {w.Tension / 1000f:0} kN)");
+                }
+                if (theirs != null) line.Append($" | gap {Vector3.Distance(mineT.transform.position, theirs.transform.position):0.0} m");
+                Debug.Log(line.ToString());
+                if (s == 9 && role == "host") input.ScriptReel = 0;
+            }
             var shotDir = System.IO.Path.Combine(Application.dataPath, "..");
             ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, $"nettest_{role}.png"));
             yield return new WaitForSeconds(4f);

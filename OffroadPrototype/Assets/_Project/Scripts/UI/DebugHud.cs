@@ -16,6 +16,8 @@ namespace Offroad.UI
         float fpsTimer, fpsShown, worstFrame, worstShown;
         int fpsFrames;
 
+        void Start() => Winch.PadButtonsBusy = () => tool != null && tool.Active;
+
         void Update()
         {
             var input = InputReader.Instance;
@@ -73,6 +75,7 @@ namespace Offroad.UI
             GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 100 : 78), main, box);
 
             float y = 98;
+            WinchGui(truck, ref y);
             if (showWheels)
             {
                 string t = "Wheel  Surface      Load  Sink   Slip  Grip   Push   Drag\n";
@@ -88,18 +91,38 @@ namespace Offroad.UI
             }
 
             if (showHelp && pad)
-                GUI.Box(new Rect(12, Screen.height - 82, 860, 70),
+                GUI.Box(new Rect(12, Screen.height - 100, 1000, 88),
                     "RT / LT  gas / brake (they ease in)    Left stick  steer    Bottom  handbrake    Right  get out    Top  2H > 4H > 4L\n" +
-                    "Left  rear locker    Select  put truck back on its wheels    Right stick  look    D-pad up/down  zoom    D-pad left  tyre readout\n" +
+                    "Left  rear locker    Select  put truck back on its wheels    Right stick  look    D-pad up/down  zoom    D-pad left  tyre readout\nLeft stick click  winch hook/let go (then RB reel in, LB let out)    " +
                     "Right stick click  dig tool (RB dig, LB fill, D-pad right gravel/dirt)    Start  dev menu " + PadNames, box);
             else if (showHelp)
             {
                 const string help =
                     "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
-                    "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels    E  get out\n" +
+                    "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels    E  get out    R  winch hook/let go, hold F in, V out\n" +
                     "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu (Places: teleports)    H  hide help";
-                GUI.Box(new Rect(12, Screen.height - 82, 760, 70), help, box);
+                GUI.Box(new Rect(12, Screen.height - 82, 1000, 70), help, box);
             }
+        }
+
+        void WinchGui(PickupTruck t, ref float y)
+        {
+            var w = t.GetComponent<Winch>();
+            if (w == null) return;
+            string text;
+            if (w.Hooked)
+            {
+                string target = w.TargetWinch != null ? w.TargetWinch.DisplayName : w.TargetAnchor != null ? w.TargetAnchor.name.Replace("Anchor: ", "") : "?";
+                string reel = w.Reel > 0 ? "REELING IN" : w.Reel < 0 ? "letting out" : "holding";
+                string keys = pad ? "RB in, LB out, left stick click let go" : "F in, V out, R let go";
+                text = $"WINCH to {target}: {w.Distance:0.0} m, {reel}, pull {w.Tension / 1000f:0} kN   ({keys})";
+            }
+            else if (w.HasMessage) text = "WINCH: " + w.Message;
+            else return;
+            if (w.HasMessage && w.Hooked) text += "\n" + w.Message;
+            float h = w.HasMessage && w.Hooked ? 54f : 32f;
+            GUI.Box(new Rect(12, y, 640, h), text, box);
+            y += h + 6f;
         }
 
         bool pad;

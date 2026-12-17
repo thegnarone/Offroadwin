@@ -17,6 +17,7 @@ namespace Offroad.Player
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
+        InputAction winch, reelIn, reelOut;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
 
@@ -76,6 +77,13 @@ namespace Offroad.Player
         public Vector2 Move => Scripted ? ScriptMove : Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1f);
         public bool JumpPressed => jump.WasPressedThisFrame();
         public bool Sprint => sprint.IsPressed();
+        public bool WinchPressed => winch.WasPressedThisFrame() || ScriptWinchPress();
+        public bool ReelIn => ScriptReel > 0 || reelIn.IsPressed();
+        public bool ReelOut => ScriptReel < 0 || reelOut.IsPressed();
+        /// <summary>Tests: press the winch button once, and hold reel in (1) or out (-1).</summary>
+        public bool ScriptWinch;
+        public int ScriptReel;
+        bool ScriptWinchPress() { if (!ScriptWinch) return false; ScriptWinch = false; return true; }
         /// <summary>Get in or out of a vehicle. Read once per frame by the vehicle switcher.</summary>
         public bool InteractPressed
         {
@@ -145,6 +153,12 @@ namespace Offroad.Player
             devMenu = map.AddAction("DevMenu");
             devMenu.AddBinding("<Keyboard>/f2"); devMenu.AddBinding("<Keyboard>/backquote"); devMenu.AddBinding("<Gamepad>/start");
             fillMaterial = map.AddAction("FillMaterial", binding: "<Keyboard>/g");
+            // Winch: R hooks / lets go, hold F to reel in, V to let out. On a controller: left stick click hooks,
+            // the shoulder buttons reel (while the dig tool is off).
+            winch = map.AddAction("Winch", binding: "<Keyboard>/r");
+            winch.AddBinding("<Gamepad>/leftStickPress"); winch.AddBinding("<Joystick>/button14");
+            reelIn = map.AddAction("ReelIn", binding: "<Keyboard>/f");
+            reelOut = map.AddAction("ReelOut", binding: "<Keyboard>/v");
 
             // Controller extras: dig tool on the shoulders, tool on/off on the right stick click,
             // fill type and the info panel on the d-pad (up/down is camera zoom and tool size).
