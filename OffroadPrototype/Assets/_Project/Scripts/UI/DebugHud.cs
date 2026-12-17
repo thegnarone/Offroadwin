@@ -63,21 +63,13 @@ namespace Offroad.UI
             if (truck == null) return;
             AreaGui(truck.transform.position);
 
-            string mode = truck.driveMode switch
-            {
-                DriveMode.TwoHigh => "2H (rear wheels only)",
-                DriveMode.FourHigh => "4H (all four, normal gearing)",
-                _ => "4L (all four, low range: 2.6x torque, soft pedal)",
-            };
-            string gear = truck.Gear < 0 ? "R" : truck.Gear.ToString();
-            string main = $"{truck.displayName}   {(sw != null ? "E  get out" : "")}\n" +
-                          $"{truck.SpeedKmh,5:0} km/h   gear {gear}{(truck.Shifting ? "*" : " ")}   {truck.EngineRpm,5:0} rpm\n" +
-                          $"Drive {mode}   Rear locker {(truck.rearLocker ? "ON" : "off")}";
-            if (truck.InWater > 0.02f) main += $"   IN WATER {truck.InWater:0.0} m";
+            // Speed, gear, drive mode and the rest are on the dashboard at the bottom middle.
+            Dashboard.Draw(truck);
+            string main = $"{truck.displayName}{(sw != null ? "      E  get out" : "")}";
             if (tool != null && tool.Active) main += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 100 : 78), main, box);
+            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 330, tool != null && tool.Active ? 56 : 34), main, box);
 
-            float y = 98;
+            float y = tool != null && tool.Active ? 76 : 54;
             WinchGui(truck, ref y);
             if (showWheels)
             {
