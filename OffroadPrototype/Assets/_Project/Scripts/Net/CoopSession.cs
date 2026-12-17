@@ -800,9 +800,15 @@ namespace Offroad.Net
                 gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), -1, 10f);
                 gb.Drop(Vehicle.Parts.PartIds.EngineRattler, slot);
                 gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), 1, 1.4f);
+                gb.Select(gb.CurrentBlueprint.parts.Find(slot.Holds));
                 yield return new WaitForSeconds(1.5f);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, "nettest_garage.png"));
                 yield return new WaitForSeconds(1f);
+                gb.Pick(Vehicle.Parts.PartIds.WheelMud);
+                yield return new WaitForSeconds(1f);
+                ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, "nettest_garage_pick.png"));
+                yield return new WaitForSeconds(1f);
+                gb.Pick(null);
                 gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), 1, 10f);
                 Debug.Log($"[NetTest] host: garage done={gb.Done()}");
             }

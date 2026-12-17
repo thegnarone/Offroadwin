@@ -35,6 +35,9 @@ namespace Offroad.Garage
 
         public static int Count(string id) => Items.TryGetValue(id, out var l) ? l.Count : 0;
 
+        /// <summary>The wear of the best one in the bin (the one Take would give you), or -1.</summary>
+        public static float Best(string id) => Items.TryGetValue(id, out var l) && l.Count > 0 ? l.Max() : -1f;
+
         public static void Put(string id, float condition, int n = 1)
         {
             if (!Items.TryGetValue(id, out var l)) Items[id] = l = new List<float>();

@@ -43,11 +43,15 @@ namespace Offroad.Garage
         // Camera
         float yaw = 215f, pitch = 22f, dist = 6.5f;
         ChaseCamera chase;
-        Vector2 rightDown;
-        bool orbiting;
+        Vector3 pan;
+        bool looking;
 
-        // Dragging a part from the bin
-        string dragging;
+        // Placing a part from the bin: dragged, or clicked (picked) then a spot clicked
+        string dragging, picked, pressId;
+        Vector2 pressAt;
+        // What the card is about: the part or empty spot last clicked, and the spot under the mouse
+        PartPlacement selPart;
+        BuildSlot selSlot, hoverSlot;
         Vector2 mouse;
 
         // Bolting: how far each part being worked on is bolted (absent = tight), the tool in hand, and
@@ -60,7 +64,7 @@ namespace Offroad.Garage
 
         // Looks
         static Texture2D glow;
-        GUIStyle panel, title, small, row, rowSmall, button, rowBox, hotBox;
+        GUIStyle panel, title, small, row, rowSmall, button, rowBox, hotBox, pickedBox, chosen, tag, centred, dim, head, hint, warn, keyVal;
         Vector2 binScroll;
 
         void Awake() => Instance = this;
@@ -184,7 +188,8 @@ namespace Offroad.Garage
             }
             open = false;
             workingKey = null;
-            dragging = null;
+            dragging = null; picked = null; selPart = null; selSlot = null; looking = false;
+            ClearTints();
             VehicleSwitcher.Busy = false;
             if (chase != null) chase.enabled = true;
             if (onLift != null)
@@ -351,16 +356,22 @@ namespace Offroad.Garage
 
         public PickupTruck OnLift => onLift;
         public HandTool Tool { get => tool; set => tool = value; }
+        /// <summary>Pick a bin part as if clicked (null puts it back).</summary>
+        public void Pick(string id) { picked = id; selPart = null; selSlot = null; }
+        /// <summary>Show a fitted part on the card as if clicked.</summary>
+        public void Select(PartPlacement p) { selPart = p; selSlot = null; picked = null; }
         public IReadOnlyList<BuildSlot> Slots => slots;
         public Blueprint CurrentBlueprint => bp;
 
-        // ------------------------------------------------------------------ camera
+        // ------------------------------------------------------------------ camera and highlights
 
         void LateUpdate()
         {
+            ClearTints();
             if (!open || onLift == null) return;
+            var asm = onLift.GetComponent<VehicleAssembly>();
             // A wheel unbolted all the way is off its hub: hide it.
-            foreach (var vp in onLift.GetComponent<VehicleAssembly>().parts)
+            foreach (var vp in asm.parts)
             {
                 if (vp == null || vp.Spec == null || vp.Spec.kind != PartKind.Wheel) continue;
                 var rw = vp.GetComponentInChildren<RaycastWheel>();
@@ -368,14 +379,79 @@ namespace Offroad.Garage
                 bool on = !bolts.TryGetValue(vp.partId + "@" + vp.transform.localPosition.x.ToString("F2") + "," + vp.transform.localPosition.y.ToString("F2") + "," + vp.transform.localPosition.z.ToString("F2"), out float b) || b > 0f;
                 if (rw.visual.gameObject.activeSelf != on) rw.visual.gameObject.SetActive(on);
             }
+            // Loose parts glow orange; the part you're pointing at (or working on, or picked) glows blue.
+            foreach (var p in bp.parts)
+                if (Progress(p) < 1f) Tint(PartObject(p), new Color(1f, 0.55f, 0.1f), 0.45f);
+            var hot = Focus();
+            if (hot != null) Tint(PartObject(hot), new Color(0.3f, 0.9f, 1f), 0.45f + 0.15f * Mathf.Sin(Time.unscaledTime * 6f));
+
             var cam = Camera.main;
             if (cam == null) return;
-            Vector3 centre = onLift.transform.position + Vector3.up * 0.55f;
+            Vector3 centre = onLift.transform.position + Vector3.up * 0.55f + pan;
             Quaternion r = Quaternion.Euler(pitch, yaw, 0f);
             cam.transform.SetPositionAndRotation(centre - r * Vector3.forward * dist, r);
         }
 
-        // ------------------------------------------------------------------ screen
+        /// <summary>The part the card is about: the one being turned, else the one pointed at, else the one clicked.</summary>
+        PartPlacement Focus()
+        {
+            if (workingKey != null) { var w = bp.parts.Find(x => Key(x) == workingKey); if (w != null) return w; }
+            if (hoverPart != null) return hoverPart;
+            if (selPart != null && bp.parts.Contains(selPart)) return selPart;
+            return null;
+        }
+
+        /// <summary>The built object of a part in the blueprint.</summary>
+        VehiclePart PartObject(PartPlacement p)
+        {
+            if (p == null || onLift == null) return null;
+            foreach (var vp in onLift.GetComponent<VehicleAssembly>().parts)
+                if (vp != null && vp.partId == p.part && (vp.transform.localPosition - p.position).sqrMagnitude < 0.0004f) return vp;
+            return null;
+        }
+
+        static MaterialPropertyBlock mpb;
+        readonly List<Renderer> tinted = new List<Renderer>();
+
+        void Tint(VehiclePart vp, Color to, float amount)
+        {
+            if (vp == null) return;
+            mpb ??= new MaterialPropertyBlock();
+            foreach (var r in vp.GetComponentsInChildren<Renderer>())
+            {
+                var m = r.sharedMaterial;
+                if (m == null) continue;
+                string prop = m.HasProperty("_BaseColor") ? "_BaseColor" : m.HasProperty("_Color") ? "_Color" : null;
+                if (prop == null) continue;
+                mpb.Clear();
+                mpb.SetColor(prop, Color.Lerp(m.GetColor(prop), to, amount));
+                r.SetPropertyBlock(mpb);
+                tinted.Add(r);
+            }
+        }
+
+        void ClearTints()
+        {
+            foreach (var r in tinted) if (r != null) r.SetPropertyBlock(null);
+            tinted.Clear();
+        }
+
+        // ------------------------------------------------------------------ screen layout
+
+        const float Pad = 10f, BinW = 310f, SideW = 340f, TopH = 46f;
+        Rect TopRect => new Rect(Screen.width * 0.5f - 430f, 8f, 860f, TopH);
+        Rect BinRect => new Rect(Pad, TopH + 18f, BinW, Screen.height - TopH - 28f);
+        Rect StatsRect => new Rect(Screen.width - SideW - Pad, TopH + 18f, SideW, 196f);
+        Rect KeysRect => new Rect(Screen.width - SideW - Pad, TopH + 222f, SideW, 168f);
+        Rect BottomRect => new Rect(Screen.width * 0.5f - 250f, Screen.height - 62f, 500f, 54f);
+        Rect CardRect => new Rect(Screen.width * 0.5f - 290f, Screen.height - 62f - 8f - CardH, 580f, CardH);
+        const float CardH = 176f;
+
+        bool OverPanels(Vector2 m) =>
+            TopRect.Contains(m) || BinRect.Contains(m) || StatsRect.Contains(m) || KeysRect.Contains(m) || BottomRect.Contains(m) || CardRect.Contains(m);
+
+        /// <summary>The bin part being placed: dragged, or clicked in the bin.</summary>
+        string Placing => dragging ?? picked;
 
         void OnGUI()
         {
@@ -393,67 +469,137 @@ namespace Offroad.Garage
             var cam = Camera.main;
             Event e = Event.current;
             mouse = e.mousePosition;
+            bool overUi = OverPanels(mouse);
 
-            bool overPanels = mouse.x < 340f || mouse.x > Screen.width - 350f || mouse.y < 92f || mouse.y > Screen.height - 76f;
-            BuildSlot hover = dragging != null ? SlotUnder(cam, mouse, PartCatalog.Get(dragging)?.kind) : null;
+            PartKind? placingKind = Placing != null ? PartCatalog.Get(Placing)?.kind : null;
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDown || e.type == EventType.Repaint)
-                hoverPart = dragging == null && !overPanels ? PartUnder(cam, mouse) : null;
-            if (dragging == null && hoverPart == null && !overPanels) hover = SlotUnder(cam, mouse, null);
-            HandleMouse(e, cam, hover);
-            DrawMarkers(cam, hover);
+            {
+                hoverPart = Placing == null && !overUi && !looking ? PartUnder(cam, mouse) : null;
+                hoverSlot = overUi || looking ? null
+                          : placingKind.HasValue ? SlotUnder(cam, mouse, placingKind)
+                          : hoverPart == null ? SlotUnder(cam, mouse, null) : null;
+            }
+            HandleMouse(e, overUi);
+            DrawMarkers(cam);
             DrawNuts(cam);
+            DrawTop();
             DrawBin();
             DrawStats();
-            DrawTop();
+            DrawKeys();
+            DrawCard();
             DrawBottom();
-            if (dragging == null && hoverPart != null) DrawPartTooltip(hoverPart);
-            else if (hover != null && dragging == null) DrawTooltip(hover);
-            if (dragging != null)
-            {
-                var spec = PartCatalog.Get(dragging);
-                GUI.Box(new Rect(mouse.x + 14, mouse.y + 6, 260, 26), spec != null ? spec.name : dragging, panel);
-            }
-            if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, 96, 600, 32), Notice.Text, panel);
+            // A small name tag by the mouse; the card below has the details.
+            if (dragging != null) Tag(PartCatalog.Get(dragging)?.name ?? dragging);
+            else if (hoverPart != null) Tag(PartCatalog.Get(hoverPart.part)?.name);
+            else if (hoverSlot != null) Tag(hoverSlot.name);
+            if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, TopH + 18f, 600, 32), Notice.Text, panel);
         }
 
-        void HandleMouse(Event e, Camera cam, BuildSlot hover)
+        void Tag(string text)
         {
-            if (e.type == EventType.ScrollWheel) { dist = Mathf.Clamp(dist + e.delta.y * 0.25f, 3f, 12f); e.Use(); }
-            // On a part: left button unbolts, right button bolts, for as long as it's held.
-            if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1) && hoverPart != null && dragging == null)
+            if (string.IsNullOrEmpty(text)) return;
+            var size = tag.CalcSize(new GUIContent(text));
+            float x = Mathf.Min(mouse.x + 18f, Screen.width - size.x - 16f);
+            GUI.Box(new Rect(x, mouse.y + 14f, size.x + 12f, 24f), text, tag);
+        }
+
+        void HandleMouse(Event e, bool overUi)
+        {
+            if (e.type == EventType.ScrollWheel && !overUi) { dist = Mathf.Clamp(dist + e.delta.y * 0.25f, 2.5f, 12f); e.Use(); }
+
+            // Hold the mouse wheel: look around (with Shift: slide the view).
+            if (e.type == EventType.MouseDown && e.button == 2 && !overUi) { looking = true; e.Use(); return; }
+            if (e.type == EventType.MouseDrag && e.button == 2 && looking)
             {
-                workingKey = Key(hoverPart);
-                workDir = e.button == 0 ? -1 : 1;
+                if (e.shift) MovePan(e.delta);
+                else { yaw += e.delta.x * 0.35f; pitch = Mathf.Clamp(pitch + e.delta.y * 0.25f, -5f, 75f); }
                 e.Use();
                 return;
             }
-            if (e.type == EventType.MouseUp && (e.button == 0 || e.button == 1) && workingKey != null)
-            {
-                workingKey = null;
-                e.Use();
-                return;
-            }
-            // Off a part: right-drag turns the view.
-            if (e.type == EventType.MouseDown && e.button == 1) { rightDown = e.mousePosition; orbiting = true; }
-            if (e.type == EventType.MouseDrag && e.button == 1 && orbiting)
-            {
-                yaw += e.delta.x * 0.35f;
-                pitch = Mathf.Clamp(pitch + e.delta.y * 0.25f, -5f, 70f);
-                e.Use();
-            }
-            if (e.type == EventType.MouseUp && e.button == 1) { orbiting = false; e.Use(); }
+            if (e.type == EventType.MouseUp && e.button == 2) { looking = false; e.Use(); return; }
+
+            // Let go of a dragged part: on a spot fits it, anywhere else keeps it picked.
             if (e.type == EventType.MouseUp && e.button == 0 && dragging != null)
             {
-                if (hover != null) Drop(dragging, hover);
+                if (hoverSlot != null) { Drop(dragging, hoverSlot); picked = null; }
+                else if (!overUi) picked = null;
+                else picked = dragging;
                 dragging = null;
                 e.Use();
+                return;
             }
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { Close(test: false); e.Use(); }
-            // Keys turn the view too (A/D, W/S zoom), for a trackpad.
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.A) yaw += 8f;
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.D) yaw -= 8f;
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.W) dist = Mathf.Max(3f, dist - 0.5f);
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.S) dist = Mathf.Min(12f, dist + 0.5f);
+            if (e.type == EventType.MouseUp && (e.button == 0 || e.button == 1) && workingKey != null) { workingKey = null; e.Use(); return; }
+            if (overUi) return;
+
+            if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1))
+            {
+                if (Placing != null)
+                {
+                    // A part is picked: click a glowing spot to fit it, anywhere else (or right click) to put it back.
+                    if (e.button == 0 && hoverSlot != null)
+                    {
+                        string id = picked;
+                        if (Drop(id, hoverSlot) && PartsBin.Count(id) == 0) picked = null;
+                    }
+                    else picked = null;
+                    e.Use();
+                    return;
+                }
+                if (hoverPart != null)
+                {
+                    // On a part: left button unbolts, right button bolts, for as long as it's held.
+                    selPart = hoverPart; selSlot = null;
+                    workingKey = Key(hoverPart);
+                    workDir = e.button == 0 ? -1 : 1;
+                    e.Use();
+                    return;
+                }
+                if (e.button == 0)
+                {
+                    selSlot = hoverSlot;   // an empty spot (or nothing: clears the card)
+                    selPart = null;
+                    e.Use();
+                    return;
+                }
+                // Right-drag on empty space still turns the view.
+                looking = true;
+                e.Use();
+                return;
+            }
+            if (e.type == EventType.MouseDrag && e.button == 1 && looking)
+            {
+                yaw += e.delta.x * 0.35f;
+                pitch = Mathf.Clamp(pitch + e.delta.y * 0.25f, -5f, 75f);
+                e.Use();
+            }
+            if (e.type == EventType.MouseUp && e.button == 1) { looking = false; e.Use(); }
+
+            if (e.type == EventType.KeyDown)
+            {
+                switch (e.keyCode)
+                {
+                    case KeyCode.Escape:
+                        if (Placing != null || selPart != null || selSlot != null) { picked = null; dragging = null; selPart = null; selSlot = null; }
+                        else Close(test: false);
+                        e.Use();
+                        break;
+                    // Keys turn the view too (A/D, W/S zoom, F to re-centre), for a trackpad.
+                    case KeyCode.A: yaw += 8f; break;
+                    case KeyCode.D: yaw -= 8f; break;
+                    case KeyCode.W: dist = Mathf.Max(2.5f, dist - 0.5f); break;
+                    case KeyCode.S: dist = Mathf.Min(12f, dist + 0.5f); break;
+                    case KeyCode.F: pan = Vector3.zero; dist = 6.5f; break;
+                }
+            }
+        }
+
+        void MovePan(Vector2 delta)
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            float k = dist * 0.0016f;
+            pan += -cam.transform.right * delta.x * k + cam.transform.up * delta.y * k;
+            pan = Vector3.ClampMagnitude(pan, 2.5f);
         }
 
         Vector2 ScreenOf(Camera cam, BuildSlot s, out bool visible)
@@ -463,7 +609,7 @@ namespace Offroad.Garage
             return new Vector2(p.x, Screen.height - p.y);
         }
 
-        /// <summary>The marker nearest the mouse (only ones that take `kind`, while dragging).</summary>
+        /// <summary>The marker nearest the mouse: any empty one, or (while placing) only ones that take `kind`.</summary>
         BuildSlot SlotUnder(Camera cam, Vector2 at, PartKind? kind)
         {
             if (cam == null) return null;
@@ -472,6 +618,7 @@ namespace Offroad.Garage
             foreach (var s in slots)
             {
                 if (kind.HasValue && s.kind != kind.Value) continue;
+                if (!kind.HasValue && bp.parts.Exists(s.Holds)) continue;   // filled spots: point at the part itself
                 Vector2 p = ScreenOf(cam, s, out bool vis);
                 if (!vis) continue;
                 float d = Vector2.Distance(p, at);
@@ -480,10 +627,14 @@ namespace Offroad.Garage
             return best;
         }
 
-        void DrawMarkers(Camera cam, BuildSlot hover)
+        /// <summary>
+        /// Spots on the vehicle. Normally only empty ones show (amber); while placing a part, the spots that
+        /// take it pulse blue and the rest fade out.
+        /// </summary>
+        void DrawMarkers(Camera cam)
         {
             if (cam == null) return;
-            PartKind? kind = dragging != null ? PartCatalog.Get(dragging)?.kind : null;
+            PartKind? kind = Placing != null ? PartCatalog.Get(Placing)?.kind : null;
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 6f);
             foreach (var s in slots)
             {
@@ -491,41 +642,16 @@ namespace Offroad.Garage
                 if (!vis) continue;
                 bool filled = bp.parts.Exists(s.Holds);
                 bool target = kind.HasValue && s.kind == kind.Value;
-                float size = target ? 54f * pulse : 30f;
-                if (s == hover) size *= 1.3f;
-                Color c = target ? new Color(0.3f, 0.95f, 1f, 0.95f)
-                        : kind.HasValue ? new Color(1f, 1f, 1f, 0.15f)
-                        : filled ? new Color(0.45f, 1f, 0.45f, 0.75f) : new Color(1f, 0.75f, 0.2f, 0.85f);
-                GUI.color = c;
+                if (!kind.HasValue && filled) continue;
+                if (kind.HasValue && !target) continue;
+                float size = target ? 50f * pulse : 26f;
+                if (s == hoverSlot || s == selSlot) size *= 1.35f;
+                GUI.color = target ? new Color(0.3f, 0.9f, 1f, 0.95f) : new Color(1f, 0.75f, 0.2f, 0.85f);
                 GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), Glow);
                 GUI.color = Color.white;
-                if (!kind.HasValue || target)
-                    GUI.Label(new Rect(p.x - 80, p.y + size * 0.45f, 160, 20), s.name, small);
+                string label = target && filled ? s.name + " (swap)" : s.name;
+                GUI.Label(new Rect(p.x - 90, p.y + size * 0.45f, 180, 20), label, centred);
             }
-        }
-
-        void DrawTooltip(BuildSlot s)
-        {
-            var on = bp.parts.Find(s.Holds);
-            string text = on == null ? $"{s.name}: empty. Drag a part here from the bin." : $"{s.name}";
-            Tip(text, 380f, 32f);
-        }
-
-        void DrawPartTooltip(PartPlacement p)
-        {
-            var spec = PartCatalog.Get(p.part);
-            float b = Progress(p);
-            string state = b >= 1f ? "bolted on" : b <= 0f ? "off its hub" : b < 0.05f ? "loose" : $"{b * BoltTuning.NutsPerPart:0} of {BoltTuning.NutsPerPart} nuts on";
-            string text = $"{FindSlot(p)?.name}: {spec?.name} ({VehiclePart.Describe(p.condition)}), {state}\n" +
-                          $"Hold left click: unbolt.   Hold right click: bolt on.   ({BoltTuning.Name(tool)})";
-            Tip(text, 560f, 58f);
-        }
-
-        /// <summary>A tooltip by the mouse, kept on screen.</summary>
-        void Tip(string text, float w, float h)
-        {
-            float x = Mathf.Min(mouse.x + 16f, Screen.width - w - 6f), y = Mathf.Min(mouse.y + 12f, Screen.height - h - 6f);
-            GUI.Box(new Rect(x, y, w, h), text, panel);
         }
 
         /// <summary>The part whose grab point is nearest the mouse.</summary>
@@ -533,7 +659,7 @@ namespace Offroad.Garage
         {
             if (cam == null) return null;
             PartPlacement best = null;
-            float bestD = 34f;
+            float bestD = 40f;
             foreach (var p in bp.parts)
             {
                 var g = GrabPoint(p);
@@ -547,23 +673,29 @@ namespace Offroad.Garage
         }
 
         /// <summary>
-        /// The nuts on the part under the mouse and on every loose part: each one spins out and fades
-        /// as it comes off (one at a time), and spins back in as it goes on.
+        /// The nuts on the focused part and on every loose part: each one spins out and fades as it comes
+        /// off (one at a time), and spins back in as it goes on. Other bolted parts show a faint dot to aim at.
         /// </summary>
         void DrawNuts(Camera cam)
         {
-            if (cam == null || dragging != null) return;
+            if (cam == null || Placing != null) return;
             int n = Mathf.Max(1, BoltTuning.NutsPerPart);
+            var focus = Focus();
             foreach (var p in bp.parts)
             {
                 float b = Progress(p);
-                bool hot = p == hoverPart || (workingKey != null && Key(p) == workingKey);
-                if (b >= 1f && !hot) continue;
                 var g = GrabPoint(p);
                 if (!g.HasValue) continue;
                 Vector3 s = cam.WorldToScreenPoint(g.Value);
                 if (s.z <= 0f) continue;
                 Vector2 c = new Vector2(s.x, Screen.height - s.y);
+                if (b >= 1f && p != focus)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                    GUI.DrawTexture(new Rect(c.x - 6f, c.y - 6f, 12f, 12f), Glow);
+                    GUI.color = Color.white;
+                    continue;
+                }
                 bool turning = workingKey != null && Key(p) == workingKey;
                 for (int k = 0; k < n; k++)
                 {
@@ -582,42 +714,277 @@ namespace Offroad.Garage
             }
         }
 
+        // ------------------------------------------------------------------ panels
+
+        void DrawTop()
+        {
+            var r = TopRect;
+            GUI.Box(r, "", panel);
+            float x = r.x + 10f, y = r.y + 10f;
+            GUI.Label(new Rect(x, y + 2, 70, 22), "On lift:", dim);
+            x += 64f;
+            var choices = new List<PickupTruck> { myTruck };
+            foreach (var h in TrailerHitch.All)
+                if (h.Trailer != null && Vector3.Distance(h.transform.position, new Vector3(SandboxTown.LiftX, h.transform.position.y, SandboxTown.LiftZ)) < 60f
+                    && (h.TowedBy == null || h.TowedBy == myTruck))
+                    choices.Add(h.Trailer);
+            foreach (var c in choices)
+            {
+                bool cur = c == onLift;
+                if (GUI.Button(new Rect(x, y, 116, 26), c.displayName, cur ? chosen : button) && !cur)
+                {
+                    Lift(c);
+                    picked = null; selPart = null; selSlot = null; pan = Vector3.zero;
+                }
+                x += 120f;
+            }
+            x = r.xMax - 10f - 3 * 120f - 52f;
+            GUI.Label(new Rect(x, y + 2, 50, 22), "Tool:", dim);
+            x += 48f;
+            foreach (HandTool t in Enum.GetValues(typeof(HandTool)))
+            {
+                if (GUI.Button(new Rect(x, y, 116, 26), BoltTuning.Name(t), t == tool ? chosen : button)) tool = t;
+                x += 120f;
+            }
+        }
+
         void DrawBin()
         {
-            const float w = 320f;
-            float h = Screen.height - 200f;
-            GUI.Box(new Rect(10, 96, w, h), "", panel);
-            GUI.Label(new Rect(22, 102, w - 20, 24), "PARTS BIN   (drag onto a glowing spot)", title);
+            var r = BinRect;
+            GUI.Box(r, "", panel);
+            GUI.Label(new Rect(r.x + 12, r.y + 8, r.width - 20, 24), "PARTS BIN", title);
+            GUI.Label(new Rect(r.x + 12, r.y + 30, r.width - 20, 20), "Click a part, then a glowing spot. Or drag it.", dim);
             var ids = PartsBin.Ids();
-            float rowH = 62f;
-            binScroll = GUI.BeginScrollView(new Rect(14, 130, w - 8, h - 40), binScroll, new Rect(0, 0, w - 30, Mathf.Max(h - 40, ids.Count * rowH)));
-            for (int i = 0; i < ids.Count; i++)
+            const float rowH = 66f, headH = 26f;
+            // Group by what kind of part it is, with a header for each.
+            float total = 0f; PartKind? last = null;
+            foreach (var id in ids) { var k = PartCatalog.Get(id)?.kind; if (k != last) { total += headH; last = k; } total += rowH; }
+            var view = new Rect(r.x + 4, r.y + 56, r.width - 8, r.height - 62);
+            binScroll = GUI.BeginScrollView(view, binScroll, new Rect(0, 0, view.width - 18, Mathf.Max(view.height, total)));
+            float y = 0f; last = null;
+            Event e = Event.current;
+            foreach (var id in ids)
             {
-                var spec = PartCatalog.Get(ids[i]);
+                var spec = PartCatalog.Get(id);
                 if (spec == null) continue;
-                var r = new Rect(0, i * rowH, w - 30, rowH - 4);
-                bool hot = r.Contains(Event.current.mousePosition);
-                GUI.Box(r, "", hot ? hotBox : rowBox);
-                GUI.Label(new Rect(r.x + 8, r.y + 3, r.width - 60, 22), spec.name, row);
-                GUI.Label(new Rect(r.xMax - 50, r.y + 3, 46, 22), $"x{PartsBin.Count(ids[i])}", row);
-                GUI.Label(new Rect(r.x + 8, r.y + 24, r.width - 12, 36), $"{spec.kind}: {spec.blurb}", rowSmall);
-                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && hot)
+                if (spec.kind != last)
                 {
-                    dragging = ids[i];
-                    Event.current.Use();
+                    GUI.Label(new Rect(6, y + 4, view.width - 30, 20), KindName(spec.kind).ToUpperInvariant(), head);
+                    y += headH; last = spec.kind;
+                }
+                var row = new Rect(0, y, view.width - 22, rowH - 4);
+                y += rowH;
+                bool fits = slots.Exists(s => s.kind == spec.kind);
+                bool isPicked = id == Placing;
+                bool hot = row.Contains(e.mousePosition);
+                GUI.Box(row, "", isPicked ? pickedBox : hot && fits ? hotBox : rowBox);
+                GUI.color = fits ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+                GUI.Label(new Rect(row.x + 8, row.y + 4, row.width - 60, 22), spec.name, this.row);
+                GUI.Label(new Rect(row.xMax - 46, row.y + 4, 42, 22), $"x{PartsBin.Count(id)}", this.row);
+                GUI.Label(new Rect(row.x + 8, row.y + 25, row.width - 14, 38),
+                    fits ? spec.blurb : $"Doesn't fit the {onLift.displayName.ToLowerInvariant()}", rowSmall);
+                GUI.color = Color.white;
+                if (!fits) continue;
+                if (e.type == EventType.MouseDown && e.button == 0 && hot) { pressId = id; pressAt = e.mousePosition; e.Use(); }
+                if (e.type == EventType.MouseDrag && pressId == id && (e.mousePosition - pressAt).sqrMagnitude > 64f) { dragging = id; pressId = null; e.Use(); }
+                if (e.type == EventType.MouseUp && e.button == 0 && pressId == id)
+                {
+                    picked = picked == id ? null : id;   // click again to put it back
+                    selPart = null; selSlot = null; pressId = null;
+                    e.Use();
                 }
             }
-            if (ids.Count == 0) GUI.Label(new Rect(8, 4, w - 40, 40), "Empty. Take parts off to put them here.", rowSmall);
+            if (ids.Count == 0) GUI.Label(new Rect(8, 4, view.width - 30, 40), "Empty. Parts you unbolt land here.", rowSmall);
             GUI.EndScrollView();
+            if (e.type == EventType.MouseUp && e.button == 0) pressId = null;
         }
+
+        static string KindName(PartKind k) => k switch
+        {
+            PartKind.Wheel => "Wheels and tyres",
+            PartKind.Engine => "Engines",
+            PartKind.Springs => "Springs",
+            PartKind.Tool => "Tools and weights",
+            _ => k.ToString(),
+        };
 
         void DrawStats()
         {
-            const float w = 330f;
-            float x = Screen.width - w - 10;
-            GUI.Box(new Rect(x, 96, w, 250), "", panel);
-            GUI.Label(new Rect(x + 12, 102, w - 20, 24), onLift.displayName.ToUpperInvariant(), title);
-            GUI.Label(new Rect(x + 12, 130, w - 20, 210), StatsText(onLift, bp), small);
+            var r = StatsRect;
+            GUI.Box(r, "", panel);
+            GUI.Label(new Rect(r.x + 12, r.y + 8, r.width - 20, 24), onLift.displayName.ToUpperInvariant(), title);
+            KeyRows(new Rect(r.x + 12, r.y + 36, r.width - 20, r.height - 40), StatsText(onLift, bp), 104f);
+        }
+
+        void DrawKeys()
+        {
+            var r = KeysRect;
+            GUI.Box(r, "", panel);
+            GUI.Label(new Rect(r.x + 12, r.y + 8, r.width - 20, 22), "CONTROLS", title);
+            string keys =
+                "Hold left click     unbolt the part you point at\n" +
+                "Hold right click    bolt it on\n" +
+                "Hold mouse wheel    look around\n" +
+                "Shift + wheel       slide the view\n" +
+                "Scroll              zoom\n" +
+                "F                   re-centre the view\n" +
+                "Esc                 put a part back, or leave";
+            KeyRows(new Rect(r.x + 12, r.y + 34, r.width - 20, r.height - 40), keys, 118f);
+        }
+
+        /// <summary>
+        /// The card above the buttons: everything about what you're pointing at or picked. A bin part shows
+        /// what it would change; a part on the vehicle shows its bolts and what each mouse button does;
+        /// an empty spot lists what in the bin fits it.
+        /// </summary>
+        void DrawCard()
+        {
+            var r = CardRect;
+            GUI.Box(r, "", panel);
+            float x = r.x + 14f, w = r.width - 28f, y = r.y + 10f;
+            var focus = Focus();
+            if (Placing != null)
+            {
+                var spec = PartCatalog.Get(Placing);
+                float cond = PartsBin.Best(Placing);
+                GUI.Label(new Rect(x, y, w, 24), spec.name, title);
+                GUI.Label(new Rect(x, y + 24, w, 20), $"{KindName(spec.kind)}   ·   {VehiclePart.Describe(cond)}   ·   {spec.massKg:0} kg each", dim);
+                var slot = hoverSlot ?? slots.Find(s => s.kind == spec.kind);
+                KeyRows(new Rect(x, y + 48, w * 0.6f, 92), Compare(spec, cond, slot), 74f);
+                GUI.Label(new Rect(x + w * 0.66f, y + 48, w * 0.34f, 92), spec.job ?? spec.blurb, rowSmall);
+                bool need4 = slot != null && slot.spots.Length > 1;
+                GUI.Label(new Rect(x, r.yMax - 30, w, 22),
+                    (need4 ? $"Goes on as a set of {slot.spots.Length}.  " : "") + "Click a glowing spot to fit it.  Esc or right click: put it back.", hint);
+                return;
+            }
+            if (focus != null)
+            {
+                var spec = PartCatalog.Get(focus.part);
+                var slot = FindSlot(focus);
+                float b = Progress(focus);
+                GUI.Label(new Rect(x, y, w, 24), spec?.name, title);
+                GUI.Label(new Rect(x, y + 24, w, 20), $"{slot?.name}   ·   {VehiclePart.Describe(focus.condition)}   ·   {spec?.massKg:0} kg", dim);
+                GUI.Label(new Rect(x, y + 48, 70, 20), "Bolts", small);
+                Bar(new Rect(x + 70, y + 51, 220, 14), b, b >= 1f ? new Color(0.4f, 0.9f, 0.4f) : new Color(1f, 0.6f, 0.15f));
+                int nuts = Mathf.RoundToInt(b * BoltTuning.NutsPerPart);
+                string state = b >= 1f ? "tight" : b <= 0f ? "off" : $"{nuts} of {BoltTuning.NutsPerPart} nuts on";
+                GUI.Label(new Rect(x + 300, y + 48, 160, 20), state, small);
+                GUI.Label(new Rect(x, y + 72, 70, 20), "Wear", small);
+                Bar(new Rect(x + 70, y + 75, 220, 14), focus.condition, Color.Lerp(new Color(0.9f, 0.3f, 0.2f), new Color(0.4f, 0.9f, 0.4f), focus.condition));
+                GUI.Label(new Rect(x + 300, y + 72, 160, 20), VehiclePart.Describe(focus.condition), small);
+                if (spec?.job != null) GUI.Label(new Rect(x, y + 96, w, 36), spec.job, rowSmall);
+                float secs = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut / BoltTuning.Speed(tool);
+                string what = b <= 0f && spec != null && spec.kind == PartKind.Wheel
+                    ? "Off its hub. Once all four are off, pick a set of wheels in the bin."
+                    : $"Hold LEFT click: unbolt ({secs * b:0.0} s)      Hold RIGHT click: bolt on ({secs * (1f - b):0.0} s)      {BoltTuning.Name(tool)}";
+                GUI.Label(new Rect(x, r.yMax - 30, w, 22), what, hint);
+                return;
+            }
+            var es = hoverSlot ?? selSlot;
+            if (es != null)
+            {
+                GUI.Label(new Rect(x, y, w, 24), es.name + ": empty", title);
+                GUI.Label(new Rect(x, y + 24, w, 20), "These in your bin fit here:", dim);
+                float bx = x, by = y + 50;
+                bool any = false;
+                foreach (var id in PartsBin.Ids())
+                {
+                    var spec = PartCatalog.Get(id);
+                    if (spec == null || spec.kind != es.kind || PartsBin.Count(id) < es.spots.Length) continue;
+                    any = true;
+                    if (GUI.Button(new Rect(bx, by, 270, 28), spec.name, button)) { Drop(id, es); selSlot = null; }
+                    bx += 276; if (bx > r.xMax - 280) { bx = x; by += 32; }
+                }
+                if (!any) GUI.Label(new Rect(x, by, w, 22), "Nothing in the bin fits. Find or salvage one.", small);
+                GUI.Label(new Rect(x, r.yMax - 30, w, 22), "Click one to fit it. It goes on loose: then hold right click on it to bolt it down.", hint);
+                return;
+            }
+            int loose = LooseCount();
+            GUI.Label(new Rect(x, y, w, 24), "Point at a part to work on it", title);
+            GUI.Label(new Rect(x, y + 30, w, 70),
+                "Every part on the " + onLift.displayName.ToLowerInvariant() + " has a dot: point at it to see it, hold left click to unbolt it.\n" +
+                "Pick a part in the bin on the left to see what it would change, then click where it goes.\n" +
+                "Empty spots glow amber.", small);
+            if (loose > 0)
+                GUI.Label(new Rect(x, r.yMax - 30, w, 22), $"{loose} part{(loose == 1 ? " is" : "s are")} loose (orange). Bolt {(loose == 1 ? "it" : "them")} down before you drive.", warn);
+        }
+
+        /// <summary>"Label   value" lines (two or more spaces between) drawn as two neat columns.</summary>
+        void KeyRows(Rect r, string text, float keyW)
+        {
+            float y = r.y;
+            foreach (var line in text.Split('\n'))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"^(\S.*?)\s{2,}(.*)$");
+                if (m.Success)
+                {
+                    GUI.Label(new Rect(r.x, y, keyW, 20), m.Groups[1].Value, dim);
+                    GUI.Label(new Rect(r.x + keyW, y, r.width - keyW, 20), m.Groups[2].Value, keyVal);
+                }
+                else GUI.Label(new Rect(r.x, y, r.width, 20), line, keyVal);
+                y += 18f;
+            }
+        }
+
+        void Bar(Rect r, float v, Color c)
+        {
+            GUI.color = new Color(1f, 1f, 1f, 0.18f);
+            GUI.DrawTexture(r, Texture2D.whiteTexture);
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(v), r.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+        }
+
+        /// <summary>What fitting `spec` (in `slot`) would change, as "now → then" lines.</summary>
+        string Compare(PartSpec spec, float cond, BuildSlot slot)
+        {
+            if (slot == null) return "Nowhere on this one to fit it.";
+            var old = bp.parts.FindAll(slot.Holds);
+            int n = slot.spots.Length;
+            float oldMass = 0f;
+            foreach (var p in old) oldMass += PartCatalog.Get(p.part)?.massKg ?? 0f;
+            float mass = onLift.mass - oldMass + spec.massKg * n;
+            var lines = new List<string> { Line("Weight", $"{onLift.mass:0}", $"{mass:0} kg", mass - onLift.mass, "kg", lowerIsBetter: true) };
+            var oldSpec = old.Count > 0 ? PartCatalog.Get(old[0].part) : null;
+            if (spec.engine != null)
+            {
+                float before = PeakHp(onLift);
+                float after = SpecHp(spec.engine) * (spec.engine.wornPowerMin + (1f - spec.engine.wornPowerMin) * cond);
+                lines.Add(Line("Power", $"{before:0}", $"{after:0} hp", after - before, "hp"));
+            }
+            if (spec.wheel != null)
+            {
+                var a = TyreCatalog.Sizes[spec.wheel.tyreSize];
+                var b0 = onLift.CurrentSize;
+                lines.Add($"Tyres      {b0.name}  →  {a.name}");
+                lines.Add($"Tread      {onLift.CurrentTread.name}  →  {TyreCatalog.Treads[spec.wheel.tyreTread].name}");
+                float dh = (a.Radius - b0.Radius) * 100f;
+                lines.Add(Line("Height", "", "", dh, "cm"));
+            }
+            if (spec.springs != null)
+            {
+                float before = oldSpec?.springs?.lift ?? -0.05f;
+                lines.Add(Line("Height", "", "", (spec.springs.lift - before) * 100f, "cm"));
+                float stiff = spec.springs.rateScale / Mathf.Max(0.01f, oldSpec?.springs?.rateScale ?? 0.3f);
+                lines.Add($"Ride       {(stiff > 1.15f ? "stiffer" : stiff < 0.87f ? "softer" : "about the same")}, {(spec.springs.travelScale > (oldSpec?.springs?.travelScale ?? 1f) + 0.05f ? "more" : spec.springs.travelScale < (oldSpec?.springs?.travelScale ?? 1f) - 0.05f ? "less" : "same")} travel");
+            }
+            if (old.Count > 0) lines.Add($"Replaces   {oldSpec?.name}{(n > 1 ? $" x{n}" : "")}");
+            return string.Join("\n", lines);
+        }
+
+        static string Line(string label, string from, string to, float delta, string unit, bool lowerIsBetter = false)
+        {
+            string d = Mathf.Abs(delta) < 0.5f ? "no change" : $"{(delta > 0 ? "+" : "")}{delta:0} {unit}";
+            string body = from == "" ? d : $"{from}  →  {to}   ({d})";
+            return $"{label,-10} {body}";
+        }
+
+        static float SpecHp(EngineStats e)
+        {
+            if (e?.torqueNm == null) return 0f;
+            float best = 0f;
+            for (int i = 0; i < e.torqueNm.Length; i++) best = Mathf.Max(best, e.torqueNm[i] * e.torqueRpm[i] / 7121f);
+            return best;
         }
 
         /// <summary>The numbers that matter, in words: weight, power for that weight, balance, tyres, springs, tools.</summary>
@@ -661,41 +1028,19 @@ namespace Offroad.Garage
             return best;
         }
 
-        void DrawTop()
-        {
-            float w = 760f, x = Screen.width * 0.5f - w * 0.5f;
-            GUI.Box(new Rect(x, 8, w, 80), "", panel);
-            GUI.Label(new Rect(x + 12, 12, 90, 22), "Work on:", small);
-            float bx = x + 90;
-            var choices = new List<PickupTruck> { myTruck };
-            foreach (var h in TrailerHitch.All)
-                if (h.Trailer != null && Vector3.Distance(h.transform.position, new Vector3(SandboxTown.LiftX, h.transform.position.y, SandboxTown.LiftZ)) < 60f
-                    && (h.TowedBy == null || h.TowedBy == myTruck))
-                    choices.Add(h.Trailer);
-            foreach (var c in choices)
-            {
-                bool cur = c == onLift;
-                if (GUI.Button(new Rect(bx, 12, 120, 22), cur ? $"[{c.displayName}]" : c.displayName, button) && !cur) Lift(c);
-                bx += 126;
-            }
-            GUI.Label(new Rect(x + 12, 38, 90, 22), "Tool:", small);
-            bx = x + 90;
-            foreach (HandTool t in Enum.GetValues(typeof(HandTool)))
-            {
-                if (GUI.Button(new Rect(bx, 38, 120, 22), t == tool ? $"[{BoltTuning.Name(t)}]" : BoltTuning.Name(t), button)) tool = t;
-                bx += 126;
-            }
-            GUI.Label(new Rect(bx + 6, 38, 260, 22), $"{BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut / BoltTuning.Speed(tool):0.0} s a part", small);
-            GUI.Label(new Rect(x + 12, 62, w - 20, 22), "On a part: hold left click to unbolt, right click to bolt on.  Right-drag elsewhere or A/D: turn.  Scroll: zoom.", small);
-        }
-
         void DrawBottom()
         {
-            float w = 470f, x = Screen.width * 0.5f - w * 0.5f, y = Screen.height - 64;
-            GUI.Box(new Rect(x, y - 6, w, 54), "", panel);
-            if (GUI.Button(new Rect(x + 10, y, 140, 40), "Test drive", button)) Close(test: true);
-            if (GUI.Button(new Rect(x + 165, y, 140, 40), "Undo all", button)) UndoAll();
-            if (GUI.Button(new Rect(x + 320, y, 140, 40), "Done  (B)", button)) Close(test: false);
+            var r = BottomRect;
+            GUI.Box(r, "", panel);
+            bool ready = LooseCount() == 0;
+            float bx = r.x + 10, by = r.y + 7;
+            GUI.color = ready ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            if (GUI.Button(new Rect(bx, by, 150, 40), "Test drive", button)) Close(test: true);
+            GUI.color = Color.white;
+            if (GUI.Button(new Rect(bx + 165, by, 150, 40), "Undo all", button)) { UndoAll(); picked = null; selPart = null; selSlot = null; }
+            GUI.color = ready ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            if (GUI.Button(new Rect(bx + 330, by, 150, 40), "Done  (B)", button)) Close(test: false);
+            GUI.color = Color.white;
         }
 
         static Texture2D nut;
@@ -756,7 +1101,7 @@ namespace Offroad.Garage
             title.normal.textColor = new Color(1f, 0.85f, 0.45f);
             small = new GUIStyle(GUI.skin.label) { fontSize = 14, wordWrap = true };
             small.normal.textColor = Color.white;
-            row = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold };
+            row = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Clip };
             row.normal.textColor = Color.white;
             rowBox = new GUIStyle(GUI.skin.box); rowBox.normal.background = mid;
             hotBox = new GUIStyle(GUI.skin.box); hotBox.normal.background = hot;
@@ -765,6 +1110,17 @@ namespace Offroad.Garage
             button = new GUIStyle(GUI.skin.button) { fontSize = 15 };
             button.normal.background = mid; button.hover.background = hot; button.active.background = hot;
             button.normal.textColor = button.hover.textColor = button.active.textColor = Color.white;
+            var pick = new Texture2D(1, 1); pick.SetPixel(0, 0, new Color(0.15f, 0.5f, 0.65f, 0.97f)); pick.Apply();
+            pickedBox = new GUIStyle(GUI.skin.box); pickedBox.normal.background = pick;
+            chosen = new GUIStyle(button) { fontStyle = FontStyle.Bold };
+            chosen.normal.background = chosen.hover.background = chosen.active.background = pick;
+            tag = new GUIStyle(panel) { fontSize = 13, padding = new RectOffset(6, 6, 3, 3) };
+            centred = new GUIStyle(small) { alignment = TextAnchor.UpperCenter, fontSize = 13 };
+            dim = new GUIStyle(small) { fontSize = 13 }; dim.normal.textColor = new Color(0.72f, 0.75f, 0.8f);
+            head = new GUIStyle(small) { fontSize = 12, fontStyle = FontStyle.Bold }; head.normal.textColor = new Color(1f, 0.85f, 0.45f, 0.85f);
+            hint = new GUIStyle(small) { fontSize = 13, fontStyle = FontStyle.Bold }; hint.normal.textColor = new Color(0.55f, 0.9f, 1f);
+            warn = new GUIStyle(hint); warn.normal.textColor = new Color(1f, 0.65f, 0.25f);
+            keyVal = new GUIStyle(small) { fontSize = 13, wordWrap = false, clipping = TextClipping.Clip };
         }
     }
 }
