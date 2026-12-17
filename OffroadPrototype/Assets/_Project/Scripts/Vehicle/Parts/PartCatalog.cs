@@ -35,6 +35,10 @@ namespace Offroad.Vehicle.Parts
         public const string TrailerAxle = "axle.trailer";
         public const string TrailerDeck = "plate.trailer_deck";
 
+        // Salvaged from the dead full-size pickup in the field.
+        public const string WheelPickup = "wheel.pickup_31";
+        public const string EnginePickup = "engine.gas_2000_pickup";
+
     }
 
     /// <summary>An engine and the gearbox bolted to it.</summary>
@@ -292,6 +296,31 @@ namespace Offroad.Vehicle.Parts
                     torqueRpm = new[] { 900f, 2000f, 3000f, 3600f, 4500f, 5500f, 6300f },
                     torqueNm = new[] { 55f, 72f, 80f, 82f, 78f, 68f, 55f },
                     idleRpm = 850f, redlineRpm = 6000f, stallRpm = 2200f, stallTorqueRatio = 1.9f, engineBraking = 34f,
+                    gearRatios = new[] { 3.65f, 2.2f, 1.43f, 1.0f, 0.85f },
+                    reverseRatio = 3.8f, finalDrive = 5.13f, lowRangeRatio = 2.1f,
+                },
+                build = PartShapes.RattlerEngine,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.WheelPickup, name = "Pickup wheel, 31 x 10.5", kind = PartKind.Wheel,
+                job = "Rolls on the ground. The tyre decides grip and how deep it sinks.",
+                blurb = "Off a full-size pickup. Huge on a micro: tall and floaty, heavy to spin, rubs the arches.",
+                massKg = 38f, massCenter = new Vector3(0f, 0.4f, 0f), massSize = new Vector3(0.27f, 0.8f, 0.8f),
+                wheel = new WheelStats { tyreSize = 0, tyreTread = 2, pressureKPa = 220f, spinInertia = 2.2f },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.EnginePickup, name = "2.0 L 4-cyl (pickup)", kind = PartKind.Engine,
+                job = "Makes the power. A tired old pickup four: real pull down low, heavy.",
+                blurb = "About 75 hp when it was new. Heavy for a micro, but it pulls.",
+                massKg = 165f, massCenter = new Vector3(0f, 0.05f, -0.1f), massSize = new Vector3(0.6f, 0.55f, 0.9f),
+                engine = new EngineStats
+                {
+                    torqueRpm = new[] { 800f, 1800f, 2600f, 3200f, 4000f, 4800f, 5400f },
+                    torqueNm = new[] { 95f, 125f, 138f, 140f, 132f, 115f, 95f },
+                    idleRpm = 750f, redlineRpm = 5200f, stallRpm = 1800f, stallTorqueRatio = 1.9f, engineBraking = 40f,
                     gearRatios = new[] { 3.65f, 2.2f, 1.43f, 1.0f, 0.85f },
                     reverseRatio = 3.8f, finalDrive = 5.13f, lowRangeRatio = 2.1f,
                 },

@@ -1043,6 +1043,8 @@ namespace Offroad.Garage
             GUI.color = Color.white;
         }
 
+        public static Texture2D NutTexture => Nut;
+        public static Texture2D GlowTexture => Glow;
         static Texture2D nut;
         /// <summary>A little hex nut with a hole, drawn in code.</summary>
         static Texture2D Nut

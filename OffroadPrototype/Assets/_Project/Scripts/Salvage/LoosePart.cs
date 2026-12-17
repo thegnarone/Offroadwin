@@ -1,0 +1,298 @@
+using System;
+using System.Collections.Generic;
+using Offroad.UI;
+using Offroad.Vehicle;
+using Offroad.Vehicle.Parts;
+using Offroad.World;
+using UnityEngine;
+
+namespace Offroad.Salvage
+{
+    /// <summary>
+    /// A part lying loose in the world: a wheel or an engine you unbolted from a wreck. It's a real physics
+    /// object: pick it up and carry it (E), drop it in a truck bed or on a trailer deck, and strap it down
+    /// (hold left click) or it slides about and can fall out. Left at rest on the garage's PARTS IN pad,
+    /// it goes into your parts bin.
+    /// </summary>
+    public class LoosePart : MonoBehaviour
+    {
+        public static readonly List<LoosePart> All = new List<LoosePart>();
+        /// <summary>Something about a part changed that the other players need: spawned, held, strapped, delivered.</summary>
+        public static event Action<LoosePart> Changed;
+
+        public int id;
+        public string partId;
+        public float condition;
+        public Rigidbody Body { get; private set; }
+        public PartSpec Spec => PartCatalog.Get(partId);
+
+        /// <summary>Who's carrying it (a player id), or -1.</summary>
+        public int HeldBy { get; private set; } = -1;
+        /// <summary>The vehicle it's strapped to, or null.</summary>
+        public PickupTruck StrappedTo { get; private set; }
+        /// <summary>Strapping or unstrapping takes a moment: 0..1 towards the other state.</summary>
+        public float strapProgress;
+        /// <summary>The player whose PC moves it (who unbolted it, or last picked it up).</summary>
+        public int owner;
+        /// <summary>Another PC moves it: it follows that PC's reports.</summary>
+        public bool Remote => owner != SalvageHands.LocalPlayer();
+        /// <summary>Where it sits on the vehicle it's strapped to, in that vehicle's space.</summary>
+        public Vector3 strapPos;
+        public Quaternion strapRot = Quaternion.identity;
+        Vector3 netPos; Quaternion netRot = Quaternion.identity; bool hasNet;
+
+        /// <summary>A report from the PC that moves it.</summary>
+        public void SetNetPose(Vector3 pos, Quaternion rot) { netPos = pos; netRot = rot; hasNet = true; }
+        public bool Delivered { get; private set; }
+
+        FixedJoint strapJoint;
+        GameObject straps;
+        float restTime;
+        Bounds localBounds;
+
+        public static int NextId = 1;
+
+        public static LoosePart Spawn(string partId, float condition, GameObject look, Vector3 pos, Quaternion rot, int id = 0)
+        {
+            var spec = PartCatalog.Get(partId);
+            look.name = "Loose: " + (spec != null ? spec.name : partId);
+            look.transform.SetParent(null, true);
+            look.transform.SetPositionAndRotation(pos, rot);
+            var lp = look.AddComponent<LoosePart>();
+            lp.id = id > 0 ? id : (SalvageHands.LocalPlayer() + 1) * 100000 + NextId++;
+            lp.partId = partId;
+            lp.owner = SalvageHands.LocalPlayer();
+            lp.condition = condition;
+            lp.Body = look.GetComponent<Rigidbody>();
+            if (lp.Body == null) lp.Body = look.AddComponent<Rigidbody>();
+            lp.Body.mass = spec != null ? spec.massKg : 30f;
+            lp.Body.interpolation = RigidbodyInterpolation.Interpolate;
+            lp.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            lp.Body.linearDamping = 0.05f;
+            lp.Body.angularDamping = 0.3f;
+            lp.localBounds = LocalBounds(look);
+            return lp;
+        }
+
+        void OnEnable() => All.Add(this);
+        void OnDisable() => All.Remove(this);
+
+        static Bounds LocalBounds(GameObject g)
+        {
+            var b = new Bounds(Vector3.zero, Vector3.zero);
+            bool any = false;
+            foreach (var r in g.GetComponentsInChildren<Renderer>())
+            {
+                foreach (var c in Corners(r.bounds))
+                {
+                    var p = g.transform.InverseTransformPoint(c);
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+                }
+            }
+            return b;
+        }
+
+        static IEnumerable<Vector3> Corners(Bounds b)
+        {
+            for (int i = 0; i < 8; i++)
+                yield return b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+        }
+
+        /// <summary>The middle of the part, for aiming at it.</summary>
+        public Vector3 Centre => transform.TransformPoint(localBounds.center);
+        public float Size => localBounds.extents.magnitude;
+
+        // ------------------------------------------------------------------ carrying
+
+        public void PickUp(int player, bool fromNetwork = false)
+        {
+            if (StrappedTo != null) return;
+            HeldBy = player;
+            if (!fromNetwork) owner = player;
+            if (!fromNetwork) Changed?.Invoke(this);
+        }
+
+        public void Drop(bool fromNetwork = false)
+        {
+            HeldBy = -1;
+            if (!fromNetwork) Changed?.Invoke(this);
+        }
+
+        /// <summary>Carried: chase the point in front of the player, keep upright-ish, don't spin.</summary>
+        public void Carry(Vector3 target, Quaternion facing, float dt)
+        {
+            if (Remote || Body.isKinematic) return;
+            Vector3 v = (target - Centre) / Mathf.Max(dt, 0.005f) * 0.5f;
+            Body.linearVelocity = Vector3.ClampMagnitude(v, 8f);
+            Quaternion want = facing * Quaternion.Inverse(CarryPose);
+            Quaternion delta = want * Quaternion.Inverse(Body.rotation);
+            delta.ToAngleAxis(out float ang, out Vector3 axis);
+            if (ang > 180f) ang -= 360f;
+            Body.angularVelocity = float.IsNaN(axis.x) ? Vector3.zero : axis * (ang * Mathf.Deg2Rad * 6f);
+        }
+
+        /// <summary>How it's held: a wheel upright like you'd roll it, other things flat.</summary>
+        public Quaternion CarryPose => Spec != null && Spec.kind == PartKind.Wheel ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
+
+        // ------------------------------------------------------------------ straps
+
+        /// <summary>The vehicle under the part (in a bed or on a deck), if any.</summary>
+        public PickupTruck VehicleUnder()
+        {
+            var hits = Physics.RaycastAll(Centre + Vector3.up * 0.2f, Vector3.down, localBounds.extents.y + 1.2f, ~0, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (var h in hits)
+            {
+                if (h.collider.transform.IsChildOf(transform)) continue;
+                var rb = h.collider.attachedRigidbody;
+                return rb != null ? rb.GetComponent<PickupTruck>() : null;
+            }
+            return null;
+        }
+
+        public void Strap(PickupTruck truck, bool fromNetwork = false)
+        {
+            if (truck == null || StrappedTo == truck) return;
+            Unstrap(true);
+            StrappedTo = truck;
+            HeldBy = -1;
+            if (!fromNetwork)
+            {
+                owner = SalvageHands.LocalPlayer();
+                strapPos = truck.transform.InverseTransformPoint(transform.position);
+                strapRot = Quaternion.Inverse(truck.transform.rotation) * transform.rotation;
+            }
+            MakeStrapJoint();
+            ShowStraps(true);
+            if (!fromNetwork) Changed?.Invoke(this);
+        }
+
+        public void Unstrap(bool fromNetwork = false)
+        {
+            if (StrappedTo == null) return;
+            StrappedTo = null;
+            if (!fromNetwork) owner = SalvageHands.LocalPlayer();
+            if (strapJoint != null) Destroy(strapJoint);
+            strapJoint = null;
+            ShowStraps(false);
+            if (!fromNetwork) Changed?.Invoke(this);
+        }
+
+        void MakeStrapJoint()
+        {
+            if (StrappedTo == null || Body.isKinematic || strapJoint != null) return;
+            strapJoint = gameObject.AddComponent<FixedJoint>();
+            strapJoint.connectedBody = StrappedTo.Body;
+            strapJoint.breakForce = Mathf.Infinity;
+            strapJoint.enableCollision = false;
+        }
+
+        void ShowStraps(bool on)
+        {
+            if (straps != null) Destroy(straps);
+            straps = null;
+            if (!on) return;
+            straps = new GameObject("Straps");
+            straps.transform.SetParent(transform, false);
+            var e = localBounds.extents;
+            var mat = StrapMaterial;
+            for (int i = 0; i < 2; i++)
+            {
+                float x = localBounds.center.x + (i == 0 ? -0.35f : 0.35f) * e.x;
+                // Over the top and down both sides: a yellow ratchet strap.
+                foreach (var (pos, size) in new[]
+                {
+                    (new Vector3(x, localBounds.max.y + 0.01f, localBounds.center.z), new Vector3(0.05f, 0.012f, e.z * 2f + 0.04f)),
+                    (new Vector3(x, localBounds.center.y, localBounds.max.z + 0.01f), new Vector3(0.05f, e.y * 2f, 0.012f)),
+                    (new Vector3(x, localBounds.center.y, localBounds.min.z - 0.01f), new Vector3(0.05f, e.y * 2f, 0.012f)),
+                })
+                {
+                    var s = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    Destroy(s.GetComponent<Collider>());
+                    s.transform.SetParent(straps.transform, false);
+                    s.transform.localPosition = pos;
+                    s.transform.localScale = size;
+                    s.GetComponent<Renderer>().sharedMaterial = mat;
+                }
+            }
+        }
+
+        static Material strapMat;
+        static Material StrapMaterial
+        {
+            get
+            {
+                if (strapMat != null) return strapMat;
+                var sh = Shader.Find("HDRP/Lit"); if (sh == null) sh = Shader.Find("Standard");
+                strapMat = new Material(sh) { name = "Strap" };
+                strapMat.SetColor("_BaseColor", new Color(0.95f, 0.72f, 0.1f));
+                strapMat.SetFloat("_Smoothness", 0.25f);
+                return strapMat;
+            }
+        }
+
+        // ------------------------------------------------------------------ delivery
+
+        /// <summary>The PARTS IN pad in front of the garage's closed bay, and the garage floor.</summary>
+        public static bool InDropZone(Vector3 p) =>
+            SandboxTown.PartsPad.Contains(new Vector2(p.x, p.z)) || SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z));
+
+        /// <summary>Set by the game: true if this PC's player should be the one to take a delivered part.</summary>
+        public static Func<LoosePart, bool> IsMine = _ => true;
+        public static event Action<LoosePart> DeliveredHere;
+
+        void FixedUpdate()
+        {
+            if (Body == null) return;
+            // Strapped to a truck another PC moves (or one up on the lift): ride along exactly.
+            if (StrappedTo != null && (StrappedTo.Remote || StrappedTo.Body.isKinematic))
+            {
+                if (strapJoint != null) { Destroy(strapJoint); strapJoint = null; }
+                Body.isKinematic = true;
+                Body.MovePosition(StrappedTo.transform.TransformPoint(strapPos));
+                Body.MoveRotation(StrappedTo.transform.rotation * strapRot);
+                return;
+            }
+            // Someone else's: follow their reports.
+            if (Remote)
+            {
+                Body.isKinematic = true;
+                if (hasNet)
+                {
+                    Body.MovePosition(Vector3.Lerp(Body.position, netPos, 0.35f));
+                    Body.MoveRotation(Quaternion.Slerp(Body.rotation, netRot, 0.35f));
+                }
+                return;
+            }
+            if (Body.isKinematic) { Body.isKinematic = false; Body.linearVelocity = Vector3.zero; }
+            if (StrappedTo != null && strapJoint == null) MakeStrapJoint();
+            // Fell through the world: put it back on the ground.
+            if (transform.position.y < -50f) { Body.position += Vector3.up * 80f; Body.linearVelocity = Vector3.zero; }
+            if (HeldBy < 0 && StrappedTo == null && !Delivered && InDropZone(Centre) && Body.linearVelocity.sqrMagnitude < 0.09f)
+            {
+                restTime += Time.fixedDeltaTime;
+                if (restTime > 1f && IsMine(this)) Deliver();
+            }
+            else restTime = 0f;
+        }
+
+        /// <summary>Into the parts bin (this PC's), and gone from the world.</summary>
+        public void Deliver()
+        {
+            if (Delivered) return;
+            Delivered = true;
+            Offroad.Garage.PartsBin.Put(partId, condition);
+            Notice.Show($"{Spec?.name ?? partId} ({VehiclePart.Describe(condition)}) is in your parts bin");
+            DeliveredHere?.Invoke(this);
+            Changed?.Invoke(this);
+            Destroy(gameObject);
+        }
+
+        /// <summary>Another PC delivered it: just take it away.</summary>
+        public void Vanish()
+        {
+            Delivered = true;
+            Destroy(gameObject);
+        }
+    }
+}

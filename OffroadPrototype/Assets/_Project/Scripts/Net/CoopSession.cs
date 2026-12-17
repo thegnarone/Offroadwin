@@ -132,6 +132,7 @@ namespace Offroad.Net
             TearDownWinchSync();
             GarageBuilder.Rebuilt -= OnRebuilt;
             TrailerHitch.Changed -= OnHitchChanged;
+            TearDownSalvageSync();
             EarthAnchor.Changed -= OnAnchorChanged;
             if (Mode != Role.Off) Leave();
             if (Instance == this) Instance = null;
@@ -176,6 +177,7 @@ namespace Offroad.Net
             trucks.Clear();
             if (FindObjectsByType<PickupTruck>().Length == 0) return;
             Vehicle.Parts.StarterTrucks.EnsureTrailers();
+            Salvage.Wreck.EnsureAll();
             for (int i = 0; i < MaxPlayers && i < Vehicle.Parts.StarterTrucks.Trucks.Length; i++)
             {
                 var t = Vehicle.Parts.StarterTrucks.Ensure(i);
@@ -353,6 +355,7 @@ namespace Offroad.Net
             net.ServerManager.Broadcast(conn, new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
             SendWinchesTo(conn);
             SendBuildsTo(conn);
+            SendSalvageTo(conn);
             Debug.Log($"[Coop] player {conn.ClientId} joined{(own ? " (host)" : $", sent {count} ground changes")}");
         }
 
@@ -596,6 +599,7 @@ namespace Offroad.Net
                     bool moving = body.linearVelocity.sqrMagnitude > 0.0025f || body.angularVelocity.sqrMagnitude > 0.0025f;
                     if (moving || EffectiveDriver(drivers, i) == myId || slowTick) net.ClientManager.Broadcast(StateOf(i), Channel.Unreliable);
                 }
+            SendPartPoses();
             SoftBumps();
             StepPuppets();
         }
@@ -843,7 +847,33 @@ namespace Offroad.Net
                     Debug.Log($"[NetTest] {role} trailer t={s + 1}: Trailer 1 {(trailer.Remote ? "shown" : "simulated")} at ({trailer.transform.position.x:0.0}, {trailer.transform.position.z:0.0}) towed by {(hitch.TowedBy != null ? hitch.TowedBy.name : "nobody")}");
                 if (s == 3 && role == "host") { input.ScriptThrottle = 0f; input.ScriptBrake = 1f; }
             }
-            yield return new WaitForSeconds(4f);
+
+            // Salvage: the host takes a wheel off the wreck and carries it 4 m; the joiner should see it go
+            // and follow. Then the host leaves it on the PARTS IN pad and it vanishes on both.
+            var wreck = Salvage.Wreck.All.Count > 0 ? Salvage.Wreck.All[0] : null;
+            Salvage.LoosePart wheel = null;
+            if (role == "host" && wreck != null)
+            {
+                wheel = wreck.Work(0, -1, 10f, 1f);
+                yield return new WaitForSeconds(1f);
+                wheel.PickUp(myId);
+                Vector3 to = wheel.Centre + Vector3.right * 4f + Vector3.up * 0.6f;
+                for (float t = 0f; t < 2f; t += Time.fixedDeltaTime) { wheel.Carry(to, Quaternion.identity, Time.fixedDeltaTime); yield return new WaitForFixedUpdate(); }
+                wheel.Drop();
+            }
+            else yield return new WaitForSeconds(3.2f);
+            yield return new WaitForSeconds(1.5f);
+            foreach (var lp in Salvage.LoosePart.All)
+                Debug.Log($"[NetTest] {role}: loose part {lp.id} {lp.Spec?.name} at ({lp.Centre.x:0.0}, {lp.Centre.y:0.0}, {lp.Centre.z:0.0}) owner {lp.owner} {(lp.Remote ? "shown" : "simulated")}");
+            if (wreck != null) Debug.Log($"[NetTest] {role}: wreck wheel 0 {(wreck.points[0].Removed ? "is off" : "still on")}");
+            if (role == "host" && wheel != null)
+            {
+                Vector3 pad = new Vector3(World.SandboxTown.PartsPad.center.x, World.SandboxTown.Ground + 0.6f, World.SandboxTown.PartsPad.center.y);
+                wheel.Body.position = pad; wheel.transform.position = pad; wheel.Body.linearVelocity = Vector3.zero;
+            }
+            yield return new WaitForSeconds(role == "join" ? 9f : 5f);
+            Debug.Log($"[NetTest] {role}: loose parts left {Salvage.LoosePart.All.Count}, pickup wheels in my bin {Garage.PartsBin.Count(Vehicle.Parts.PartIds.WheelPickup)}, part msgs sent {PartsSent} got {PartsGot} relayed {PartsRelayed}");
+            yield return new WaitForSeconds(2f);
             Debug.Log($"[NetTest] {role}: done");
             Application.Quit();
         }

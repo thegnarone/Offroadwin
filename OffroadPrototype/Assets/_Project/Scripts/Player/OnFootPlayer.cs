@@ -10,6 +10,8 @@ namespace Offroad.Player
     [RequireComponent(typeof(CharacterController))]
     public class OnFootPlayer : MonoBehaviour
     {
+        /// <summary>Slows you down while carrying something heavy (1 = normal).</summary>
+        public static float SpeedScale = 1f;
         public float walkSpeed = 4.5f;
         public float sprintSpeed = 8f;
         [Tooltip("How high a jump goes, metres.")]
@@ -50,7 +52,7 @@ namespace Offroad.Player
             Vector2 stick = input.Move;
             Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized : transform.forward;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
-            Vector3 wish = (fwd * stick.y + right * stick.x) * (input.Sprint ? sprintSpeed : walkSpeed);
+            Vector3 wish = (fwd * stick.y + right * stick.x) * (input.Sprint ? sprintSpeed : walkSpeed) * SpeedScale;
 
             Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
             flat = Vector3.MoveTowards(flat, wish, acceleration * (body.isGrounded ? 1f : 0.3f) * walkSpeed * dt);

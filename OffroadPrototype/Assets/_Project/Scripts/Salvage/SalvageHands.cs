@@ -1,0 +1,271 @@
+using System;
+using Offroad.Garage;
+using Offroad.Player;
+using Offroad.UI;
+using Offroad.Vehicle.Parts;
+using UnityEngine;
+
+namespace Offroad.Salvage
+{
+    /// <summary>
+    /// Your hands on foot. Look at a wreck's wheel or engine and hold left click to unbolt it; look at a loose
+    /// part and press E to pick it up (E again puts it down); hold left click on a part sitting in a truck bed
+    /// or on a trailer deck to strap it down (or undo the straps). Heavy things slow you right down.
+    /// </summary>
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public partial class SalvageHands : MonoBehaviour
+    {
+        public static SalvageHands Instance { get; private set; }
+        /// <summary>This PC's player id in co-op (0 alone).</summary>
+        public static Func<int> LocalPlayer = () => 0;
+
+        public const float Reach = 2.6f;
+        public const float StrapSeconds = 1.5f;
+
+        public LoosePart Carrying { get; private set; }
+        // What you're looking at: a wreck point, or a loose part.
+        Wreck aimWreck; int aimPoint = -1;
+        LoosePart aimPart;
+        bool working;
+        CharacterController cc;
+
+        public static void EnsureExists()
+        {
+            if (Instance != null) return;
+            Instance = new GameObject("SalvageHands").AddComponent<SalvageHands>();
+            VehicleSwitcher.OnFootInteract = () => Instance != null && Instance.Interact();
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            OnFootPlayer.SpeedScale = 1f;
+        }
+
+        static OnFootPlayer Me
+        {
+            get
+            {
+                var sw = VehicleSwitcher.Instance;
+                return sw != null && sw.OnFoot && sw.player != null && sw.player.gameObject.activeInHierarchy ? sw.player : null;
+            }
+        }
+
+        void Update()
+        {
+            var me = Me;
+            if (me == null || GarageBuilder.Open)
+            {
+                if (Carrying != null) PutDown();
+                aimWreck = null; aimPart = null; working = false;
+                return;
+            }
+            if (Carrying != null && (Carrying == null || Carrying.Delivered || Carrying.HeldBy != LocalPlayer())) Carrying = null;
+            Aim(me);
+
+            var input = InputReader.Instance;
+            var tool = FindTool();
+            working = false;
+            if (input == null || (tool != null && tool.Active) || Carrying != null) return;
+            if (!input.Primary) { if (aimPart != null && aimPart.strapProgress < 1f) aimPart.strapProgress = 0f; return; }
+            float dt = Time.deltaTime;
+            if (aimWreck != null && aimPoint >= 0)
+            {
+                working = true;
+                var lp = aimWreck.Work(aimPoint, -1, dt, BoltTuning.Speed(HandTool.Wrench));
+                if (lp != null) Notice.Show($"{lp.Spec?.name} is off ({VehiclePart.Describe(lp.condition)}). E to pick it up.");
+            }
+            else if (aimPart != null && aimPart.HeldBy < 0)
+            {
+                var truck = aimPart.StrappedTo != null ? aimPart.StrappedTo : aimPart.VehicleUnder();
+                if (truck == null) return;
+                working = true;
+                aimPart.strapProgress += dt / StrapSeconds;
+                if (aimPart.strapProgress >= 1f)
+                {
+                    aimPart.strapProgress = 0f;
+                    if (aimPart.StrappedTo != null) { aimPart.Unstrap(); Notice.Show("Straps off"); }
+                    else { aimPart.Strap(truck); Notice.Show($"Strapped down on the {truck.displayName}"); }
+                }
+            }
+        }
+
+        static TerrainTool FindTool() => toolCache != null ? toolCache : toolCache = FindAnyObjectByType<TerrainTool>();
+        static TerrainTool toolCache;
+
+        void FixedUpdate()
+        {
+            var me = Me;
+            if (Carrying == null || me == null) { OnFootPlayer.SpeedScale = 1f; return; }
+            var spec = Carrying.Spec;
+            float mass = spec != null ? spec.massKg : 30f;
+            OnFootPlayer.SpeedScale = Mathf.Clamp(1f - mass / 220f, 0.3f, 1f);
+            bool heavy = mass > 80f;
+            Vector3 fwd = me.transform.forward;
+            Vector3 target = me.transform.position + fwd * (0.75f + Carrying.Size * 0.6f) + Vector3.up * (heavy ? 0.55f : 1.0f);
+            Carrying.Carry(target, Quaternion.LookRotation(fwd, Vector3.up), Time.fixedDeltaTime);
+            // Dropped it (it snagged on something and got left behind): let go.
+            if (Vector3.Distance(Carrying.Centre, target) > 2.5f) PutDown();
+        }
+
+        /// <summary>The wreck point or loose part nearest where the camera looks, within reach of the player.</summary>
+        void Aim(OnFootPlayer me)
+        {
+            aimWreck = null; aimPoint = -1; aimPart = null;
+            var cam = Camera.main;
+            if (cam == null) return;
+            Vector3 body = me.transform.position + Vector3.up * 1f;
+            Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+            float best = 0.9f;
+            float Score(Vector3 p)
+            {
+                if (Vector3.Distance(p, body) > Reach) return float.MaxValue;
+                Vector3 to = p - ray.origin;
+                float along = Vector3.Dot(to, ray.direction);
+                if (along < 0f) return float.MaxValue;
+                // How far off the camera's line, plus a little for distance from you.
+                return Vector3.Cross(ray.direction, to).magnitude + Vector3.Distance(p, body) * 0.15f;
+            }
+            foreach (var w in Wreck.All)
+                for (int i = 0; i < w.points.Count; i++)
+                {
+                    if (w.points[i].Removed) continue;
+                    float s = Score(w.WorldPoint(i));
+                    if (s < best) { best = s; aimWreck = w; aimPoint = i; }
+                }
+            foreach (var lp in LoosePart.All)
+            {
+                if (lp == Carrying || lp.Delivered || (lp.HeldBy >= 0 && lp.HeldBy != LocalPlayer())) continue;
+                float s = Score(lp.Centre) - lp.Size * 0.3f;
+                if (s < best) { best = s; aimWreck = null; aimPoint = -1; aimPart = lp; }
+            }
+        }
+
+        /// <summary>E on foot: put down what you carry, or pick up what you look at. True if E was used here.</summary>
+        bool Interact()
+        {
+            if (Me == null) return false;
+            if (Carrying != null) { PutDown(); return true; }
+            if (aimPart == null) return false;
+            if (aimPart.StrappedTo != null) { Notice.Show("It's strapped down: hold left click to undo the straps"); return true; }
+            if (aimPart.Remote && aimPart.HeldBy >= 0) return true;
+            PickUp(aimPart);
+            return true;
+        }
+
+        public void PickUp(LoosePart lp)
+        {
+            Carrying = lp;
+            lp.PickUp(LocalPlayer());
+            Ignore(lp, true);
+            float mass = lp.Spec != null ? lp.Spec.massKg : 30f;
+            Notice.Show(mass > 80f ? $"Heavy: you can just about drag the {lp.Spec?.name}. E to put it down." : $"Carrying the {lp.Spec?.name}. E to put it down.");
+        }
+
+        public void PutDown()
+        {
+            var lp = Carrying;
+            Carrying = null;
+            OnFootPlayer.SpeedScale = 1f;
+            if (lp == null) return;
+            Ignore(lp, false);
+            lp.Drop();
+            if (!lp.Remote && lp.Body != null) lp.Body.linearVelocity *= 0.3f;
+        }
+
+        void Ignore(LoosePart lp, bool on)
+        {
+            var me = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.player : null;
+            if (me == null) return;
+            cc ??= me.GetComponent<CharacterController>();
+            if (cc == null) return;
+            foreach (var c in lp.GetComponentsInChildren<Collider>()) if (c != null) Physics.IgnoreCollision(cc, c, on);
+        }
+
+        // ------------------------------------------------------------------ screen
+
+        GUIStyle box, bold;
+
+        void OnGUI()
+        {
+            if (Me == null || GarageBuilder.Open) return;
+            if (box == null)
+            {
+                box = new GUIStyle(GUI.skin.box) { fontSize = 15, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+                box.normal.textColor = Color.white;
+                bold = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter };
+                bold.normal.textColor = Color.white;
+            }
+            var cam = Camera.main;
+            string text = null;
+            float bar = -1f;
+            if (Carrying != null)
+            {
+                var truck = Carrying.VehicleUnder();
+                text = $"Carrying: {Carrying.Spec?.name}.   E  put it down" + (truck != null ? $" in the {truck.displayName}" : "") +
+                       (LoosePart.InDropZone(Carrying.Centre) ? "   (on the PARTS IN pad: it goes in your bin)" : "");
+            }
+            else if (aimWreck != null)
+            {
+                var pt = aimWreck.points[aimPoint];
+                var spec = PartCatalog.Get(pt.partId);
+                text = $"{spec?.name}  ({VehiclePart.Describe(pt.condition)})\nHold left click: unbolt it";
+                bar = pt.progress;
+                if (cam != null) Nuts(cam, aimWreck.WorldPoint(aimPoint), pt.progress);
+            }
+            else if (aimPart != null)
+            {
+                var spec = aimPart.Spec;
+                var under = aimPart.StrappedTo != null ? aimPart.StrappedTo : aimPart.VehicleUnder();
+                string what = aimPart.StrappedTo != null ? "Strapped down.   Hold left click: undo the straps"
+                            : under != null ? $"E  pick it up.   Hold left click: strap it down to the {under.displayName}"
+                            : "E  pick it up.   Take it to the PARTS IN pad at the garage";
+                text = $"{spec?.name}  ({VehiclePart.Describe(aimPart.condition)})\n{what}";
+                if (aimPart.strapProgress > 0f) bar = aimPart.strapProgress;
+                if (cam != null) Dot(cam, aimPart.Centre);
+            }
+            if (text == null) return;
+            float w = 560f, h = 52f, x = (Screen.width - w) * 0.5f, y = Screen.height * 0.62f;
+            GUI.Box(new Rect(x, y, w, h), text, box);
+            if (bar >= 0f)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.2f);
+                GUI.DrawTexture(new Rect(x + 40, y + h + 4, w - 80, 8), Texture2D.whiteTexture);
+                GUI.color = new Color(1f, 0.7f, 0.2f);
+                GUI.DrawTexture(new Rect(x + 40, y + h + 4, (w - 80) * Mathf.Clamp01(bar), 8), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
+        }
+
+        static void Dot(Camera cam, Vector3 at)
+        {
+            Vector3 s = cam.WorldToScreenPoint(at);
+            if (s.z <= 0f) return;
+            GUI.color = new Color(0.4f, 0.9f, 1f, 0.9f);
+            GUI.DrawTexture(new Rect(s.x - 14f, Screen.height - s.y - 14f, 28f, 28f), GarageBuilder.GlowTexture);
+            GUI.color = Color.white;
+        }
+
+        /// <summary>The nuts ringed round the point: each spins out and fades as it comes off.</summary>
+        void Nuts(Camera cam, Vector3 at, float progress)
+        {
+            Vector3 s = cam.WorldToScreenPoint(at);
+            if (s.z <= 0f) return;
+            Vector2 c = new Vector2(s.x, Screen.height - s.y);
+            int n = Mathf.Max(1, BoltTuning.NutsPerPart);
+            for (int k = 0; k < n; k++)
+            {
+                float f = Mathf.Clamp01(progress * n - k);
+                bool turning = working && f > 0f && f < 1f;
+                Vector2 p = c + new Vector2(Mathf.Cos(k * Mathf.PI * 2f / n), Mathf.Sin(k * Mathf.PI * 2f / n)) * (16f + (1f - f) * 24f);
+                float size = 14f + (turning ? 4f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 20f)) : 0f);
+                GUI.color = new Color(Mathf.Lerp(1f, 0.6f, f), Mathf.Lerp(0.45f, 0.95f, f), 0.3f, Mathf.Lerp(0.25f, 1f, f));
+                var m = GUI.matrix;
+                GUIUtility.RotateAroundPivot(turning ? -Time.unscaledTime * 720f : k * 15f, p);
+                GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), GarageBuilder.NutTexture);
+                GUI.matrix = m;
+            }
+            GUI.color = Color.white;
+        }
+    }
+}

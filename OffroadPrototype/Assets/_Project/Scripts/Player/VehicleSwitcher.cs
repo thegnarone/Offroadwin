@@ -55,6 +55,7 @@ namespace Offroad.Player
         void Start()
         {
             Offroad.Garage.GarageBuilder.EnsureExists();
+            Offroad.Salvage.SalvageHands.EnsureExists();
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
@@ -78,6 +79,7 @@ namespace Offroad.Player
             if (input == null || Busy) return;
             if (!OnFoot && input.HitchPressed) ToggleHitch(Current);
             if (!input.InteractPressed) return;
+            if (OnFoot && OnFootInteract != null && OnFootInteract()) return;   // salvage: pick up / put down
             if (!OnFoot) GetOut();
             else if (InReach != null && InReach.isTrailer)
             {
@@ -86,6 +88,9 @@ namespace Offroad.Player
             }
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
         }
+
+        /// <summary>Asked first when E is pressed on foot (carrying parts); true means it used the press.</summary>
+        public static Func<bool> OnFootInteract;
 
         /// <summary>Something else has the controls (the garage build mode): E and X do nothing.</summary>
         public static bool Busy;
@@ -207,6 +212,7 @@ namespace Offroad.Player
             // Players start in an old micro truck; the pickups stay on the map.
             Offroad.Vehicle.Parts.StarterTrucks.Ensure(0);
             Offroad.Vehicle.Parts.StarterTrucks.EnsureTrailers();
+            Offroad.Salvage.Wreck.EnsureAll();
 
             Material skin = CopyOf(main.gameObject, "TruckPaint", new Color(0.85f, 0.66f, 0.52f));
             Material clothes = CopyOf(main.gameObject, "TruckPaint", new Color(0.9f, 0.45f, 0.08f));

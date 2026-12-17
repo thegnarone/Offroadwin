@@ -16,6 +16,10 @@ namespace Offroad.World
         public const float LiftX = 658f, LiftZ = 524f, Ground = SandboxLayout.Base;
         /// <summary>The bay a vehicle has to be in to go up on the lift.</summary>
         public static readonly Rect LiftBay = new Rect(655.5f, 517f, 5f, 12.5f);
+        /// <summary>Salvage left at rest here goes into the parts bin: in front of the closed right bay.</summary>
+        public static readonly Rect PartsPad = Rect.MinMaxRect(664.5f, 508.5f, 671.5f, 515.4f);
+        /// <summary>Inside the garage shed (salvage dropped in here counts too).</summary>
+        public static readonly Rect GarageFloor = Rect.MinMaxRect(652.3f, 516.3f, 675.7f, 531.7f);
 
         static Transform root;
         static Material siding, roofMetal, concrete, brick, cream, teal, glass, dark, red, white, yellow, lineWhite, pole, wood, rubber, rollDoor, green;
@@ -42,6 +46,7 @@ namespace Offroad.World
             MapPoints.AddTeleport(town, "Parts shop", 722f, 508f, N);
             MapPoints.AddTeleport(town, "Fuel station", 671f, 495f, S);
             MapPoints.AddTeleport(town, "Diner", 738f, 492f, S);
+            MapPoints.AddTeleport(town, "Wreck by the east road (salvage)", 786f, 505f, E);
             MapPoints.AddArea("Town", "Small crossroads town. Flat pavement all round: easy going for a small truck.",
                               SandboxLayout.TownX - SandboxLayout.TownHalf, SandboxLayout.TownZ - SandboxLayout.TownHalf,
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
@@ -86,6 +91,10 @@ namespace Offroad.World
             }
             Wall(g, LiftX - 1.1f, LiftX + 1.1f, LiftZ - 2.6f, LiftZ + 2.6f, 0f, 0.025f, yellow, collide: false);
             Wall(g, LiftX - 1.0f, LiftX + 1.0f, LiftZ - 2.5f, LiftZ + 2.5f, 0f, 0.03f, dark, collide: false);
+            // PARTS IN pad out front of the closed bay: drop salvage here and it goes in the parts bin.
+            Wall(g, PartsPad.xMin, PartsPad.xMax, PartsPad.yMin, PartsPad.yMax, 0f, 0.028f, yellow, collide: false);
+            Wall(g, PartsPad.xMin + 0.15f, PartsPad.xMax - 0.15f, PartsPad.yMin + 0.15f, PartsPad.yMax - 0.15f, 0f, 0.032f, concrete, collide: false);
+            Sign(g, "PARTS IN", new Vector3(668f, G + 3.4f, z0 - 0.05f), 3.4f, S180: false, ink: new Color(0.12f, 0.1f, 0.05f), board: new Color(0.98f, 0.78f, 0.15f));
             // Floor inside is a little darker concrete.
             Wall(g, x0 + t, x1 - t, z0 + t, z1 - t, -0.05f, 0.02f, concrete, collide: false);
         }

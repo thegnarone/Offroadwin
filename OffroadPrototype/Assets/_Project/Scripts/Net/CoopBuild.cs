@@ -41,6 +41,7 @@ namespace Offroad.Net
 
         void SetUpBuildSync(FishNet.Managing.Server.ServerManager server, FishNet.Managing.Client.ClientManager client)
         {
+            SetUpSalvageSync(server, client);
             server.RegisterBroadcast<BuildMsg>(ServerBuild);
             server.RegisterBroadcast<RigMsg>(ServerRig);
             client.RegisterBroadcast<BuildMsg>(ClientBuild);
