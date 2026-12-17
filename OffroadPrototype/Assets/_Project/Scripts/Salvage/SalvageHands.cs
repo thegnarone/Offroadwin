@@ -90,6 +90,17 @@ namespace Offroad.Salvage
             }
         }
 
+        /// <summary>What your person is doing, for the animation (and the other players).</summary>
+        void LateUpdate()
+        {
+            var me = Me;
+            if (me == null || me.Look == null) return;
+            var input = InputReader.Instance;
+            var tool = FindTool();
+            bool digging = tool != null && tool.Active && input != null && (input.Primary || input.Secondary);
+            me.Look.action = Carrying != null ? Mannequin.Action.Carry : working || digging ? Mannequin.Action.Work : Mannequin.Action.None;
+        }
+
         static TerrainTool FindTool() => toolCache != null ? toolCache : toolCache = FindAnyObjectByType<TerrainTool>();
         static TerrainTool toolCache;
 

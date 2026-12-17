@@ -45,6 +45,9 @@ namespace Offroad.Net
         public sbyte Truck;
         public Vector3 Position;
         public float Yaw;
+        /// <summary>What they are doing on foot (Mannequin.Action: carrying, working).</summary>
+        public byte Action;
+        public bool Grounded;
     }
 
     /// <summary>"May I drive this truck?" or "I got out".</summary>

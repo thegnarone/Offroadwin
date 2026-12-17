@@ -16,6 +16,7 @@ namespace Offroad.Net
         Vector3 target;
         float targetYaw;
         GameObject look;
+        Offroad.Player.Mannequin person;
 
         static readonly Color[] Colours =
         {
@@ -32,11 +33,7 @@ namespace Offroad.Net
             p.Id = id;
             p.look = new GameObject("Look");
             p.look.transform.SetParent(go.transform, false);
-            var clothes = Material(ColourOf(id));
-            var skin = Material(new Color(0.85f, 0.66f, 0.52f));
-            Part(p.look, PrimitiveType.Capsule, new Vector3(0f, 0.75f, 0f), new Vector3(0.6f, 0.62f, 0.45f), clothes);
-            Part(p.look, PrimitiveType.Sphere, new Vector3(0f, 1.58f, 0f), new Vector3(0.32f, 0.36f, 0.32f), skin);
-            Part(p.look, PrimitiveType.Cube, new Vector3(0f, 1.62f, 0.15f), new Vector3(0.22f, 0.08f, 0.08f), clothes);
+            p.person = Offroad.Player.Mannequin.Build(p.look.transform, ColourOf(id));
             return p;
         }
 
@@ -69,6 +66,7 @@ namespace Offroad.Net
             targetYaw = msg.Yaw;
             if (!placed || !OnFoot) { transform.SetPositionAndRotation(target, Quaternion.Euler(0f, targetYaw, 0f)); placed = true; }
             look.SetActive(OnFoot);
+            if (person != null) { person.action = (Offroad.Player.Mannequin.Action)msg.Action; person.grounded = msg.Grounded; }
         }
 
         void Update()

@@ -12,6 +12,8 @@ namespace Offroad.Player
     {
         /// <summary>Slows you down while carrying something heavy (1 = normal).</summary>
         public static float SpeedScale = 1f;
+        /// <summary>The person you see (animated from how you move; its action is set by what you're doing).</summary>
+        public Mannequin Look;
         public float walkSpeed = 4.5f;
         public float sprintSpeed = 8f;
         [Tooltip("How high a jump goes, metres.")]
@@ -66,6 +68,7 @@ namespace Offroad.Player
             else velocity.y -= gravity * dt;
 
             body.Move(velocity * dt);
+            if (Look != null) Look.grounded = body.isGrounded;
 
             if (wish.sqrMagnitude > 0.01f)
             {
@@ -85,10 +88,10 @@ namespace Offroad.Player
             cc.slopeLimit = 50f;
             cc.stepOffset = 0.4f;
 
-            Part(go, PrimitiveType.Capsule, new Vector3(0f, 0.75f, 0f), new Vector3(0.6f, 0.62f, 0.45f), clothes);  // body
-            Part(go, PrimitiveType.Sphere, new Vector3(0f, 1.58f, 0f), new Vector3(0.32f, 0.36f, 0.32f), skin);      // head
-            Part(go, PrimitiveType.Cube, new Vector3(0f, 1.62f, 0.15f), new Vector3(0.22f, 0.08f, 0.08f), clothes); // shows which way you face
-            return go.AddComponent<OnFootPlayer>();
+            var p = go.AddComponent<OnFootPlayer>();
+            Color overalls = clothes != null && clothes.HasProperty("_BaseColor") ? clothes.GetColor("_BaseColor") : new Color(0.9f, 0.45f, 0.08f);
+            p.Look = Mannequin.Build(go.transform, overalls);
+            return p;
         }
 
         static void Part(GameObject parent, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat)

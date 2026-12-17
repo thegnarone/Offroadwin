@@ -661,6 +661,8 @@ namespace Offroad.Net
                     Truck = (sbyte)(onFoot ? -1 : trucks.IndexOf(sw.Current)),
                     Position = where.position,
                     Yaw = where.eulerAngles.y,
+                    Action = (byte)(onFoot && sw.player.Look != null ? sw.player.Look.action : 0),
+                    Grounded = !onFoot || sw.player.Look == null || sw.player.Look.grounded,
                 }, Channel.Unreliable);
             }
 
