@@ -17,7 +17,7 @@ namespace Offroad.Player
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
-        InputAction winch, reelIn, reelOut;
+        InputAction winch, reelIn, reelOut, zoomPad;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
 
@@ -25,6 +25,8 @@ namespace Offroad.Player
         public static string DeviceChoice = "";
         /// <summary>True when the last control used was a controller (the dig tool then aims ahead of you instead of at the mouse).</summary>
         public bool UsingPad { get; private set; }
+        /// <summary>The controller in use is a plain joystick (such as the 8BitDo Lite 2 in D mode) rather than an Xbox-style pad.</summary>
+        public bool UsingJoystick { get; private set; }
         /// <summary>The controller this window reads, for the HUD ("none" if not found).</summary>
         public string PadName
         {
@@ -59,7 +61,7 @@ namespace Offroad.Player
             if (v.magnitude < 0.2f) return Vector2.zero;
             return v * 3f;
         }
-        public float Zoom => zoom.ReadValue<float>();
+        public float Zoom => zoom.ReadValue<float>() + zoomPad.ReadValue<float>() * Mathf.Min(Time.unscaledDeltaTime, 0.05f) * 1.4f;
         public bool Primary => primary.IsPressed();
         public bool Secondary => secondary.IsPressed();
         public Vector2 Pointer => pointer.ReadValue<Vector2>();
@@ -124,7 +126,9 @@ namespace Offroad.Player
 
             zoom = map.AddAction("Zoom");
             zoom.AddBinding("<Mouse>/scroll/y").WithProcessor("scale(factor=0.01)");
-            zoom.AddCompositeBinding("1DAxis").With("Negative", "<Gamepad>/dpad/down").With("Positive", "<Gamepad>/dpad/up");
+            // Controllers zoom while the d-pad is held, a little each frame (a step per frame flew straight to the end).
+            zoomPad = map.AddAction("ZoomPad");
+            zoomPad.AddCompositeBinding("1DAxis").With("Negative", "<Gamepad>/dpad/down").With("Positive", "<Gamepad>/dpad/up");
 
             primary = map.AddAction("Primary", binding: "<Mouse>/leftButton");
             secondary = map.AddAction("Secondary", binding: "<Mouse>/rightButton");
@@ -169,14 +173,15 @@ namespace Offroad.Player
             debug.AddBinding("<Gamepad>/dpad/left");
             // Controllers Unity doesn't know as a gamepad (the 8BitDo Lite 2 in D mode shows up as a plain
             // "joystick"): buttons by their number. Checked on Kyle's Lite 2: left stick = stick, right stick =
-            // z/rz, d-pad = hat, A 1, B 2, X 4, Y 5, L 7, R 8, ZL 9, ZR 10, minus 11, plus 12, stick clicks 14/15.
+            // z/rz, d-pad = hat, A "trigger" (Unity's name for button 1), B 2, X 4, Y 5, L 7, R 8, ZL 9, ZR 10, minus 11, plus 12, stick clicks 14/15.
             steer.AddBinding("<Joystick>/stick/x");
             move.AddBinding("<Joystick>/stick");
             throttle.AddBinding("<Joystick>/button10");
             brake.AddBinding("<Joystick>/button9");
             handbrake.AddBinding("<Joystick>/button2");
             jump.AddBinding("<Joystick>/button2");
-            interact.AddBinding("<Joystick>/button1");
+            // Unity calls a plain joystick's first button "trigger" (there is no button1): on the Lite 2 that is A.
+            interact.AddBinding("<Joystick>/trigger");
             driveMode.AddBinding("<Joystick>/button4");
             locker.AddBinding("<Joystick>/button5");
             reset.AddBinding("<Joystick>/button11");
@@ -187,7 +192,7 @@ namespace Offroad.Player
             secondary.AddBinding("<Joystick>/button7");
             fillMaterial.AddBinding("<Joystick>/hat/right");
             debug.AddBinding("<Joystick>/hat/left");
-            zoom.AddCompositeBinding("1DAxis").With("Negative", "<Joystick>/hat/down").With("Positive", "<Joystick>/hat/up");
+            zoomPad.AddCompositeBinding("1DAxis").With("Negative", "<Joystick>/hat/down").With("Positive", "<Joystick>/hat/up");
             lookPadX = map.AddAction("LookPadX", binding: "<Joystick>/z");
             lookPadY = map.AddAction("LookPadY", binding: "<Joystick>/rz");
 
@@ -201,11 +206,19 @@ namespace Offroad.Player
             menuNextTab = map.AddAction("MenuNextTab", binding: "<Gamepad>/rightShoulder");
             menuUp.AddBinding("<Joystick>/hat/up"); menuDown.AddBinding("<Joystick>/hat/down");
             menuLeft.AddBinding("<Joystick>/hat/left"); menuRight.AddBinding("<Joystick>/hat/right");
-            menuPick.AddBinding("<Joystick>/button1");
+            menuPick.AddBinding("<Joystick>/trigger");
             menuPrevTab.AddBinding("<Joystick>/button7"); menuNextTab.AddBinding("<Joystick>/button8");
 
             ApplyDeviceChoice();
             InputSystem.onDeviceChange += OnDeviceChange;
+            if (DeviceChoice == "gamepad")
+            {
+                // The controller window shows controller buttons from the start.
+                UsingPad = true;
+                bool xbox = false, plain = false;
+                foreach (var d in InputSystem.devices) { xbox |= d is Gamepad; plain |= d is Joystick; }
+                UsingJoystick = plain && !xbox;
+            }
             foreach (var d in InputSystem.devices) LogDevice(d);
             map.Enable();
         }
@@ -264,7 +277,10 @@ namespace Offroad.Player
 
             foreach (var a in map.actions)
                 if (a.WasPerformedThisFrame() && a.activeControl != null && a != pointer && a != look)
+                {
                     UsingPad = a.activeControl.device is Gamepad || a.activeControl.device is Joystick;
+                    if (UsingPad) UsingJoystick = a.activeControl.device is Joystick;
+                }
             if (look.activeControl != null && look.activeControl.device is Mouse && look.ReadValue<Vector2>().sqrMagnitude > 4f) UsingPad = false;
         }
 

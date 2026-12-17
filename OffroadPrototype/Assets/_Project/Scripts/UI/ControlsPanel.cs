@@ -1,0 +1,82 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Offroad.UI
+{
+    /// <summary>
+    /// A small list of controls in the bottom-right corner. It shows only what works right now (driving,
+    /// on foot, winch hooked, dig tool on) and names the buttons of whatever the player is using:
+    /// keyboard and mouse, an Xbox-style controller, or a plain controller such as the 8BitDo Lite 2.
+    /// </summary>
+    public static class ControlsPanel
+    {
+        public enum Device { Keyboard, Xbox, EightBitDo }
+        public enum Mode { Driving, OnFoot }
+
+        static GUIStyle box, key, act, title;
+        static readonly List<(string key, string action)> rows = new List<(string, string)>();
+
+        static string K(Device d, string keyboard, string xbox, string eightBitDo) =>
+            d == Device.Keyboard ? keyboard : d == Device.Xbox ? xbox : eightBitDo;
+
+        public static void Draw(Mode mode, Device d, bool winchHooked, bool toolOn)
+        {
+            rows.Clear();
+            if (mode == Mode.Driving)
+            {
+                Row(K(d, "W / S", "RT / LT", "ZR / ZL"), "gas / brake (hold brake to reverse)");
+                Row(K(d, "A / D", "Left stick", "Left stick"), "steer");
+                Row(K(d, "Space", "A", "B"), "handbrake");
+                Row(K(d, "Q", "Y", "X"), "2H > 4H > 4L");
+                Row(K(d, "L", "X", "Y"), "rear locker");
+                Row(K(d, "E", "B", "A"), "get out");
+                Row(K(d, "R", "Left stick click", "Left stick click"), winchHooked ? "let the winch rope go" : "hook the winch to what's ahead");
+                if (winchHooked) Row(K(d, "F / V", "RB / LB", "R / L"), "reel in / let out");
+                Row(K(d, "Backspace", "View", "-"), "put the truck back on its wheels");
+            }
+            else
+            {
+                Row(K(d, "WASD", "Left stick", "Left stick"), "walk");
+                Row(K(d, "Shift", "Left stick click", "Left stick click"), "run");
+                Row(K(d, "Space", "A", "B"), "jump");
+                Row(K(d, "E", "B", "A"), "get in a truck");
+            }
+            Row(K(d, "Mouse", "Right stick", "Right stick"), "look around");
+            Row(K(d, "Scroll", "D-pad up / down", "D-pad up / down"), "zoom (hold)");
+            Row(K(d, "T", "Right stick click", "Right stick click"), toolOn ? "put the dig tool away" : "dig / fill tool");
+            if (toolOn)
+            {
+                Row(K(d, "Left / right mouse", "RB / LB", "R / L"), "dig / fill");
+                Row(K(d, "G", "D-pad right", "D-pad right"), "fill with gravel or dirt");
+            }
+            Row(K(d, "F1", "D-pad left", "D-pad left"), "tyre and parts readout");
+            Row(K(d, "F2", "Menu", "+"), "dev menu (Places: teleports)");
+            if (d == Device.Keyboard) Row("H", "hide this list");
+
+            if (box == null)
+            {
+                box = new GUIStyle(GUI.skin.box);
+                key = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
+                act = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+                title = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold };
+                key.normal.textColor = new Color(1f, 0.85f, 0.4f);
+                act.normal.textColor = Color.white;
+                title.normal.textColor = new Color(0.8f, 0.8f, 0.8f);
+            }
+            const float rowH = 16f, keyW = 128f, actW = 230f, pad = 8f;
+            float w = keyW + actW + pad * 3f, h = rows.Count * rowH + 26f + pad;
+            float x = Screen.width - w - 10f, y = Screen.height - h - 10f;
+            GUI.Box(new Rect(x, y, w, h), GUIContent.none, box);
+            string device = d == Device.Keyboard ? "keyboard and mouse" : d == Device.Xbox ? "controller" : "8BitDo controller";
+            GUI.Label(new Rect(x + pad, y + 4f, w - pad * 2f, 18f), $"Controls ({device})", title);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                float ry = y + 24f + i * rowH;
+                GUI.Label(new Rect(x + pad, ry, keyW, rowH + 2f), rows[i].key, key);
+                GUI.Label(new Rect(x + pad * 2f + keyW, ry, actW, rowH + 2f), rows[i].action, act);
+            }
+        }
+
+        static void Row(string k, string a) => rows.Add((k, a));
+    }
+}

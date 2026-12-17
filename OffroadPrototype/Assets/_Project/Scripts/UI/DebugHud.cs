@@ -105,18 +105,10 @@ namespace Offroad.UI
                 }
             }
 
-            if (showHelp && pad)
-                GUI.Box(new Rect(12, Screen.height - 100, 1000, 88),
-                    "RT / LT  gas / brake (they ease in)    Left stick  steer    Bottom  handbrake    Right  get out    Top  2H > 4H > 4L\n" +
-                    "Left  rear locker    Select  put truck back on its wheels    Right stick  look    D-pad up/down  zoom    D-pad left  tyre readout\nLeft stick click  winch hook/let go (then RB reel in, LB let out)    " +
-                    "Right stick click  dig tool (RB dig, LB fill, D-pad right gravel/dirt)    Start  dev menu " + PadNames, box);
-            else if (showHelp)
+            if (showHelp)
             {
-                const string help =
-                    "W/S  gas / brake (hold S when stopped to reverse)    A/D  steer    Space  handbrake\n" +
-                    "Q  2H > 4H > 4L    L  rear locker    Backspace  put truck back on its wheels    E  get out    R  winch hook/let go, hold F in, V out\n" +
-                    "Mouse  look    Scroll  zoom    T  dig/fill tool    F1  tyre readout    F2  dev menu (Places: teleports)    H  hide help";
-                GUI.Box(new Rect(12, Screen.height - 82, 1000, 70), help, box);
+                var hooked = truck.GetComponent<Winch>();
+                ControlsPanel.Draw(ControlsPanel.Mode.Driving, Device, hooked != null && hooked.Hooked, tool != null && tool.Active);
             }
         }
 
@@ -129,7 +121,7 @@ namespace Offroad.UI
             {
                 string target = w.TargetWinch != null ? w.TargetWinch.DisplayName : w.TargetAnchor != null ? w.TargetAnchor.name.Replace("Anchor: ", "") : "?";
                 string reel = w.Reel > 0 ? "REELING IN" : w.Reel < 0 ? "letting out" : "holding";
-                string keys = pad ? "RB in, LB out, left stick click let go" : "F in, V out, R let go";
+                string keys = Device == ControlsPanel.Device.Keyboard ? "F in, V out, R let go" : Device == ControlsPanel.Device.Xbox ? "RB in, LB out, left stick click let go" : "R in, L out, left stick click let go";
                 text = $"WINCH to {target}: {w.Distance:0.0} m, {reel}, pull {w.Tension / 1000f:0} kN   ({keys})";
             }
             else if (w.HasMessage) text = "WINCH: " + w.Message;
@@ -141,21 +133,15 @@ namespace Offroad.UI
         }
 
         bool pad;
-        const string PadNames = "(buttons by position: bottom, right, left, top)";
+        ControlsPanel.Device Device => !pad ? ControlsPanel.Device.Keyboard
+            : InputReader.Instance != null && InputReader.Instance.UsingJoystick ? ControlsPanel.Device.EightBitDo : ControlsPanel.Device.Xbox;
 
         void OnFootGui(VehicleSwitcher sw)
         {
-            string text = sw.InReach != null ? $"On foot      {(pad ? "Right button" : "E")}  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
+            string text = sw.InReach != null ? $"On foot      {(Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A")}  get in: {sw.InReach.displayName}" : "On foot      walk up to a truck to get in";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
             GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
-            if (showHelp && pad)
-                GUI.Box(new Rect(12, Screen.height - 60, 860, 48),
-                    "Left stick  walk    Left stick click  run    Bottom  jump    Right  get in a truck    Right stick  look    D-pad up/down  zoom\n" +
-                    "Right stick click  dig tool (RB dig, LB fill, D-pad right gravel/dirt)    Start  dev menu " + PadNames, box);
-            else if (showHelp)
-                GUI.Box(new Rect(12, Screen.height - 60, 760, 48),
-                    "WASD  walk    Shift  run    Space  jump    E  get in a truck    Mouse  look    Scroll  zoom\n" +
-                    "T  dig/fill tool    F2  dev menu (Places: teleports)    H  hide help", box);
+            if (showHelp) ControlsPanel.Draw(ControlsPanel.Mode.OnFoot, Device, false, tool != null && tool.Active);
         }
 
         void AreaGui(Vector3 p)

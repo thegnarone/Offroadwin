@@ -384,10 +384,22 @@ namespace Offroad.Terrain
         /// for a patch the size of a tyre, many times a second. Instead, write the patch into a small
         /// texture and copy just that rectangle into the terrain's paint textures on the graphics card.
         /// </summary>
+        static bool warnedPaintFormat;
+
         bool PushPaintOnGpu(RectInt r)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return false;
+            if (SystemInfo.copyTextureSupport == UnityEngine.Rendering.CopyTextureSupport.None) return false;
             int layers = Grid.Layers, ar = Grid.AlphaRes, textures = (layers + 3) / 4;
+            var targets = data.alphamapTextures;
+            if (targets.Length < textures) return false;
+            foreach (var tex in targets)
+                if (tex.format != TextureFormat.RGBA32 || tex.mipmapCount > 1)
+                {
+                    if (!warnedPaintFormat) Debug.Log($"[Terrain] paint texture is {tex.format} with {tex.mipmapCount} mips: using the slower CPU upload");
+                    warnedPaintFormat = true;
+                    return false;
+                }
             if (paintPatch == null || paintPatch.width < r.width || paintPatch.height < r.height)
             {
                 if (paintPatch != null) Destroy(paintPatch);
@@ -396,8 +408,6 @@ namespace Offroad.Terrain
             }
             var pixels = paintPatch.GetPixelData<Color32>(0);
             int pw = paintPatch.width;
-            var rt = RenderTexture.GetTemporary(paintPatch.width, paintPatch.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
-            var previous = RenderTexture.active;
             for (int t = 0; t < textures; t++)
             {
                 int l0 = t * 4;
@@ -412,13 +422,10 @@ namespace Offroad.Terrain
                         l0 + 3 < layers ? Grid.Alpha[b + 3] : (byte)0);
                 }
                 paintPatch.Apply(false);
-                Graphics.Blit(paintPatch, rt);
-                RenderTexture.active = rt;
-                data.CopyActiveRenderTextureToTexture(TerrainData.AlphamapTextureName, t, new RectInt(0, 0, r.width, r.height),
-                                                      new Vector2Int(r.x, r.y), true);
+                // Copy just the patch into the terrain's paint texture, on the graphics card. (This used to go
+                // through a render texture, which came out empty in built games: torn-up ground drew black.)
+                Graphics.CopyTexture(paintPatch, 0, 0, 0, 0, r.width, r.height, targets[t], 0, 0, r.x, r.y);
             }
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(rt);
             return true;
         }
 
