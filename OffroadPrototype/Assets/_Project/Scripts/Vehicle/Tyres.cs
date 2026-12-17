@@ -67,9 +67,14 @@ namespace Offroad.Vehicle
             new TyreSize { name = "35 x 12.5",         diameterIn = 35f,  widthIn = 12.5f, massKg = 52f },
             new TyreSize { name = "37 x 12.5",         diameterIn = 37f,  widthIn = 12.5f, massKg = 60f },
             new TyreSize { name = "40 x 13.5",         diameterIn = 40f,  widthIn = 13.5f, massKg = 72f },
+            // Micro truck sizes.
+            new TyreSize { name = "145R12 (micro stock)", diameterIn = 21.7f, widthIn = 5.7f, massKg = 11f },
+            new TyreSize { name = "165R13 (micro)",       diameterIn = 23.2f, widthIn = 6.5f, massKg = 13f },
+            new TyreSize { name = "25 x 8 R12 (micro)",   diameterIn = 25f,   widthIn = 8f,   massKg = 16f },
         };
 
         public const int StockSize = 1;
         public const int StockTread = 2;
+        public const int MicroStockSize = 6;
     }
 }

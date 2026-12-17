@@ -1,0 +1,260 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Offroad.Vehicle.Parts
+{
+    /// <summary>Handed to a part's Build(): where it is and helpers to make its shapes and colliders.</summary>
+    public class PartBuild
+    {
+        public Transform root, part;
+        public PartSpec spec;
+        public PartPlacement placement;
+        public float condition;
+        public Material Paint;
+        /// <summary>Set by a winch: where its rope leaves, in the vehicle's own space.</summary>
+        public Vector3? WinchHook;
+        /// <summary>Set by a hook: where ropes tie on, in the vehicle's own space.</summary>
+        public Vector3? TowPoint;
+        public PhysicsMaterial bodyMaterial;
+
+        public Vector3 ToVehicle(Vector3 local) => part.localPosition + local;
+
+        public Transform Box(string name, Vector3 pos, Vector3 size, Material mat, Vector3 euler = default)
+            => Shape(name, PrimitiveType.Cube, pos, size, mat, euler);
+
+        /// <summary>A cylinder: size.x and .z are the diameter, size.y the full length along its own axis.</summary>
+        public Transform Cylinder(string name, Vector3 pos, Vector3 size, Material mat, Vector3 euler = default)
+            => Shape(name, PrimitiveType.Cylinder, pos, new Vector3(size.x, size.y * 0.5f, size.z), mat, euler);
+
+        Transform Shape(string name, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat, Vector3 euler)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(part, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localScale = scale;
+            if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return go.transform;
+        }
+
+        /// <summary>A solid box the world can bump into (part of the vehicle's one physics body).</summary>
+        public BoxCollider Solid(string name, Vector3 center, Vector3 size)
+        {
+            var go = new GameObject("Collider " + name);
+            go.transform.SetParent(part, false);
+            var c = go.AddComponent<BoxCollider>();
+            c.center = center;
+            c.size = size;
+            c.sharedMaterial = bodyMaterial;
+            return c;
+        }
+    }
+
+    /// <summary>
+    /// Builds a working vehicle from a blueprint: every part becomes a child object with its shapes and
+    /// colliders, the whole thing is one physics body whose weight and balance are added up from the parts,
+    /// and the parts' numbers (engine, axles, tyres) are handed to the driving code.
+    /// Same blueprint and seed = same vehicle on every PC.
+    /// </summary>
+    public static class VehicleFactory
+    {
+        static PhysicsMaterial bodyMaterial;
+
+        public static PickupTruck Build(Blueprint bp, Vector3 position, Quaternion rotation, int seed = 0)
+        {
+            bodyMaterial ??= new PhysicsMaterial("TruckBody") { dynamicFriction = 0.4f, staticFriction = 0.5f };
+            var root = new GameObject(bp.name);
+            root.SetActive(false);
+            root.transform.SetPositionAndRotation(position, rotation);
+            var rb = root.AddComponent<Rigidbody>();
+            var assembly = root.AddComponent<VehicleAssembly>();
+            assembly.blueprintJson = bp.ToJson();
+            Material paint = PartMaterials.Paint(bp.paint);
+
+            var placedAxles = new List<(PartSpec spec, VehiclePart part)>();
+            var placedWheels = new List<(PartSpec spec, VehiclePart part)>();
+            EngineStats engine = null;
+            VehiclePart enginePart = null;
+            Vector3? winchHook = null, towPoint = null;
+            uint rng = Hash((uint)seed ^ Hash(bp.name));
+
+            for (int i = 0; i < bp.parts.Count; i++)
+            {
+                var pl = bp.parts[i];
+                var spec = PartCatalog.Get(pl.part);
+                if (spec == null) { Debug.LogWarning($"[Parts] {bp.name}: unknown part '{pl.part}', left off"); continue; }
+                rng = Hash(rng + (uint)i * 7919u);
+                float condition = pl.condition >= 0f ? Mathf.Clamp01(pl.condition)
+                                  : Mathf.Lerp(bp.wornMin, bp.wornMax, (rng & 0xFFFF) / 65535f);
+
+                var go = new GameObject($"Part: {spec.name}");
+                go.transform.SetParent(root.transform, false);
+                go.transform.localPosition = pl.position;
+                var vp = go.AddComponent<VehiclePart>();
+                vp.partId = spec.id;
+                vp.condition = condition;
+                vp.index = i;
+                assembly.parts.Add(vp);
+
+                var build = new PartBuild { root = root.transform, part = go.transform, spec = spec, placement = pl, condition = condition, Paint = paint, bodyMaterial = bodyMaterial };
+                spec.build?.Invoke(build);
+                if (build.WinchHook.HasValue) winchHook = build.WinchHook;
+                if (build.TowPoint.HasValue) towPoint = build.TowPoint;
+
+                switch (spec.kind)
+                {
+                    case PartKind.Axle: placedAxles.Add((spec, vp)); break;
+                    case PartKind.Wheel: placedWheels.Add((spec, vp)); break;
+                    case PartKind.Engine: engine = spec.engine; enginePart = vp; break;
+                }
+            }
+
+            var truck = root.AddComponent<PickupTruck>();
+            truck.displayName = bp.displayName;
+            truck.tuningKey = "micro.";
+            truck.bodyWidth = 0f; truck.bodyLength = 0f;
+
+            // ---- Wheels: each one goes on the axle nearest it ----
+            var rig = root.AddComponent<SuspensionRig>();
+            foreach (var (wspec, wpart) in placedWheels)
+            {
+                (PartSpec spec, VehiclePart part) axle = default;
+                float best = float.MaxValue;
+                foreach (var a in placedAxles)
+                {
+                    float d = Mathf.Abs(a.part.transform.localPosition.z - wpart.transform.localPosition.z);
+                    if (d < best) { best = d; axle = a; }
+                }
+                if (axle.spec == null) { Debug.LogWarning($"[Parts] {bp.name}: a wheel has no axle to sit on"); continue; }
+                var wheel = MakeWheel(root.transform, wspec, wpart, axle.spec.axle, axle.part.condition);
+                bool front = axle.part.transform.localPosition.z > 0f;
+                bool left = wpart.transform.localPosition.x < 0f;
+                if (front && left) truck.frontLeft = wheel;
+                else if (front) truck.frontRight = wheel;
+                else if (left) truck.rearLeft = wheel;
+                else truck.rearRight = wheel;
+                rig.Add(wheel, axle.spec.axle, front, left);
+                if (front) { truck.frontAntiRoll = axle.spec.axle.antiRoll; }
+                else { truck.rearAntiRoll = axle.spec.axle.antiRoll; truck.handbrakeTorque = axle.spec.axle.handbrake ? axle.spec.axle.brakeTorque * 1.4f : 0f; }
+                truck.stockTyreSize = truck.tyreSize = wspec.wheel.tyreSize;
+                truck.tyreTread = wspec.wheel.tyreTread;
+                truck.tyrePressureKPa = wspec.wheel.pressureKPa;
+            }
+            if (truck.frontLeft == null || truck.frontRight == null || truck.rearLeft == null || truck.rearRight == null)
+            {
+                Debug.LogError($"[Parts] {bp.name}: needs two axles with two wheels each to drive (for now)");
+                Object.Destroy(root);
+                return null;
+            }
+            float fb = truck.frontLeft.maxBrakeTorque, rbk = truck.rearLeft.maxBrakeTorque;
+            truck.brakeFrontShare = fb / (fb + rbk);
+
+            // ---- Engine and gearbox ----
+            if (engine != null)
+            {
+                float worn = Mathf.Lerp(engine.wornPowerMin, 1f, enginePart.condition);
+                truck.torqueRpm = (float[])engine.torqueRpm.Clone();
+                truck.torqueNm = (float[])engine.torqueNm.Clone();
+                for (int i = 0; i < truck.torqueNm.Length; i++) truck.torqueNm[i] *= worn;
+                truck.idleRpm = engine.idleRpm;
+                truck.redlineRpm = engine.redlineRpm;
+                truck.stallRpm = engine.stallRpm;
+                truck.stallTorqueRatio = engine.stallTorqueRatio;
+                truck.engineBraking = engine.engineBraking;
+                truck.gearRatios = (float[])engine.gearRatios.Clone();
+                truck.reverseRatio = engine.reverseRatio;
+                truck.finalDrive = engine.finalDrive;
+                truck.lowRangeRatio = engine.lowRangeRatio;
+                truck.drivelineEfficiency = engine.drivelineEfficiency;
+                truck.maxGearInLow = Mathf.Min(truck.maxGearInLow, truck.gearRatios.Length);
+            }
+            else truck.engineTorqueScale = 0f;   // no engine: it rolls, nothing more
+
+            // ---- Weight and balance, added up from the parts ----
+            assembly.ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out Bounds box);
+            truck.mass = mass;
+            truck.centerOfMass = com;
+            truck.inertia = inertia;
+            truck.bodyWidth = box.size.x;
+            truck.bodyLength = box.size.z;
+            truck.dragArea = 0.5f * box.size.x * Mathf.Max(1f, box.max.y - 0.3f);
+
+            // ---- Winch and tow point ----
+            if (winchHook.HasValue || towPoint.HasValue)
+            {
+                var w = root.AddComponent<Winch>();
+                if (winchHook.HasValue) w.hookPoint = winchHook.Value;
+                else w.maxLength = 0f;
+                w.rearTiePoint = towPoint ?? new Vector3(0f, 0.45f, box.min.z);
+            }
+
+            rig.Build(paint);
+            root.SetActive(true);
+            Debug.Log($"[Parts] built {bp.name}: {assembly.parts.Count} parts, {mass:0} kg, balance {com.z:0.00} m forward, {com.y:0.00} m up");
+            return truck;
+        }
+
+        static RaycastWheel MakeWheel(Transform root, PartSpec wspec, VehiclePart wpart, AxleStats axle, float axleCondition)
+        {
+            var size = TyreCatalog.Sizes[Mathf.Clamp(wspec.wheel.tyreSize, 0, TyreCatalog.Sizes.Length - 1)];
+            float r = size.Radius, width = size.Width;
+            Vector3 hub = wpart.transform.localPosition;
+            var mount = new GameObject(hub.z > 0f ? (hub.x < 0f ? "WheelFL" : "WheelFR") : (hub.x < 0f ? "WheelRL" : "WheelRR"));
+            mount.transform.SetParent(wpart.transform, false);
+            mount.transform.localPosition = new Vector3(0f, axle.mountY, 0f);
+            var w = mount.AddComponent<RaycastWheel>();
+            w.radius = r;
+            w.width = width;
+            w.inertia = wspec.wheel.spinInertia;
+            w.travel = axle.travel;
+            w.springRate = axle.springRate;
+            float damp = Mathf.Lerp(axle.wornDampingMin, 1f, axleCondition);
+            w.bumpDamping = axle.bumpDamping * damp;
+            w.reboundDamping = axle.reboundDamping * damp;
+            w.maxBrakeTorque = axle.brakeTorque;
+            w.hasHandbrake = axle.handbrake;
+            w.flatPatchLength = 0.11f;
+
+            var pivot = new GameObject("Visual");
+            pivot.transform.SetParent(mount.transform, false);
+            w.visual = pivot.transform;
+            float outward = Mathf.Sign(hub.x);
+            Prim(pivot.transform, "Tyre", PrimitiveType.Cylinder, Vector3.zero, new Vector3(r * 2f, width * 0.5f, r * 2f), PartMaterials.Rubber, new Vector3(0, 0, 90f));
+            Prim(pivot.transform, "Rim", PrimitiveType.Cylinder, new Vector3(outward * 0.012f, 0, 0), new Vector3(r * 1.25f, width * 0.5f + 0.004f, r * 1.25f), PartMaterials.SteelWheel, new Vector3(0, 0, 90f));
+            Prim(pivot.transform, "Cap", PrimitiveType.Cylinder, new Vector3(outward * 0.02f, 0, 0), new Vector3(r * 0.45f, width * 0.5f + 0.008f, r * 0.45f), PartMaterials.Metal, new Vector3(0, 0, 90f));
+            for (int i = 0; i < 4; i++)
+                Prim(pivot.transform, "Hole" + i, PrimitiveType.Cube, Quaternion.Euler(i * 90f, 0, 0) * new Vector3(outward * (width * 0.5f + 0.006f), 0, r * 0.42f),
+                     new Vector3(0.01f, r * 0.18f, r * 0.12f), PartMaterials.Black, Vector3.zero);
+            return w;
+        }
+
+        internal static Transform Prim(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat, Vector3 euler)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localScale = scale;
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return go.transform;
+        }
+
+        /// <summary>A small integer hash: same input, same output on every PC (unlike some random number generators).</summary>
+        internal static uint Hash(uint x)
+        {
+            x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+            return x;
+        }
+
+        internal static uint Hash(string s)
+        {
+            uint h = 2166136261u;
+            foreach (char c in s) { h ^= c; h *= 16777619u; }
+            return h;
+        }
+    }
+}

@@ -58,6 +58,8 @@ namespace Offroad.Player
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
             PickupTruck first = chaseCamera != null && chaseCamera.target != null ? chaseCamera.target.GetComponent<PickupTruck>() : null;
+            var starter = vehicles.Find(Offroad.Vehicle.Parts.StarterTrucks.IsStarter);
+            if (starter != null) first = starter;
             if (first == null && vehicles.Count > 0) first = vehicles[0];
             if (StartOnFoot && first != null)
             {
@@ -175,6 +177,9 @@ namespace Offroad.Player
                 second.ApplyTyres();
                 Repaint(second.gameObject, "TruckPaint", new Color(0.12f, 0.3f, 0.14f));
             }
+
+            // Players start in an old micro truck; the pickups stay on the map.
+            Offroad.Vehicle.Parts.StarterTrucks.Ensure(0);
 
             Material skin = CopyOf(main.gameObject, "TruckPaint", new Color(0.85f, 0.66f, 0.52f));
             Material clothes = CopyOf(main.gameObject, "TruckPaint", new Color(0.9f, 0.45f, 0.08f));

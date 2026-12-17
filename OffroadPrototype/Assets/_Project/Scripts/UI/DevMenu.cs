@@ -138,7 +138,7 @@ namespace Offroad.UI
             }
 
             // ---- Truck ----
-            Add("Truck", "body.mass", "Mass (kg)", 1500f, 4500f, "0", () => t.mass, v => { t.mass = v; t.ApplyBody(); });
+            Add("Truck", "body.mass", "Mass (kg)", 400f, 4500f, "0", () => t.mass, v => { t.mass = v; t.ApplyBody(); });
             Add("Truck", "body.comY", "Centre of mass height (m)", 0.4f, 1.3f, "0.00", () => t.centerOfMass.y,
                 v => { t.centerOfMass.y = v; t.ApplyBody(); });
             Add("Truck", "body.comZ", "Centre of mass forward (m)", -0.6f, 0.9f, "0.00", () => t.centerOfMass.z,
@@ -226,6 +226,8 @@ namespace Offroad.UI
 
         Tweak Add(string tabName, string key, string label, float min, float max, string format, Func<float> get, Action<float> set)
         {
+            // Truck settings are saved per kind of truck, so the micro truck never loads the pickup's engine.
+            if (truck != null && (tabName == "Tyres" || tabName == "Truck" || tabName == "Engine" || tabName == "Suspension")) key = truck.tuningKey + key;
             var tw = new Tweak { tab = tabName, key = key, label = label, min = min, max = max, format = format, get = get, set = set };
             tweaks.Add(tw);
             return tw;

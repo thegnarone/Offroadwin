@@ -166,28 +166,17 @@ namespace Offroad.Net
             Debug.Log($"[Coop] window {Screen.width}x{Screen.height} at the {(right ? "right" : "left")} of a {display.width}x{display.height} screen");
         }
 
-        /// <summary>The trucks, in the same order on every PC (by name), topped up to four so everyone can drive.</summary>
+        /// <summary>The trucks, in the same order on every PC (by name), with a micro truck for each player.</summary>
         void SetUpTrucks()
         {
             trucks.Clear();
-            trucks.AddRange(FindObjectsByType<PickupTruck>());
-            trucks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
-            if (trucks.Count == 0) return;
-            var colours = new[] { ("Pickup 3 (blue)", new Color(0.1f, 0.25f, 0.6f)), ("Pickup 4 (white)", new Color(0.85f, 0.85f, 0.82f)) };
-            PickupTruck first = trucks[0];
-            for (int i = 0; trucks.Count < MaxPlayers && i < colours.Length; i++)
+            if (FindObjectsByType<PickupTruck>().Length == 0) return;
+            for (int i = 0; i < MaxPlayers && i < Vehicle.Parts.StarterTrucks.Trucks.Length; i++)
             {
-                if (trucks.Exists(t => t.name == colours[i].Item1)) continue;
-                Transform t0 = first.transform;
-                Vector3 pos = t0.position + t0.right * (7f * (i + 1));
-                if (DeformableTerrain.At(pos) != null) pos.y = DeformableTerrain.HeightAt(pos) + 0.6f;
-                var extra = Instantiate(first, pos, t0.rotation);
-                extra.name = colours[i].Item1;
-                extra.displayName = colours[i].Item1.Substring(colours[i].Item1.IndexOf('(') + 1).TrimEnd(')') + " truck";
-                VehicleSwitcher.Repaint(extra.gameObject, "TruckPaint", colours[i].Item2);
-                trucks.Add(extra);
-                Switcher?.Register(extra);
+                var t = Vehicle.Parts.StarterTrucks.Ensure(i);
+                if (t != null) Switcher?.Register(t);
             }
+            trucks.AddRange(FindObjectsByType<PickupTruck>());
             trucks.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
             drivers = new int[trucks.Count];
             for (int i = 0; i < drivers.Length; i++) drivers[i] = -1;

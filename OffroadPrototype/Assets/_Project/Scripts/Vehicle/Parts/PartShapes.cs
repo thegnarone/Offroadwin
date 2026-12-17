@@ -1,0 +1,158 @@
+using UnityEngine;
+
+namespace Offroad.Vehicle.Parts
+{
+    /// <summary>Plain colours for parts, made once and shared (the paint is made per vehicle).</summary>
+    public static class PartMaterials
+    {
+        static Material black, metal, rubber, steelWheel, glass, lamp, tail, seat, rust, rope, shock, steel;
+
+        public static Material Black => black ??= Make("Part black", new Color(0.05f, 0.05f, 0.05f), 0.25f, 0f);
+        public static Material Metal => metal ??= Make("Part metal", new Color(0.22f, 0.22f, 0.23f), 0.45f, 0.8f);
+        public static Material Rubber => rubber ??= Make("Part rubber", new Color(0.03f, 0.03f, 0.03f), 0.12f, 0f);
+        public static Material SteelWheel => steelWheel ??= Make("Part steel wheel", new Color(0.72f, 0.72f, 0.7f), 0.4f, 0.6f);
+        public static Material Glass => glass ??= Make("Part glass", new Color(0.04f, 0.06f, 0.08f), 0.92f, 0f);
+        public static Material Lamp => lamp ??= Make("Part lamp", new Color(0.95f, 0.93f, 0.85f), 0.9f, 0f);
+        public static Material Tail => tail ??= Make("Part tail lamp", new Color(0.6f, 0.03f, 0.02f), 0.85f, 0f);
+        public static Material Seat => seat ??= Make("Part seat", new Color(0.18f, 0.16f, 0.14f), 0.2f, 0f);
+        public static Material Rust => rust ??= Make("Part rust", new Color(0.36f, 0.19f, 0.1f), 0.15f, 0.2f);
+        public static Material Spring => rope ??= Make("Part spring", new Color(0.95f, 0.72f, 0.08f), 0.45f, 0.3f);
+        public static Material Shock => shock ??= Make("Part shock", new Color(0.85f, 0.25f, 0.08f), 0.5f, 0.2f);
+        public static Material Steel => steel ??= Make("Part steel", new Color(0.5f, 0.5f, 0.52f), 0.45f, 0.75f);
+
+        /// <summary>
+        /// The body colour of one vehicle. Named TruckPaint so recolouring code finds it.
+        /// </summary>
+        public static Material Paint(Color c) => Make("TruckPaint (part)", c, 0.35f, 0.1f);
+
+        static Material Make(string name, Color c, float smooth, float metallic)
+        {
+            var shader = Shader.Find("HDRP/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            var m = new Material(shader) { name = name };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            return m;
+        }
+    }
+
+    /// <summary>The shapes and colliders each part makes. Placeholder primitives for now; real models swap in later.</summary>
+    public static class PartShapes
+    {
+        public static void Nothing(PartBuild b) { }
+
+        public static void MicroFrame(PartBuild b)
+        {
+            float y = MicroDims.FrameY;
+            // Two rails and the crossmembers between them.
+            b.Box("RailL", new Vector3(-0.4f, y, -0.25f), new Vector3(0.07f, 0.12f, 3.0f), PartMaterials.Black);
+            b.Box("RailR", new Vector3(0.4f, y, -0.25f), new Vector3(0.07f, 0.12f, 3.0f), PartMaterials.Black);
+            foreach (float z in new[] { 1.2f, 0.32f, -0.6f, -1.72f })
+                b.Box("Cross", new Vector3(0f, y, z), new Vector3(0.8f, 0.08f, 0.07f), PartMaterials.Black);
+            b.Solid("Frame", new Vector3(0f, y, -0.25f), new Vector3(0.9f, 0.12f, 3.0f));
+            // Fuel tank between the rails under the bed.
+            b.Box("FuelTank", new Vector3(-0.15f, y - 0.06f, -0.95f), new Vector3(0.5f, 0.2f, 0.4f), PartMaterials.Metal);
+        }
+
+        public static void MicroEngine(PartBuild b)
+        {
+            // Engine and gearbox sit low under the seat, behind the front wheels.
+            b.Box("Block", new Vector3(0f, 0f, 0f), new Vector3(0.42f, 0.34f, 0.42f), PartMaterials.Metal);
+            b.Box("Head", new Vector3(0f, 0.16f, 0f), new Vector3(0.36f, 0.08f, 0.38f), PartMaterials.Black);
+            b.Box("Gearbox", new Vector3(0f, -0.05f, -0.36f), new Vector3(0.26f, 0.22f, 0.34f), PartMaterials.Metal);
+            b.Box("TransferCase", new Vector3(0.05f, -0.09f, -0.6f), new Vector3(0.2f, 0.16f, 0.16f), PartMaterials.Metal);
+            // Exhaust runs back along the right rail to a muffler under the bed.
+            b.Box("Exhaust", new Vector3(0.3f, -0.08f, -0.7f), new Vector3(0.05f, 0.05f, 1.0f), PartMaterials.Rust);
+            b.Cylinder("Muffler", new Vector3(0.3f, -0.04f, -1.35f), new Vector3(0.18f, 0.2f, 0.18f), PartMaterials.Rust, new Vector3(90f, 0f, 0f));
+        }
+
+        public static void MicroCab(PartBuild b)
+        {
+            var paint = b.Paint;
+            const float W = MicroDims.Width, front = MicroDims.FrontZ, back = 0.32f, floor = MicroDims.FloorY;
+            float midZ = (front + back) * 0.5f, len = front - back;
+            float x = W * 0.5f;
+            // Flat nose with the lamps and a grille slot.
+            b.Box("Nose", new Vector3(0f, 0.86f, front - 0.04f), new Vector3(W, 0.62f, 0.08f), paint);
+            b.Box("Grille", new Vector3(0f, 1.0f, front + 0.001f), new Vector3(0.9f, 0.08f, 0.02f), PartMaterials.Black);
+            b.Box("HeadlampL", new Vector3(-0.5f, 0.78f, front + 0.002f), new Vector3(0.2f, 0.14f, 0.02f), PartMaterials.Lamp);
+            b.Box("HeadlampR", new Vector3(0.5f, 0.78f, front + 0.002f), new Vector3(0.2f, 0.14f, 0.02f), PartMaterials.Lamp);
+            b.Box("Bumper", new Vector3(0f, 0.5f, front + 0.02f), new Vector3(W + 0.02f, 0.13f, 0.1f), PartMaterials.Black);
+            // Windscreen leaning back, roof, rear wall.
+            b.Box("Windscreen", new Vector3(0f, 1.42f, front - 0.1f), new Vector3(W - 0.1f, 0.58f, 0.03f), PartMaterials.Glass, new Vector3(-12f, 0f, 0f));
+            b.Box("Roof", new Vector3(0f, 1.74f, midZ - 0.04f), new Vector3(W - 0.02f, 0.06f, len - 0.1f), paint);
+            b.Box("BackWall", new Vector3(0f, 1.15f, back + 0.03f), new Vector3(W - 0.02f, 1.18f, 0.05f), paint);
+            b.Box("BackWindow", new Vector3(0f, 1.42f, back + 0.001f), new Vector3(0.9f, 0.3f, 0.02f), PartMaterials.Glass);
+            b.Box("Floor", new Vector3(0f, floor, midZ), new Vector3(W - 0.06f, 0.04f, len), PartMaterials.Black);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                // Doors above the wheel, side windows, and the panel ahead of and behind the open wheel arch.
+                b.Box("Door", new Vector3(s * x, 0.9f, midZ - 0.03f), new Vector3(0.04f, 0.56f, len - 0.25f), paint);
+                b.Box("SideWindow", new Vector3(s * x, 1.42f, midZ - 0.05f), new Vector3(0.03f, 0.5f, len - 0.35f), PartMaterials.Glass);
+                b.Box("PillarA", new Vector3(s * (x - 0.02f), 1.42f, front - 0.12f), new Vector3(0.06f, 0.6f, 0.06f), paint, new Vector3(-12f, 0f, 0f));
+                b.Box("PillarB", new Vector3(s * (x - 0.02f), 1.42f, back + 0.06f), new Vector3(0.06f, 0.6f, 0.08f), paint);
+                b.Box("CornerFront", new Vector3(s * x, 0.52f, front - 0.12f), new Vector3(0.04f, 0.24f, 0.22f), paint);
+                b.Box("CornerBack", new Vector3(s * x, 0.52f, back + 0.16f), new Vector3(0.04f, 0.24f, 0.24f), paint);
+                b.Box("Step", new Vector3(s * (x - 0.05f), 0.5f, back + 0.16f), new Vector3(0.12f, 0.03f, 0.24f), PartMaterials.Black);
+                b.Box("Mirror", new Vector3(s * (x + 0.16f), 1.25f, front - 0.05f), new Vector3(0.05f, 0.18f, 0.12f), PartMaterials.Black);
+                b.Box("MirrorArm", new Vector3(s * (x + 0.08f), 1.2f, front - 0.05f), new Vector3(0.16f, 0.02f, 0.02f), PartMaterials.Black);
+            }
+            // Steering wheel on the right (these trucks are right-hand drive).
+            b.Cylinder("SteeringWheel", new Vector3(0.32f, 1.12f, front - 0.42f), new Vector3(0.36f, 0.015f, 0.36f), PartMaterials.Black, new Vector3(-55f, 0f, 0f));
+            b.Box("Dash", new Vector3(0f, 1.02f, front - 0.25f), new Vector3(W - 0.1f, 0.12f, 0.3f), PartMaterials.Black);
+
+            b.Solid("Cab", new Vector3(0f, 1.15f, midZ), new Vector3(W, 1.18f, len));
+            b.Solid("Nose", new Vector3(0f, 0.6f, front - 0.08f), new Vector3(W, 0.2f, 0.16f));
+        }
+
+        public static void BenchSeat(PartBuild b)
+        {
+            b.Box("Cushion", new Vector3(0f, 0f, 0f), new Vector3(1.1f, 0.1f, 0.45f), PartMaterials.Seat);
+            b.Box("Back", new Vector3(0f, 0.3f, -0.25f), new Vector3(1.1f, 0.5f, 0.08f), PartMaterials.Seat, new Vector3(-8f, 0f, 0f));
+        }
+
+        public static void MicroBed(PartBuild b)
+        {
+            var paint = b.Paint;
+            const float W = MicroDims.Width, L = 2.0f, y = MicroDims.BedY;
+            float x = W * 0.5f;
+            b.Box("Deck", new Vector3(0f, y, 0f), new Vector3(W, 0.04f, L), PartMaterials.Metal);
+            b.Box("Bearers", new Vector3(0f, y - 0.06f, 0f), new Vector3(0.9f, 0.08f, L - 0.1f), PartMaterials.Black);
+            b.Box("SideL", new Vector3(-x, y + 0.16f, 0f), new Vector3(0.04f, 0.28f, L), paint);
+            b.Box("SideR", new Vector3(x, y + 0.16f, 0f), new Vector3(0.04f, 0.28f, L), paint);
+            b.Box("Tailgate", new Vector3(0f, y + 0.16f, -L * 0.5f + 0.02f), new Vector3(W, 0.28f, 0.04f), paint);
+            b.Box("TailL", new Vector3(-x + 0.14f, y - 0.1f, -L * 0.5f - 0.01f), new Vector3(0.18f, 0.1f, 0.03f), PartMaterials.Tail);
+            b.Box("TailR", new Vector3(x - 0.14f, y - 0.1f, -L * 0.5f - 0.01f), new Vector3(0.18f, 0.1f, 0.03f), PartMaterials.Tail);
+            // Guard frame behind the cab: a ladder of bars.
+            float gz = L * 0.5f + 0.06f;
+            b.Box("GuardTop", new Vector3(0f, 1.62f, gz), new Vector3(W - 0.04f, 0.04f, 0.04f), PartMaterials.Black);
+            b.Box("GuardPostL", new Vector3(-x + 0.03f, 1.15f, gz), new Vector3(0.04f, 0.95f, 0.04f), PartMaterials.Black);
+            b.Box("GuardPostR", new Vector3(x - 0.03f, 1.15f, gz), new Vector3(0.04f, 0.95f, 0.04f), PartMaterials.Black);
+            for (int i = 0; i < 5; i++)
+                b.Box("GuardBar", new Vector3(-0.44f + i * 0.22f, 1.25f, gz), new Vector3(0.025f, 0.75f, 0.025f), PartMaterials.Black);
+
+            b.Solid("Deck", new Vector3(0f, y - 0.03f, 0f), new Vector3(W, 0.1f, L));
+            b.Solid("SideL", new Vector3(-x, y + 0.16f, 0f), new Vector3(0.05f, 0.28f, L));
+            b.Solid("SideR", new Vector3(x, y + 0.16f, 0f), new Vector3(0.05f, 0.28f, L));
+            b.Solid("Tailgate", new Vector3(0f, y + 0.16f, -L * 0.5f + 0.02f), new Vector3(W, 0.28f, 0.05f));
+        }
+
+        public static void SmallWinch(PartBuild b)
+        {
+            b.Cylinder("Drum", Vector3.zero, new Vector3(0.14f, 0.16f, 0.14f), PartMaterials.Black, new Vector3(0f, 0f, 90f));
+            b.Cylinder("Rope", Vector3.zero, new Vector3(0.15f, 0.12f, 0.15f), PartMaterials.Rust, new Vector3(0f, 0f, 90f));
+            b.Box("Motor", new Vector3(0.22f, 0f, 0f), new Vector3(0.12f, 0.12f, 0.12f), PartMaterials.Metal);
+            b.Box("Fairlead", new Vector3(0f, 0f, 0.08f), new Vector3(0.16f, 0.06f, 0.03f), PartMaterials.Metal);
+            b.WinchHook = b.ToVehicle(new Vector3(0f, 0f, 0.1f));
+        }
+
+        public static void TowHook(PartBuild b)
+        {
+            b.Box("Receiver", Vector3.zero, new Vector3(0.08f, 0.08f, 0.2f), PartMaterials.Black);
+            b.Cylinder("Ring", new Vector3(0f, 0f, -0.1f), new Vector3(0.09f, 0.015f, 0.09f), PartMaterials.Metal);
+            b.TowPoint = b.ToVehicle(new Vector3(0f, 0f, -0.1f));
+        }
+    }
+}

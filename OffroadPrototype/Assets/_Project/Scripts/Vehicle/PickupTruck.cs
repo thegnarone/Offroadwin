@@ -6,9 +6,10 @@ namespace Offroad.Vehicle
     public enum DriveMode { TwoHigh, FourHigh, FourLow }
 
     /// <summary>
-    /// A full-size half-ton pickup: V8, 10-speed automatic with a torque converter, part-time 4x4
-    /// with low range, open diffs and a selectable rear locker. Numbers are typical of the class,
-    /// not one exact model. All of them are on this component so they can be tuned while driving.
+    /// The driving model for a truck: engine, automatic gearbox with a torque converter, part-time 4x4
+    /// with low range, open diffs and a selectable rear locker. Its defaults are a full-size half-ton
+    /// pickup (V8, 10-speed); trucks built from parts (Parts/VehicleFactory) fill these numbers in from
+    /// their engine, axles and tyres. All of them can be tuned while driving.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class PickupTruck : MonoBehaviour
@@ -24,9 +25,13 @@ namespace Offroad.Vehicle
         public bool hasDriver = true;
         [Tooltip("Name shown on screen.")]
         public string displayName = "Pickup";
+        [Tooltip("Dev menu: saved tweaks are kept apart per kind of truck by this prefix (empty = the pickup).")]
+        public string tuningKey = "";
 
         [Header("Tyres (index into TyreCatalog)")]
         public int tyreSize = TyreCatalog.StockSize;
+        [Tooltip("The size this truck left the factory on: bigger or smaller tyres are judged against it.")]
+        public int stockTyreSize = TyreCatalog.StockSize;
         public int tyreTread = TyreCatalog.StockTread;
         [Tooltip("Inflation pressure, kPa (240 = 35 psi). Air down for soft ground.")]
         public float tyrePressureKPa = 240f;
@@ -150,7 +155,7 @@ namespace Offroad.Vehicle
         {
             TyreSize size = CurrentSize;
             TyreTread tread = CurrentTread;
-            var stock = TyreCatalog.Sizes[TyreCatalog.StockSize];
+            var stock = TyreCatalog.Sizes[Mathf.Clamp(stockTyreSize, 0, TyreCatalog.Sizes.Length - 1)];
             float r = size.Radius, w = size.Width;
             float inertiaScale = size.massKg / stock.massKg * (r * r) / (stock.Radius * stock.Radius);
             foreach (var wheel in wheels)

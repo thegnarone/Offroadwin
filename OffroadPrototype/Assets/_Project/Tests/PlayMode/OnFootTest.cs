@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections;
 using System.IO;
 using NUnit.Framework;
@@ -24,10 +25,11 @@ namespace Offroad.Tests
             var sw = VehicleSwitcher.Instance;
             var input = InputReader.Instance;
             Assert.That(sw, Is.Not.Null, "switcher should set itself up");
-            Assert.That(sw.Vehicles.Count, Is.EqualTo(2), "a second truck should be added");
+            Assert.That(sw.Vehicles.Count, Is.EqualTo(3), "a mud-build pickup and a starter micro truck should be added");
             var first = sw.Current;
             Assert.That(first, Is.Not.Null, "should start in a truck");
-            PickupTruck second = sw.Vehicles[0] == first ? sw.Vehicles[1] : sw.Vehicles[0];
+            Assert.That(Offroad.Vehicle.Parts.StarterTrucks.IsStarter(first), Is.True, "should start in the micro truck");
+            PickupTruck second = sw.Vehicles.First(v => v.name == "Pickup (mud build)");
             input.Scripted = true;
             yield return Wait(2f);
 

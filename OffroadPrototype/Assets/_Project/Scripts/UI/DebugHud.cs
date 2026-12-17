@@ -88,6 +88,21 @@ namespace Offroad.UI
                 }
                 GUI.Box(new Rect(12, y + 18, 560, 104), t, box);
                 y += 126;
+                var asm = truck.GetComponent<Offroad.Vehicle.Parts.VehicleAssembly>();
+                if (asm != null)
+                {
+                    string p = "Parts (condition)\n";
+                    foreach (var part in asm.parts)
+                    {
+                        var spec = part.Spec;
+                        if (spec == null || spec.kind == Offroad.Vehicle.Parts.PartKind.Wheel) continue;
+                        p += $"{spec.name,-36} {part.condition * 100f,3:0}%  {Offroad.Vehicle.Parts.VehiclePart.Describe(part.condition)}\n";
+                    }
+                    p += $"Weight {truck.mass:0} kg, balance {truck.centerOfMass.z:+0.00;-0.00} m forward";
+                    int lines = p.Split('\n').Length;
+                    GUI.Box(new Rect(12, y, 560, 16 + lines * 18), p, box);
+                    y += 22 + lines * 18;
+                }
             }
 
             if (showHelp && pad)
