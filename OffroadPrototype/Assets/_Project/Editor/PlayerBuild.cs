@@ -13,7 +13,8 @@ namespace Offroad.EditorTools
         {
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { "Assets/_Project/Scenes/Sandbox.unity" },
+                // The valley map opens first (solo, scratch and co-op all start there); the old sandbox comes along.
+                scenes = new[] { SandboxBuilder.ValleyPath, SandboxBuilder.ScenePath },
                 locationPathName = (System.Environment.GetEnvironmentVariable("OFFROAD_BUILD_DIR") ?? Folder) + "/Sandbox.exe",
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,

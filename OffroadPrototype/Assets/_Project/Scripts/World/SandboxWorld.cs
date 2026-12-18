@@ -14,7 +14,7 @@ namespace Offroad.World
     /// dev menu's teleports. Nothing big is saved in the project; the layout code is the map.
     /// </summary>
     [DefaultExecutionOrder(-500)]
-    public class SandboxWorld : MonoBehaviour
+    public partial class SandboxWorld : MonoBehaviour
     {
         [Tooltip("Soils in SandboxLayout.S order.")]
         public SoilType[] soils = new SoilType[SandboxLayout.SoilCount];
@@ -28,17 +28,26 @@ namespace Offroad.World
         public Material ramp;
         public Material water, boulder;
 
+        [Tooltip("Build the whole valley around the sandbox (the sandbox becomes its proving ground, next to town). Off: the 1 km sandbox on its own.")]
+        public bool valley;
+
         /// <summary>Seconds the last build took (for tests and the log).</summary>
         public static float LastBuildSeconds { get; private set; }
+        /// <summary>True while the valley map is loaded.</summary>
+        public static bool ValleyLoaded { get; private set; }
 
         void Awake()
         {
             var watch = Stopwatch.StartNew();
+            SandboxLayout.Rim = !valley;
+            ValleyLoaded = valley;
             var holder = new GameObject("Terrain tiles");
             holder.SetActive(false);
             for (int tz = 0; tz < 2; tz++)
             for (int tx = 0; tx < 2; tx++)
                 MakeTile(holder.transform, tx, tz);
+            int tiles = 4;
+            if (valley) tiles += MakeValleyTiles(holder.transform);
             holder.SetActive(true); // tiles wake up now, with their soil maps in place
             UnityEngine.Terrain.SetConnectivityDirty();
             PlaceTrees();
@@ -46,29 +55,52 @@ namespace Offroad.World
             PlaceDrop2Props();
             SandboxTown.Build(transform);
             AddWater();
-            AddEdgeWalls();
+            if (valley) BuildValley();
+            else AddEdgeWalls();
             RegisterPlaces();
+            if (valley) RegisterValleyPlaces();
             LastBuildSeconds = (float)watch.Elapsed.TotalSeconds;
-            Debug.Log($"[Sandbox] built 4 tiles in {LastBuildSeconds:0.0} s");
+            Debug.Log($"[Sandbox] built {tiles} tiles in {LastBuildSeconds:0.0} s" + (valley ? " (valley)" : ""));
         }
 
         // ------------------------------------------------------------ terrain
 
-        void MakeTile(Transform parent, int tx, int tz)
+        /// <summary>A map's ground: height and soil at any spot.</summary>
+        public delegate void Sampler(float x, float z, out float height, out SandboxLayout.S soil);
+
+        /// <summary>One terrain tile: where it sits, how fine it is, and the height band it covers.</summary>
+        public struct TileSpec
+        {
+            public string name;
+            public Vector2 origin;
+            public float size, baseY, sizeY;
+            public int heightRes, alphaRes;
+            public Sampler sample;
+        }
+
+        void MakeTile(Transform parent, int tx, int tz) => MakeTile(parent, new TileSpec
+        {
+            name = $"Tile {tx},{tz}",
+            origin = new Vector2(tx * SandboxLayout.TileSize, tz * SandboxLayout.TileSize),
+            size = SandboxLayout.TileSize, baseY = 0f, sizeY = SandboxLayout.MaxHeight,
+            heightRes = SandboxLayout.TileHeightRes, alphaRes = SandboxLayout.TileAlphaRes,
+            sample = SandboxLayout.Sample,
+        });
+
+        void MakeTile(Transform parent, TileSpec spec)
         {
             var data = new TerrainData();
-            data.heightmapResolution = SandboxLayout.TileHeightRes;
-            data.size = new Vector3(SandboxLayout.TileSize, SandboxLayout.MaxHeight, SandboxLayout.TileSize);
-            data.alphamapResolution = SandboxLayout.TileAlphaRes;
-            data.baseMapResolution = 1024;
+            data.heightmapResolution = spec.heightRes;
+            data.size = new Vector3(spec.size, spec.sizeY, spec.size);
+            data.alphamapResolution = spec.alphaRes;
+            data.baseMapResolution = Mathf.Min(1024, Mathf.Max(256, spec.alphaRes * 2));
             data.terrainLayers = layers;
-            Vector2 origin = new Vector2(tx * SandboxLayout.TileSize, tz * SandboxLayout.TileSize);
-            byte[] soilMap = Fill(data, origin);
+            byte[] soilMap = Fill(data, spec);
 
             var go = UnityEngine.Terrain.CreateTerrainGameObject(data);
-            go.name = $"Tile {tx},{tz}";
+            go.name = spec.name;
             go.transform.SetParent(parent, false);
-            go.transform.position = new Vector3(origin.x, 0f, origin.y);
+            go.transform.position = new Vector3(spec.origin.x, spec.baseY, spec.origin.y);
             var terrain = go.GetComponent<UnityEngine.Terrain>();
             terrain.materialTemplate = terrainMaterial;
             terrain.heightmapPixelError = 3f;
@@ -84,15 +116,17 @@ namespace Offroad.World
             deform.baseSoil = baseSoil;
             deform.layerSoils = new SoilType[0];
             deform.soilMap = soilMap;
-            deform.rebuildSource = tile => Fill(data, origin);
+            deform.rebuildSource = tile => Fill(data, spec);
         }
 
         /// <summary>Writes the layout's heights and paint into a tile's terrain data; returns its soil map.</summary>
-        static byte[] Fill(TerrainData data, Vector2 origin)
+        static byte[] Fill(TerrainData data, TileSpec spec)
         {
-            int res = SandboxLayout.TileHeightRes, ar = SandboxLayout.TileAlphaRes, layers = SandboxLayout.TextureCount;
-            float cell = SandboxLayout.TileSize / (res - 1), acell = SandboxLayout.TileSize / ar;
-            float inv = 1f / SandboxLayout.MaxHeight;
+            int res = spec.heightRes, ar = spec.alphaRes, layers = SandboxLayout.TextureCount;
+            float cell = spec.size / (res - 1), acell = spec.size / ar;
+            float inv = 1f / spec.sizeY, baseY = spec.baseY;
+            Vector2 origin = spec.origin;
+            var sample = spec.sample;
 
             // Written in bands of rows so the temporary arrays stay small (see DeformableTerrain.Load).
             const int Band = 256;
@@ -105,8 +139,8 @@ namespace Offroad.World
                     float wz = origin.y + (z0 + j) * cell;
                     for (int x = 0; x < res; x++)
                     {
-                        SandboxLayout.Sample(origin.x + x * cell, wz, out float h, out _);
-                        heights[j, x] = Mathf.Clamp01(h * inv);
+                        sample(origin.x + x * cell, wz, out float h, out _);
+                        heights[j, x] = Mathf.Clamp01((h - baseY) * inv);
                     }
                 });
                 data.SetHeightsDelayLOD(0, z0, heights);
@@ -122,7 +156,7 @@ namespace Offroad.World
                 for (int x = 0; x < ar; x++)
                 {
                     float wx = origin.x + (x + 0.5f) * acell;
-                    SandboxLayout.Sample(wx, wz, out _, out var s);
+                    sample(wx, wz, out _, out var s);
                     soil[z * ar + x] = (byte)s;
                     var t = SandboxLayout.SoilTexture[(int)s];
                     // Grass gets worn, bare patches (looks only).

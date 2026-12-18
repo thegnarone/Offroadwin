@@ -13,6 +13,9 @@ namespace Offroad.World
         public const float Size = 1000f, TileSize = 500f, Base = 10f, MaxHeight = 60f;
         public const int TileHeightRes = 4097, TileAlphaRes = 2048;
 
+        /// <summary>The raised rim round the edge. Off when the sandbox sits inside the valley as its proving ground.</summary>
+        public static bool Rim = true;
+
         /// <summary>Soils, by their index in the map's soil list.</summary>
         public enum S : byte { Pavement, Hardpack, Gravel, Washboard, Grass, LooseDirt, Sand, Mud, Clay, Rock, Snow, Ice, FirmDirt, BogMud, BogClay }
         public const int SoilCount = 15;
@@ -70,12 +73,13 @@ namespace Offroad.World
             float flat = Flatten(x, z);
             float roll = Rolling(x, z) * flat;
             float micro = (Noise(x / 7f, z / 7f, 5) * 0.16f + Noise(x / 2.3f, z / 2.3f, 9) * 0.05f) * flat;
+            float edge = Mathf.Min(Mathf.Min(x, z), Mathf.Min(Size - x, Size - z));
+            if (!Rim) micro *= Smooth(0f, 20f, edge); // smooth where it meets the valley's coarser ground
             float h = Base + roll + micro;
             soil = S.Grass;
 
             // Raised rim around the edge keeps trucks on the map.
-            float edge = Mathf.Min(Mathf.Min(x, z), Mathf.Min(Size - x, Size - z));
-            if (edge < 32f) { float t = 1f - edge / 32f; h += 9f * t * t; }
+            if (Rim && edge < 32f) { float t = 1f - edge / 32f; h += 9f * t * t; }
 
             // Hub: flat pavement.
             if (x >= HubMin - 6f && x <= HubMax + 6f && z >= HubMin - 6f && z <= HubMax + 6f)

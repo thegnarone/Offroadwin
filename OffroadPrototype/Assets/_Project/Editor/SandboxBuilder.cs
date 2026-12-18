@@ -21,6 +21,7 @@ namespace Offroad.EditorTools
     public static class SandboxBuilder
     {
         public const string ScenePath = "Assets/_Project/Scenes/Sandbox.unity";
+        public const string ValleyPath = "Assets/_Project/Scenes/Valley.unity";
         const string SoilFolder = "Assets/_Project/Soils";
 
         [MenuItem("Offroad/Build Dev Sandbox")]
@@ -85,9 +86,14 @@ namespace Offroad.EditorTools
             camGo.transform.position = truck.transform.position + new Vector3(9, 3, 0);
             camGo.transform.LookAt(truck.transform.position + Vector3.up);
 
+            // The valley map is the same scene with the valley switched on (the sandbox becomes its proving ground).
+            world.valley = true;
+            EditorSceneManager.SaveScene(scene, ValleyPath, true);
+            world.valley = false;
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[]
             {
+                new EditorBuildSettingsScene(ValleyPath, true),
                 new EditorBuildSettingsScene(ScenePath, true),
                 new EditorBuildSettingsScene("Assets/_Project/Scenes/TestMap.unity", true),
             };
