@@ -30,3 +30,5 @@ MonoBehaviour:
   textureLayer: 1
   feel: 'Hard ripples: at speed the wheels skip. Slow down or air down.'
   rutRepaintLayer: -1
+  rippleHeight: 0.035
+  rippleLength: 0.9

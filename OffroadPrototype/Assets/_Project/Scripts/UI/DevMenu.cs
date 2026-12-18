@@ -174,6 +174,10 @@ namespace Offroad.UI
             Add("Suspension", "arb.rear", "Rear anti-roll bar", 0f, 80000f, "0", () => t.rearAntiRoll, v => t.rearAntiRoll = v);
 
             // ---- Soils (edit the soil assets directly) ----
+            Add("Soils", "feel.sink", "Momentum: seconds the soil takes to give way", 0f, 0.5f, "0.00", () => RaycastWheel.SinkTime, v => RaycastWheel.SinkTime = v);
+            Add("Soils", "feel.drag", "Soil drag x (all soils)", 0.1f, 1.5f, "0.00", () => RaycastWheel.SoilDragScale, v => RaycastWheel.SoilDragScale = v);
+            Add("Soils", "feel.overlay", "Softness overlay (0 off, 1 on)", 0f, 1f, "0", () => SoftnessOverlay.On ? 1f : 0f, v => SoftnessOverlay.On = v > 0.5f).whole = true;
+            Add("Soils", "feel.rumble", "Controller rumble (0 off, 1 on)", 0f, 1f, "0", () => InputReader.RumbleOn ? 1f : 0f, v => InputReader.RumbleOn = v > 0.5f).whole = true;
             foreach (var soil in DeformableTerrain.AllSoils()) SoilTweaks(soil);
 
             // ---- World ----
@@ -211,8 +215,12 @@ namespace Offroad.UI
         void SoilTweaks(SoilType s)
         {
             string k = "soil." + s.name + ".";
-            void S(string f, string label, float min, float max, string fmt, Func<float> get, Action<float> set) =>
-                Add("Soils", k + f, s.name + ": " + label, min, max, fmt, get, v => { set(v); foreach (var g in DeformableTerrain.All) g.RefreshSoils(); }).persist = false;
+            void S(string f, string label, float min, float max, string fmt, Func<float> get, Action<float> set)
+            {
+                var tw = Add("Soils", k + f, s.name + ": " + label, min, max, fmt, get, v => { set(v); foreach (var g in DeformableTerrain.All) g.RefreshSoils(); });
+                tw.persist = false;
+                tw.visible = () => soilsShowAll || UnderWheels(s.name);
+            }
             S("kphi", "stiffness k-phi", 50f, 6000f, "0", () => s.kphi, v => s.kphi = v);
             S("kc", "stiffness kc", 0f, 100f, "0.0", () => s.kc, v => s.kc = v);
             S("n", "sinkage exponent n", 0.05f, 1.2f, "0.00", () => s.n, v => s.n = v);
@@ -225,6 +233,12 @@ namespace Offroad.UI
             S("dig", "spin digging", 0f, 0.03f, "0.000", () => s.excavationRate, v => s.excavationRate = v);
             S("dozer", "bulldozing drag", 0f, 1.5f, "0.00", () => s.bulldozeFactor, v => s.bulldozeFactor = v);
             S("side", "soil pushed aside", 0f, 1f, "0.00", () => s.displacedFraction, v => s.displacedFraction = v);
+            S("peak", "slip at peak grip", 0.05f, 0.5f, "0.00", () => s.peakSlip, v => s.peakSlip = v);
+            S("slide", "grip kept sliding", 0.3f, 1f, "0.00", () => s.slideGrip, v => s.slideGrip = v);
+            S("packgrip", "extra grip once packed", 0f, 0.6f, "0.00", () => s.packedGrip, v => s.packedGrip = v);
+            S("speeddrag", "wet drag per m/s", 0f, 0.2f, "0.000", () => s.speedDrag, v => s.speedDrag = v);
+            S("ripple", "ripple height (m)", 0f, 0.12f, "0.000", () => s.rippleHeight, v => s.rippleHeight = v);
+            S("ripplelen", "ripple spacing (m)", 0.3f, 2f, "0.00", () => s.rippleLength, v => s.rippleLength = v);
         }
 
         Tweak Add(string tabName, string key, string label, float min, float max, string format, Func<float> get, Action<float> set)
@@ -264,7 +278,7 @@ namespace Offroad.UI
             if (Tabs[tab] == "Places") PlacesTab();
             if (Tabs[tab] == "Co-op") CoopTab();
             if (Tabs[tab] == "Tyres") TyreInfo();
-            if (Tabs[tab] == "Soils") GUILayout.Label("Soil changes edit the soil files directly and stay after you stop playing.", small);
+            if (Tabs[tab] == "Soils") SoilsHeader();
 
             foreach (var t in tweaks)
             {
@@ -298,6 +312,34 @@ namespace Offroad.UI
             GUILayout.EndHorizontal();
             if (Time.unscaledTime - statusTime < 4f) GUILayout.Label(status, small);
             GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        static bool soilsShowAll;
+
+        /// <summary>Is this soil under any of the truck's wheels right now?</summary>
+        bool UnderWheels(string soilName)
+        {
+            if (truck == null || truck.Wheels == null) return false;
+            foreach (var w in truck.Wheels)
+                if (w.Grounded && w.Surface != null && w.Surface.StartsWith(soilName)) return true;
+            return false;
+        }
+
+        void SoilsHeader()
+        {
+            GUILayout.Label("Soil changes edit the soil files directly and stay after you stop playing. F1 shows what each tyre feels.", small);
+            string under = "";
+            if (truck != null && truck.Wheels != null)
+                foreach (var w in truck.Wheels)
+                {
+                    string n = w.Grounded ? (w.Surface ?? "-").Replace(" (in water)", "") : "air";
+                    if (!under.Contains(n)) under += (under.Length > 0 ? ", " : "") + n;
+                }
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Under your wheels: " + (under.Length > 0 ? under : "-"));
+            soilsShowAll = GUILayout.Toggle(soilsShowAll, " show every soil", GUILayout.Width(130));
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4);
         }
 
         void PlacesTab()

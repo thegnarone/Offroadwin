@@ -20,13 +20,14 @@ MonoBehaviour:
   shearModulusK: 0.01
   treadBite: 1.1
   tyreFriction: 0.5
-  tyreRollingResistance: 0.03
+  tyreRollingResistance: 0.12
   stickiness: 0
   layerDepth: 0.5
   displacedFraction: 0.5
-  excavationRate: 0.002
-  bulldozeFactor: 0.08
+  excavationRate: 0.004
+  bulldozeFactor: 0.3
   baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
   textureLayer: 5
   feel: 'Deep and draggy: keep your momentum, 4H, air down. 2H digs itself in.'
   rutRepaintLayer: -1
+  speedDrag: 0.02

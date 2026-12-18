@@ -30,3 +30,4 @@ MonoBehaviour:
   textureLayer: 7
   feel: 'Not tuned yet: soft, packs down into a track.'
   rutRepaintLayer: -1
+  packedGrip: 0.25

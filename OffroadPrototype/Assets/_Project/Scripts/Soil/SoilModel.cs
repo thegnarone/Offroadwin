@@ -13,6 +13,9 @@ namespace Offroad.Soil
         public float tyreFriction, tyreRolling;
         public float displaced, excavation, bulldoze;
         public float sticky;               // 0..1, how much it clogs tyre treads
+        public float peakSlip, slideGrip, packedGrip;   // rubber curve, and grip gained on packed ruts
+        public float speedDrag;            // wet drag per m/s, as a share of load
+        public float rippleHeight, rippleLength;        // washboard felt by the wheel (m)
 
         public static SoilParams Blend(SoilParams[] items, float[] weights, int count)
         {
@@ -30,6 +33,8 @@ namespace Offroad.Soil
                 r.treadBite += s.treadBite * w; r.tyreFriction += s.tyreFriction * w; r.tyreRolling += s.tyreRolling * w;
                 r.displaced += s.displaced * w; r.excavation += s.excavation * w; r.bulldoze += s.bulldoze * w;
                 r.sticky += s.sticky * w;
+                r.peakSlip += s.peakSlip * w; r.slideGrip += s.slideGrip * w; r.packedGrip += s.packedGrip * w;
+                r.speedDrag += s.speedDrag * w; r.rippleHeight += s.rippleHeight * w; r.rippleLength += s.rippleLength * w;
             }
             return r;
         }
@@ -46,6 +51,9 @@ namespace Offroad.Soil
                 displaced = Mathf.Lerp(a.displaced, b.displaced, t), excavation = Mathf.Lerp(a.excavation, b.excavation, t),
                 bulldoze = Mathf.Lerp(a.bulldoze, b.bulldoze, t),
                 sticky = Mathf.Lerp(a.sticky, b.sticky, t),
+                peakSlip = Mathf.Lerp(a.peakSlip, b.peakSlip, t), slideGrip = Mathf.Lerp(a.slideGrip, b.slideGrip, t),
+                packedGrip = Mathf.Lerp(a.packedGrip, b.packedGrip, t), speedDrag = Mathf.Lerp(a.speedDrag, b.speedDrag, t),
+                rippleHeight = Mathf.Lerp(a.rippleHeight, b.rippleHeight, t), rippleLength = Mathf.Lerp(a.rippleLength, b.rippleLength, t),
             };
         }
     }
@@ -110,13 +118,31 @@ namespace Offroad.Soil
             return 1f - (1f - Mathf.Exp(-x)) / x;
         }
 
-        /// <summary>Rubber friction curve: full grip around 12% slip, sliding settles at 80% of peak.</summary>
-        public static float TyreSlipCurve(float slip)
+        /// <summary>Rubber friction curve: full grip up to the peak slip (about 12%), then easing down to `slide` of peak when sliding flat out.</summary>
+        public static float TyreSlipCurve(float slip, float peak = 0.12f, float slide = 0.8f)
         {
-            const float peak = 0.12f;
+            if (peak <= 0f) peak = 0.12f;
+            if (slide <= 0f) slide = 0.8f;
             slip = Mathf.Abs(slip);
             if (slip <= peak) return 1f;
-            return Mathf.Lerp(1f, 0.8f, (slip - peak) / (1f - peak));
+            return Mathf.Lerp(1f, slide, (slip - peak) / Mathf.Max(1f - peak, 0.01f));
+        }
+
+        /// <summary>
+        /// Momentum: soil takes a moment to give way. Share (0..1) of the full sinkage a tyre reaches when it
+        /// sits on each bit of ground for `dwell` seconds. A fast truck skims; a slow or stopped one sinks in.
+        /// </summary>
+        public static float SinkShare(float dwell, float sinkTime)
+        {
+            if (sinkTime <= 0f) return 1f;
+            return 1f - Mathf.Exp(-dwell / sinkTime);
+        }
+
+        /// <summary>Washboard: extra height (m) of the ripples at a spot, running across the world's north-south axis like the sandbox's washboard road.</summary>
+        public static float Ripple(in SoilParams s, float z)
+        {
+            if (s.rippleHeight <= 0f || s.rippleLength <= 0.05f) return 0f;
+            return s.rippleHeight * (0.5f + 0.5f * Mathf.Sin(z * (2f * Mathf.PI / s.rippleLength)));
         }
     }
 }

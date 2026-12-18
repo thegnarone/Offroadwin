@@ -13,7 +13,7 @@ namespace Offroad.Player
         /// <summary>Slows you down while carrying something heavy (1 = normal).</summary>
         public static float SpeedScale = 1f;
         /// <summary>The person you see (animated from how you move; its action is set by what you're doing).</summary>
-        public Mannequin Look;
+        public PlayerLook Look;
         public float walkSpeed = 4.5f;
         public float sprintSpeed = 8f;
         [Tooltip("How high a jump goes, metres.")]
@@ -90,7 +90,7 @@ namespace Offroad.Player
 
             var p = go.AddComponent<OnFootPlayer>();
             Color overalls = clothes != null && clothes.HasProperty("_BaseColor") ? clothes.GetColor("_BaseColor") : new Color(0.9f, 0.45f, 0.08f);
-            p.Look = Mannequin.Build(go.transform, overalls);
+            p.Look = PlayerLook.Build(go.transform, overalls);
             return p;
         }
 

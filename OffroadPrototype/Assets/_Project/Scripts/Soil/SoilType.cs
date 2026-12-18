@@ -36,6 +36,21 @@ namespace Offroad.Soil
         [Tooltip("How much this soil clogs tyre treads (0 = never, 1 = wet clay). Mud tyres shrug it off, road tyres go slick.")]
         [Range(0, 1)] public float stickiness = 0.2f;
 
+        [Tooltip("Rubber grip curve: slip where grip peaks (0.12 on most ground; ice is gentler, about 0.25).")]
+        public float peakSlip = 0.12f;
+        [Tooltip("Share of peak grip kept while sliding (0.8 on most ground; higher = long, steerable slides).")]
+        [Range(0.3f, 1f)] public float slideGrip = 0.8f;
+        [Tooltip("Extra rubber grip on ground that has been packed by earlier tyres (snow: the second truck has it easier).")]
+        public float packedGrip = 0f;
+
+        [Header("Wet and rough")]
+        [Tooltip("Drag in wet soil that grows with speed, as a share of the tyre's load per m/s. You can't just fly across a bog.")]
+        public float speedDrag = 0f;
+        [Tooltip("Ripples felt by the wheel (washboard), height in metres. 0 = smooth.")]
+        public float rippleHeight = 0f;
+        [Tooltip("Distance between ripple tops, metres.")]
+        public float rippleLength = 0.7f;
+
         [Header("Layer and deformation")]
         [Tooltip("How deep this layer is before you reach firm base soil, metres.")]
         public float layerDepth = 0.3f;
@@ -73,6 +88,12 @@ namespace Offroad.Soil
             excavation = excavationRate,
             bulldoze = bulldozeFactor,
             sticky = stickiness,
+            peakSlip = peakSlip,
+            slideGrip = slideGrip,
+            packedGrip = packedGrip,
+            speedDrag = speedDrag,
+            rippleHeight = rippleHeight,
+            rippleLength = rippleLength,
         };
     }
 }

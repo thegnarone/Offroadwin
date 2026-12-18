@@ -100,7 +100,7 @@ namespace Offroad.Salvage
             var input = InputReader.Instance;
             var tool = FindTool();
             bool digging = tool != null && tool.Active && input != null && (input.Primary || input.Secondary);
-            me.Look.action = Carrying != null ? Mannequin.Action.Carry : working || digging ? Mannequin.Action.Work : Mannequin.Action.None;
+            me.Look.action = Carrying != null ? PlayerLook.Action.Carry : working || digging ? PlayerLook.Action.Work : PlayerLook.Action.None;
         }
 
         static TerrainTool FindTool() => toolCache != null ? toolCache : toolCache = FindAnyObjectByType<TerrainTool>();

@@ -8,14 +8,8 @@ namespace Offroad.Player
     /// jumps, carries things in front of it, and crouches to work a wrench, so other players can see what
     /// you're doing. Moves on its own from how its root moves; set <see cref="action"/> for the rest.
     /// </summary>
-    public class Mannequin : MonoBehaviour
+    public class Mannequin : PlayerLook
     {
-        public enum Action : byte { None, Carry, Work }
-
-        public Action action;
-        /// <summary>Set false while in the air (the legs tuck up).</summary>
-        public bool grounded = true;
-
         Transform hips, spine, neck, head;
         Transform shoulderL, shoulderR, elbowL, elbowR, wristL, wristR;
         Transform hipL, hipR, kneeL, kneeR, ankleL, ankleR;
@@ -26,7 +20,7 @@ namespace Offroad.Player
         const float HipHeight = 0.93f, Thigh = 0.44f, Shin = 0.43f, UpperArm = 0.3f, Forearm = 0.27f;
 
         /// <summary>Make a mannequin under `parent` (its feet at the parent's origin, facing +Z).</summary>
-        public static Mannequin Build(Transform parent, Color overalls)
+        public static new Mannequin Build(Transform parent, Color overalls)
         {
             var root = new GameObject("Mannequin");
             root.transform.SetParent(parent, false);

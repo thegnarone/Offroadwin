@@ -64,10 +64,26 @@ namespace Offroad.Vehicle
         public Vector3 ContactPoint { get; private set; }
         public Vector3 ContactNormal { get; private set; }
         public float Compression => travel - Extension;
+        /// <summary>Debug: what set the grip limit last step.</summary>
+        public string DebugGrip => $"mu {dbgMu:0.00} curve {dbgCurve:0.00} clog {dbgClog:0.00} lugs {dbgLugs:0.00} slipMag {dbgSlip:0.00} alpha {SlipAngleDeg:0} soilcap {dbgSoilCap / 1000f:0.00}k area {dbgArea * 10000f:0}cm2 c {dbgC:0} phi {dbgPhi:0} bite {dbgBite:0.00}";
+        float dbgMu, dbgCurve, dbgClog, dbgLugs, dbgSlip, dbgSoilCap, dbgArea, dbgC, dbgPhi, dbgBite;
+        /// <summary>Debug: how high the ground is under each of the 15 rays, cm above the lowest (rows: back to front).</summary>
+        public string RayDebug()
+        {
+            float lo = float.MinValue;
+            for (int i = 0; i < 15; i++) if (rayExt[i] < float.MaxValue) lo = Mathf.Max(lo, rayExt[i]);
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < 15; i++) { if (i % 3 == 0) sb.Append(i == 0 ? "[" : "] ["); sb.Append(rayExt[i] < float.MaxValue ? ((lo - rayExt[i]) * 100f).ToString("0.0") : "-").Append(i % 3 < 2 ? " " : ""); }
+            return sb.Append("]").ToString();
+        }
 
         static readonly float[] AlongSamples = { -0.65f, -0.35f, 0f, 0.35f, 0.65f };
         static readonly float[] AcrossSamples = { -0.4f, 0f, 0.4f };
         static readonly RaycastHit[] HitBuffer = new RaycastHit[8];
+        /// <summary>Seconds the soil takes to give way under a tyre (momentum: fast trucks skim). A dev menu dial.</summary>
+        public static float SinkTime = 0.05f;
+        /// <summary>Game tuning on top of the textbook soil drag (Bekker's numbers left small tyres unable to move at all). A dev menu dial.</summary>
+        public static float SoilDragScale = 0.6f;
         static readonly SoilParams HardSurface = new SoilParams { tyreFriction = 0.85f, tyreRolling = 0.015f };
         const float CastAbove = 0.5f;
 
@@ -77,6 +93,7 @@ namespace Offroad.Vehicle
         DeformableTerrain ground;
         Vector3 steeredForward;
         float prevCompression;
+        float lastSink;
         float spinAngle;
         readonly float[] rayExt = new float[15];
         readonly RaycastHit[] rayHits = new RaycastHit[15];
@@ -126,6 +143,35 @@ namespace Offroad.Vehicle
                 k++;
             }
 
+            // Soft ground gives in front of the tyre: the soil it is rolling into is soil, not concrete, so it
+            // yields by about the depth the tyre sinks (its drag is already paid as compaction). Without this a
+            // tyre sat in its own hole and had to climb out of it. Only the rays ahead of the way the tyre turns
+            // give, so the tyre never drops; holes deeper than its sinkage (dug by spinning, old ruts) still hold it.
+            if (lastSink > 0.002f && Mathf.Abs(Omega) > 0.05f)
+            {
+                int first = Omega > 0f ? 3 : 0;   // along samples 3,4 are in front, 0,1 behind
+                bestL = float.MaxValue;
+                for (int i = 0; i < 15; i++)
+                {
+                    if (ls[i] == float.MaxValue) continue;
+                    int along = i / 3;
+                    if ((along == first || along == first + 1) && DeformableTerrain.ForCollider(hs[i].collider) != null) ls[i] += lastSink;
+                    if (ls[i] < bestL) { bestL = ls[i]; bestCollider = hs[i].collider; }
+                }
+            }
+
+            // Washboard: the heightmap is too coarse to hold small ripples, so the wheel feels them here.
+            if (bestCollider != null)
+            {
+                var under = DeformableTerrain.ForCollider(bestCollider);
+                if (under != null)
+                {
+                    Vector3 hit0 = ls[7] < float.MaxValue ? hs[7].point : mount;
+                    var soil0 = under.SampleSoil(hit0).Soil;
+                    bestL -= SoilModel.Ripple(soil0, hit0.z);
+                }
+            }
+
             if (bestL > travel)
             {
                 Grounded = false;
@@ -148,6 +194,14 @@ namespace Offroad.Vehicle
             }
             ContactPoint = pointSum / contactCount;
             Vector3 n = normalSum.normalized;
+            // In soft soil the tyre sits in the hole it pressed. The hole's floor tilts, and its normal would push the
+            // truck backwards as if it were a hill. The soil ahead gives instead, so drop that fore-aft tilt (sideways tilt
+            // stays: old ruts still steer you).
+            if (lastSink > 0.002f && DeformableTerrain.ForCollider(bestCollider) != null)
+            {
+                float give = Mathf.Clamp01(lastSink / 0.02f);
+                n = (n - steeredForward * (Vector3.Dot(n, steeredForward) - Vector3.Dot(up, steeredForward)) * give).normalized;
+            }
             ContactNormal = n;
             Grounded = true;
             groundBody = bestCollider.attachedRigidbody;
@@ -218,13 +272,20 @@ namespace Offroad.Vehicle
                 toBase = sample.DepthToBase;
                 float pMax = tyrePressureKPa * 1.15f + 25f; // carcass stiffness adds a little to inflation pressure
                 // Hard landings briefly multiply the load; past half the tyre's radius the axle and body take over.
-                z0 = Mathf.Min(SoilModel.Sinkage(s, Mathf.Min(WkN, 15f), radius, width, pMax), radius * 0.45f);
+                // Airing down lengthens the footprint, so the tyre presses like a much bigger wheel and floats.
+                float footprintRadius = radius * Mathf.Min(softness * softness, 3f);
+                z0 = Mathf.Min(SoilModel.Sinkage(s, Mathf.Min(WkN, 15f), footprintRadius, width, pMax), radius * 0.45f);
+                // Momentum: the soil needs a moment to give way, so a fast tyre skims over the top.
+                float dwell = patch / softness / Mathf.Max(Mathf.Abs(vx), 0.05f);
+                z0 *= SoilModel.SinkShare(dwell, SinkTime);
                 zNew = Mathf.Clamp(z0 - sample.Packed, 0f, toBase);
                 contactLen = SoilModel.ContactLength(radius, z0, patch);
                 Surface = sample.Name;
+                if (s.packedGrip > 0f) s.tyreFriction += s.packedGrip * Mathf.Clamp01(sample.Packed / 0.05f);
             }
             else Surface = groundBody != null ? "object" : "hard";
             Sinkage = z0;
+            lastSink = terrain != null ? z0 : 0f;
 
             // ---- What the tread does with this ground ----
             TyreTread tread = Tread;
@@ -239,8 +300,11 @@ namespace Offroad.Vehicle
                 // Sticky soil fills the tread when it is spinning in it; open lugs fling it back out.
                 mudClog = Mathf.Lerp(1f, tread.mudClean, s.sticky);
             }
-            s.tyreRolling *= softness;
+            // A soft tyre flexes more on hard ground (more drag), but on soft ground it floats instead of ploughing (less).
+            s.tyreRolling *= Mathf.Lerp(softness, 1f / softness, lugsIn);
             float cornering = (tread != null ? tread.cornering : corneringStiffness) / softness;
+            // On slick ground the tyre builds side force gently, so slides are long and catchable instead of twitchy.
+            cornering *= Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(s.tyreFriction / 0.6f));
 
             // ---- Rolling drag: tyre flexing + compacting new soil + a little rut-wall drag + soil heaped in front ----
             float soilDragKN = 0f;
@@ -249,7 +313,10 @@ namespace Offroad.Vehicle
                 soilDragKN = SoilModel.CompactionResistance(s, width, zNew)
                            + 0.1f * SoilModel.CompactionResistance(s, width, z0)
                            + SoilModel.BulldozeResistance(s, width, z0);
+                soilDragKN *= SoilDragScale;
             }
+            // Wet soil drags harder the faster you push through it (only once the tyre is in it).
+            if (s.speedDrag > 0f) soilDragKN += WkN * s.speedDrag * Mathf.Abs(vx) * Mathf.Clamp01(z0 / 0.04f);
             float tyreDrag = W * s.tyreRolling;
             float soilDrag = Mathf.Min(soilDragKN * 1000f, W * 0.6f);
             Resistance = tyreDrag + soilDrag;
@@ -281,7 +348,7 @@ namespace Offroad.Vehicle
 
             float tanA = Mathf.Tan(Mathf.Min(Mathf.Abs(alpha), 1.2f));
             float slipMag = Mathf.Min(1f, Mathf.Sqrt(SlipRatio * SlipRatio + tanA * tanA));
-            float cap = s.tyreFriction * W * SoilModel.TyreSlipCurve(slipMag);
+            float cap = s.tyreFriction * W * SoilModel.TyreSlipCurve(slipMag, s.peakSlip, s.slideGrip);
             if (terrain != null)
             {
                 // On firm ground grip is rubber against dirt. Once the tyre has sunk in, the lugs push on
@@ -289,8 +356,10 @@ namespace Offroad.Vehicle
                 float soilCap = SoilModel.ShearStrength(s, width * contactLen, WkN) * 1000f
                               * SoilModel.SlipFactor(Mathf.Max(slipMag, 0.04f), contactLen, s.shearK);
                 cap = Mathf.Min(cap + lugsIn * soilCap, soilCap);
+                dbgSoilCap = soilCap; dbgArea = width * contactLen; dbgC = s.cohesion; dbgPhi = s.frictionAngle * Mathf.Rad2Deg; dbgBite = s.treadBite;
             }
             cap *= mudClog;
+            dbgMu = s.tyreFriction; dbgCurve = SoilModel.TyreSlipCurve(slipMag, s.peakSlip, s.slideGrip); dbgClog = mudClog; dbgLugs = lugsIn; dbgSlip = slipMag;
             WaterDepth = Water.Depth(ContactPoint);
             if (WaterDepth > 0.05f) { cap *= Water.GripInWater; Surface += " (in water)"; }
             GripLimit = cap;

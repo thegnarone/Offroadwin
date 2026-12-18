@@ -16,8 +16,8 @@ MonoBehaviour:
   kc: 16.43
   kphi: 1724.69
   cohesionKPa: 68.95
-  frictionAngleDeg: 20
-  shearModulusK: 0.02
+  frictionAngleDeg: 30
+  shearModulusK: 0.005
   treadBite: 1.3
   tyreFriction: 0.85
   tyreRollingResistance: 0.02

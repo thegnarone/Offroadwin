@@ -62,6 +62,64 @@ namespace Offroad.UI
             if (t.InWater > 0.02f) status += $"WATER {t.InWater:0.0} m";
             GUI.Label(new Rect(x + 200, y + 66, Width - 210, 20), status.Trim(), small);
             GUI.Label(new Rect(x + 200, y + 86, Width - 210, 20), DriveHint(t.driveMode), unit);
+            TractionLamp(t, x + Width + 8f, y + Height - 70f, input);
+        }
+
+        static float lampAlpha, lampHold;
+        static float[] wheelWarn = new float[0];
+
+        /// <summary>
+        /// The slip warning: a small amber four-wheel lamp beside the dash, out of sight until a wheel spins
+        /// or sinks, with that wheel lit. It fades out a second after grip returns. Also rumbles the controller:
+        /// a buzz for wheelspin, a heavy shake for sinking.
+        /// </summary>
+        static void TractionLamp(PickupTruck t, float x, float y, InputReader input)
+        {
+            var wheels = t.Wheels;
+            if (wheels == null || wheels.Length == 0) return;
+            if (wheelWarn.Length != wheels.Length) wheelWarn = new float[wheels.Length];
+            bool repaint = Event.current.type == EventType.Repaint;
+            float spinMax = 0f, sinkMax = 0f;
+            Vector3 lo = Vector3.one * 1e9f, hi = -lo;
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                var w = wheels[i];
+                float spin = 0f, sink = 0f;
+                if (w.Grounded)
+                {
+                    if (Mathf.Abs(w.Omega * w.radius) > 1f) spin = Mathf.Clamp01((Mathf.Abs(w.SlipRatio) - 0.3f) / 0.4f);
+                    sink = Mathf.Clamp01((w.Sinkage - 0.25f * w.radius) / (0.2f * w.radius));
+                }
+                spinMax = Mathf.Max(spinMax, spin); sinkMax = Mathf.Max(sinkMax, sink);
+                float target = Mathf.Max(spin, sink);
+                if (repaint) wheelWarn[i] = Mathf.MoveTowards(wheelWarn[i], target, Time.unscaledDeltaTime * (target > wheelWarn[i] ? 8f : 1.5f));
+                Vector3 lp = t.transform.InverseTransformPoint(w.transform.position);
+                lo = Vector3.Min(lo, lp); hi = Vector3.Max(hi, lp);
+            }
+            if (!repaint) return;
+            if (input != null) input.Rumble(sinkMax * 0.6f + spinMax * 0.15f, spinMax * 0.45f);
+
+            bool warn = spinMax > 0.05f || sinkMax > 0.05f;
+            if (warn) lampHold = 1f; else lampHold -= Time.unscaledDeltaTime;
+            lampAlpha = Mathf.MoveTowards(lampAlpha, lampHold > 0f ? 1f : 0f, Time.unscaledDeltaTime * (lampHold > 0f ? 6f : 2f));
+            if (lampAlpha <= 0.01f) return;
+
+            var keep = GUI.color;
+            const float W = 46f, H = 64f;
+            GUI.color = new Color(1f, 1f, 1f, lampAlpha);
+            GUI.Box(new Rect(x, y, W, H), GUIContent.none, panel);
+            // Body outline, then one block per wheel where it sits on the truck (front at the top).
+            GUI.color = new Color(1f, 1f, 1f, 0.25f * lampAlpha);
+            GUI.DrawTexture(new Rect(x + 17, y + 10, 12, H - 20), Texture2D.whiteTexture);
+            float sx = Mathf.Max(hi.x - lo.x, 0.01f), sz = Mathf.Max(hi.z - lo.z, 0.01f);
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                Vector3 lp = t.transform.InverseTransformPoint(wheels[i].transform.position);
+                float u = (lp.x - lo.x) / sx, v = 1f - (lp.z - lo.z) / sz;
+                GUI.color = Color.Lerp(new Color(1f, 1f, 1f, 0.35f * lampAlpha), new Color(1f, 0.68f, 0.12f, lampAlpha), wheelWarn[i]);
+                GUI.DrawTexture(new Rect(x + 8 + u * (W - 26), y + 8 + v * (H - 30), 10, 14), Texture2D.whiteTexture);
+            }
+            GUI.color = keep;
         }
 
         static string DriveHint(DriveMode m) => m switch

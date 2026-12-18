@@ -30,3 +30,5 @@ MonoBehaviour:
   textureLayer: 7
   feel: 'Not tuned yet: almost no grip. 4H gets you moving, nothing stops you.'
   rutRepaintLayer: -1
+  peakSlip: 0.25
+  slideGrip: 0.92

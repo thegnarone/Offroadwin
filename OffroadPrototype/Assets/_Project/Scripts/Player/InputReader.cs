@@ -323,9 +323,29 @@ namespace Offroad.Player
             return Mathf.Min(target, current + dt / 0.4f);
         }
 
+        // ---- Controller rumble (the slip warning): asked for every frame while it should run, stops by itself ----
+        float rumbleLow, rumbleHigh, rumbleAsked = -1f;
+        bool rumbling;
+        /// <summary>Feel the tyres: low = heavy (sinking), high = buzzy (wheelspin), 0..1. Call every frame you want it.</summary>
+        public void Rumble(float low, float high) { rumbleLow = Mathf.Clamp01(low); rumbleHigh = Mathf.Clamp01(high); rumbleAsked = Time.unscaledTime; }
+        /// <summary>Dev menu: rumble on or off.</summary>
+        public static bool RumbleOn = true;
+
+        void LateUpdate()
+        {
+            var pad = Gamepad.current;
+            if (pad == null) return;
+            bool want = RumbleOn && UsingPad && Time.unscaledTime - rumbleAsked < 0.2f && (rumbleLow > 0.01f || rumbleHigh > 0.01f);
+            if (want) { pad.SetMotorSpeeds(rumbleLow, rumbleHigh); rumbling = true; }
+            else if (rumbling) { pad.SetMotorSpeeds(0f, 0f); rumbling = false; }
+        }
+
+        void OnApplicationFocus(bool focus) { if (!focus && rumbling) { Gamepad.current?.SetMotorSpeeds(0f, 0f); rumbling = false; } }
+
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (rumbling) Gamepad.current?.SetMotorSpeeds(0f, 0f);
             InputSystem.onDeviceChange -= OnDeviceChange;
             map?.Dispose();
         }

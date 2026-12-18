@@ -24,9 +24,10 @@ MonoBehaviour:
   stickiness: 1
   layerDepth: 0.5
   displacedFraction: 0.6
-  excavationRate: 0.002
+  excavationRate: 0.008
   bulldozeFactor: 0.18
   baseSoil: {fileID: 11400000, guid: 596a4effd7225864388d285ca3474b1a, type: 2}
   textureLayer: 2
   feel: 'The worst of it: deepest and stickiest. Mud tyres, 4L, or the winch.'
   rutRepaintLayer: -1
+  speedDrag: 0.03

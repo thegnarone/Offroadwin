@@ -13,7 +13,12 @@ namespace Offroad.Tests
     public class MannequinTest
     {
         [UnityTest, Timeout(300000)]
-        public IEnumerator PosesLookRight()
+        public IEnumerator PosesLookRight() => Poses(false);
+
+        [UnityTest, Timeout(300000)]
+        public IEnumerator WorkerPosesLookRight() => Poses(true);
+
+        IEnumerator Poses(bool UseWorker)
         {
             DevMenu.LoadSavedOnStart = false;
             VehicleSwitcher.AutoSetup = false;
@@ -25,16 +30,17 @@ namespace Offroad.Tests
             const float y = 10f, z = 503f;
             Color[] colours = { new Color(0.9f, 0.45f, 0.08f), new Color(0.2f, 0.55f, 0.95f), new Color(0.35f, 0.8f, 0.3f), new Color(0.9f, 0.25f, 0.6f), new Color(0.9f, 0.8f, 0.2f) };
             var roots = new Transform[5];
-            var people = new Mannequin[5];
+            var people = new PlayerLook[5];
             for (int i = 0; i < 5; i++)
             {
                 roots[i] = new GameObject("Person " + i).transform;
                 roots[i].position = new Vector3(690f + i * 1.6f, y, z);
                 roots[i].rotation = Quaternion.Euler(0f, 165f, 0f);
-                people[i] = Mannequin.Build(roots[i], colours[i]);
+                people[i] = UseWorker ? PlayerLook.Build(roots[i], colours[i]) : Mannequin.Build(roots[i], colours[i]);
             }
-            people[3].action = Mannequin.Action.Carry;
-            people[4].action = Mannequin.Action.Work;
+            if (UseWorker) { Debug.Log("[Worker] clips: " + string.Join(", ", WorkerLook.ClipNames)); foreach (var r in people[0].GetComponentsInChildren<Renderer>()) Debug.Log($"[Worker] renderer {r.name} {r.GetType().Name} mats {r.sharedMaterials.Length} bounds {r.bounds.size}"); Debug.Log("[Worker] look is " + people[0].GetType().Name); }
+            people[3].action = PlayerLook.Action.Carry;
+            people[4].action = PlayerLook.Action.Work;
             // 1 walks, 2 runs: move them on the spot (back to the start each frame so they stay in shot).
             float t0 = Time.time;
             while (Time.time - t0 < 1.3f)
@@ -57,7 +63,7 @@ namespace Offroad.Tests
             var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply();
             RenderTexture.active = null;
-            File.WriteAllBytes(Path.Combine(dir, "mannequin_poses.png"), tex.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(dir, UseWorker ? "worker_poses.png" : "mannequin_poses.png"), tex.EncodeToPNG());
             Object.Destroy(tex); rt.Release();
             Assert.Pass();
         }
