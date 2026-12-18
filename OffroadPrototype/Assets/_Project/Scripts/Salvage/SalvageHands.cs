@@ -242,8 +242,9 @@ namespace Offroad.Salvage
                 var under = aimPart.StrappedTo != null ? aimPart.StrappedTo : aimPart.VehicleUnder();
                 string what = aimPart.StrappedTo != null ? $"Strapped down.   Hold {Hold}: undo the straps"
                             : under != null ? $"{Use}  pick it up.   Hold {Hold}: strap it down to the {under.displayName}"
-                            : $"{Use}  pick it up.   Take it to the PARTS IN pad at the garage";
-                text = $"{spec?.name}  ({VehiclePart.Describe(aimPart.condition)})\n{what}";
+                            : aimPart.IsBundle ? $"{Use}  pick it up.   Take it to the PARTS IN pad to add it to your stock"
+                            : $"{Use}  pick it up.   PARTS IN pad: into your bin.   Grinder: break it down for materials";
+                text = $"{spec?.name}  ({aimPart.Describe})\n{what}";
                 if (aimPart.strapProgress > 0f) bar = aimPart.strapProgress;
                 if (cam != null) Dot(cam, aimPart.Centre);
             }

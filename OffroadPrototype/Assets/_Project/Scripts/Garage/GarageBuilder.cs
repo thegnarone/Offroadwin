@@ -855,7 +855,9 @@ namespace Offroad.Garage
             // Group by what kind of part it is, with a header for each.
             float total = 0f; PartKind? last = null;
             foreach (var id in ids) { var k = PartCatalog.Get(id)?.kind; if (k != last) { total += headH; last = k; } total += rowH; }
-            var view = new Rect(r.x + 4, r.y + 56, r.width - 8, r.height - 62);
+            var view = new Rect(r.x + 4, r.y + 56, r.width - 8, r.height - 62 - 52);
+            GUI.Label(new Rect(r.x + 12, r.yMax - 52, r.width - 20, 18), "MATERIALS IN STOCK", head);
+            GUI.Label(new Rect(r.x + 12, r.yMax - 34, r.width - 20, 32), MaterialStock.Summary(), rowSmall);
             binScroll = GUI.BeginScrollView(view, binScroll, new Rect(0, 0, view.width - 18, Mathf.Max(view.height, total)));
             float y = 0f; last = null;
             Event e = Event.current;

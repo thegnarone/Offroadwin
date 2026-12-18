@@ -162,6 +162,30 @@ namespace Offroad.Tests
             Debug.Log($"[Garage] planted trailer moved {slid:0.00} m under a 20 kN shove");
             Assert.That(slid, Is.LessThan(0.15f), "a planted anchor holds");
             yield return ShotFrom(cam, "garage_anchor_planted", trailer.transform.TransformPoint(new Vector3(3f, 1.6f, -3.5f)), trailer.transform.position + Vector3.up * 0.6f);
+
+            // Hitch it the way a player does: pull the anchor, reverse up near the tongue (not spot on), press X.
+            Debug.Log("[Garage] " + anchor.Toggle());
+            Assert.That(anchor.Planted, Is.False);
+            var sw = VehicleSwitcher.Instance;
+            if (sw != null) sw.EnterVehicle(truck);
+            Quaternion rot = Quaternion.Euler(0f, trailer.transform.eulerAngles.y, 0f);
+            Vector3 hookAt = hitch.CouplerWorld + rot * new Vector3(0.4f, 0f, 1.9f);
+            Vector3 tp = hookAt - rot * TrailerHitch.TowPointOf(truck) + Vector3.up * 0.15f;
+            truck.Body.position = tp; truck.Body.rotation = rot; truck.transform.SetPositionAndRotation(tp, rot);
+            truck.Body.linearVelocity = Vector3.zero; truck.Body.angularVelocity = Vector3.zero;
+            yield return Fixed(1.5f);
+            var near = TrailerHitch.NearestFree(truck, 10f, out float reach);
+            Debug.Log($"[Garage] backed up: tongue {reach:0.00} m from the hook; hint: {VehicleSwitcher.HitchHint}");
+            Assert.That(near, Is.EqualTo(hitch), "the trailer is in reach");
+            if (sw != null) Assert.That(VehicleSwitcher.HitchHint, Does.Contain("hitch it up"), "the screen says X will hitch it");
+            VehicleSwitcher.ToggleHitch(truck);
+            Assert.That(hitch.TowedBy, Is.EqualTo(truck), "X hitches it");
+            yield return Fixed(1f);
+            float snapGap = Vector3.Distance(hitch.CouplerWorld, truck.transform.TransformPoint(TrailerHitch.TowPointOf(truck)));
+            Debug.Log($"[Garage] hitched by X: coupler gap {snapGap:0.00} m, trailer tilt {Vector3.Angle(trailer.transform.up, Vector3.up):0}");
+            Assert.That(snapGap, Is.LessThan(0.25f), "the tongue sits on the ball");
+            Assert.That(Vector3.Angle(trailer.transform.up, Vector3.up), Is.LessThan(15f), "and the trailer didn't flip");
+            if (sw != null) Assert.That(VehicleSwitcher.HitchHint, Does.Contain("drop it"));
             input.Scripted = false;
         }
 

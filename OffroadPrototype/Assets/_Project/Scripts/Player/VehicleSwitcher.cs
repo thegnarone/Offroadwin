@@ -77,7 +77,12 @@ namespace Offroad.Player
             var input = InputReader.Instance;
             InReach = OnFoot ? NearestInReach() : null;
             if (input == null || Busy) return;
-            if (!OnFoot && input.HitchPressed) ToggleHitch(Current);
+            HitchHint = OnFoot ? null : MakeHitchHint(Current, input);
+            if (input.HitchPressed)
+            {
+                if (!OnFoot) ToggleHitch(Current);
+                else if (InReach != null && InReach.isTrailer) Offroad.UI.Notice.Show($"Get in a truck and back its tow hook up to the {InReach.displayName} tongue, then press X");
+            }
             if (!input.InteractPressed) return;
             if (OnFoot && OnFootInteract != null && OnFootInteract()) return;   // salvage: pick up / put down
             if (!OnFoot) GetOut();
@@ -95,6 +100,21 @@ namespace Offroad.Player
         /// <summary>Something else has the controls (the garage build mode): E and X do nothing.</summary>
         public static bool Busy;
 
+        /// <summary>A line for the screen while driving near a trailer: how far its tongue is, or that X will hitch it.</summary>
+        public static string HitchHint { get; private set; }
+
+        static string MakeHitchHint(PickupTruck truck, InputReader input)
+        {
+            if (truck == null || truck.isTrailer) return null;
+            string x = input.Btn("X", "D-pad right", "Hat right");
+            var towing = TrailerHitch.TowedByTruck(truck);
+            if (towing != null) return $"Towing {towing.Trailer.displayName}.   {x}  drop it";
+            var near = TrailerHitch.NearestFree(truck, 10f, out float d);
+            if (near == null) return null;
+            if (d <= TrailerHitch.Reach) return $"{near.Trailer.displayName} is in reach.   {x}  hitch it up";
+            return $"{near.Trailer.displayName}: tongue {d:0.0} m from your tow hook. Reverse up to it (within {TrailerHitch.Reach:0.#} m)";
+        }
+
         /// <summary>X while driving: hitch the trailer behind you, or drop the one you're towing.</summary>
         public static void ToggleHitch(PickupTruck truck)
         {
@@ -102,7 +122,7 @@ namespace Offroad.Player
             var towing = TrailerHitch.TowedByTruck(truck);
             if (towing != null) { towing.Detach(); Offroad.UI.Notice.Show($"Dropped {towing.Trailer.displayName}"); return; }
             var near = TrailerHitch.NearestFree(truck);
-            if (near == null) { Offroad.UI.Notice.Show("No trailer tongue near your tow hook: back up to one (within 1.5 m)"); return; }
+            if (near == null) { Offroad.UI.Notice.Show($"No trailer tongue near your tow hook: reverse up to one (within {TrailerHitch.Reach:0.#} m)"); return; }
             if (DrivenByOther != null && DrivenByOther(near.Trailer)) { Offroad.UI.Notice.Show("Someone else has that trailer"); return; }
             var anchor = near.GetComponent<EarthAnchor>();
             if (anchor != null && anchor.Planted) { Offroad.UI.Notice.Show("Its anchor is planted: pull it up first (E on foot)"); return; }

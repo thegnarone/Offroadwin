@@ -24,7 +24,15 @@ namespace Offroad.Salvage
         public string partId;
         public float condition;
         public Rigidbody Body { get; private set; }
-        public PartSpec Spec => PartCatalog.Get(partId);
+        /// <summary>Kilograms in a material bundle (0 for a part).</summary>
+        public float amount;
+        public bool IsBundle => Offroad.Garage.Scrap.IsBundle(partId);
+        PartSpec bundleSpec;
+        /// <summary>What it is. A material bundle gets a made-up one (its name and weight) so carrying it works the same.</summary>
+        public PartSpec Spec => IsBundle ? (bundleSpec ??= new PartSpec { id = partId, kind = PartKind.Material, massKg = amount,
+            name = $"{Offroad.Garage.MaterialStock.Name(Offroad.Garage.Scrap.BundleMat(partId) ?? Offroad.Garage.MatKind.Steel)} bundle, {amount:0} kg" }) : PartCatalog.Get(partId);
+        /// <summary>"like new", "worn"... for a part; "scrap" for a bundle.</summary>
+        public string Describe => IsBundle ? "raw material" : VehiclePart.Describe(condition);
 
         /// <summary>Who's carrying it (a player id), or -1.</summary>
         public int HeldBy { get; private set; } = -1;
@@ -307,9 +315,27 @@ namespace Offroad.Salvage
         {
             if (Delivered) return;
             Delivered = true;
-            Offroad.Garage.PartsBin.Put(partId, condition);
-            Notice.Show($"{Spec?.name ?? partId} ({VehiclePart.Describe(condition)}) is in your parts bin");
+            var mat = Offroad.Garage.Scrap.BundleMat(partId);
+            if (mat.HasValue)
+            {
+                Offroad.Garage.MaterialStock.Add(mat.Value, amount);
+                Notice.Show($"+{amount:0} kg {Offroad.Garage.MaterialStock.Name(mat.Value).ToLowerInvariant()} in your stock ({Offroad.Garage.MaterialStock.Kg(mat.Value):0} kg)");
+            }
+            else
+            {
+                Offroad.Garage.PartsBin.Put(partId, condition);
+                Notice.Show($"{Spec?.name ?? partId} ({VehiclePart.Describe(condition)}) is in your parts bin");
+            }
             DeliveredHere?.Invoke(this);
+            Changed?.Invoke(this);
+            Destroy(gameObject);
+        }
+
+        /// <summary>Eaten by the grinder: gone for everyone, nothing in the bin.</summary>
+        public void Consume()
+        {
+            if (Delivered) return;
+            Delivered = true;
             Changed?.Invoke(this);
             Destroy(gameObject);
         }

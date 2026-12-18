@@ -51,6 +51,8 @@ namespace Offroad.UI
             GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
             if (GarageBuilder.Open) return;   // the garage draws its own screen (and notices)
             if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, 70, 600, 32), Notice.Text, box);
+            var hh = VehicleSwitcher.HitchHint;
+            if (hh != null && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) GUI.Box(new Rect(Screen.width * 0.5f - 300, 108, 600, 32), hh, box);
             var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
             if (coop != null) GUI.Box(new Rect(Screen.width - 640, 32, 630, 46), coop, box);
             pad = InputReader.Instance != null && InputReader.Instance.UsingPad;

@@ -95,6 +95,8 @@ namespace Offroad.World
             Wall(g, PartsPad.xMin, PartsPad.xMax, PartsPad.yMin, PartsPad.yMax, 0f, 0.028f, yellow, collide: false);
             Wall(g, PartsPad.xMin + 0.15f, PartsPad.xMax - 0.15f, PartsPad.yMin + 0.15f, PartsPad.yMax - 0.15f, 0f, 0.032f, concrete, collide: false);
             Sign(g, "PARTS IN", new Vector3(668f, G + 3.4f, z0 - 0.05f), 3.4f, S180: false, ink: new Color(0.12f, 0.1f, 0.05f), board: new Color(0.98f, 0.78f, 0.15f));
+            // The scrap grinder beside the pad: parts dropped in its hopper come out as material bundles.
+            Offroad.Salvage.Grinder.Build(g, new Vector3(674.3f, G, 511.5f));
             // Floor inside is a little darker concrete.
             Wall(g, x0 + t, x1 - t, z0 + t, z1 - t, -0.05f, 0.02f, concrete, collide: false);
         }

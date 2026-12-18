@@ -22,7 +22,7 @@ namespace Offroad.Vehicle
         [Tooltip("Where the coupler sits, in the trailer's own space.")]
         public Vector3 coupler;
         /// <summary>How close (m) the coupler must be to a tow hook to hitch up.</summary>
-        public const float Reach = 1.5f;
+        public const float Reach = 2.5f;
 
         /// <summary>The truck towing this one (or holding it, in the garage), or null.</summary>
         public PickupTruck TowedBy { get; private set; }
@@ -48,17 +48,21 @@ namespace Offroad.Vehicle
         }
 
         /// <summary>The unhitched trailer whose coupler is nearest this truck's tow hook, within reach.</summary>
-        public static TrailerHitch NearestFree(PickupTruck truck)
+        public static TrailerHitch NearestFree(PickupTruck truck) => NearestFree(truck, Reach, out _);
+
+        /// <summary>The nearest unhitched trailer coupler within `within` m of this truck's tow hook, and how far.</summary>
+        public static TrailerHitch NearestFree(PickupTruck truck, float within, out float dist)
         {
             Vector3 hook = truck.transform.TransformPoint(TowPointOf(truck));
             TrailerHitch best = null;
-            float bestDist = Reach;
+            float bestDist = within;
             foreach (var h in all)
             {
                 if (h.TowedBy != null || h.self == truck) continue;
                 float d = Vector3.Distance(h.CouplerWorld, hook);
                 if (d < bestDist) { bestDist = d; best = h; }
             }
+            dist = bestDist;
             return best;
         }
 
@@ -107,6 +111,15 @@ namespace Offroad.Vehicle
 
         void MakeJoint()
         {
+            // Backed up close but not spot on: lift the tongue onto the ball, keeping the trailer's heading.
+            Vector3 gap = TowedBy.transform.TransformPoint(TowPointOf(TowedBy)) - CouplerWorld;
+            if (gap.sqrMagnitude > 0.0025f)
+            {
+                body.position += gap;
+                transform.position += gap;
+                body.linearVelocity = TowedBy.Body.linearVelocity;
+                body.angularVelocity = Vector3.zero;
+            }
             joint = gameObject.AddComponent<ConfigurableJoint>();
             joint.autoConfigureConnectedAnchor = false;
             joint.connectedBody = TowedBy.Body;

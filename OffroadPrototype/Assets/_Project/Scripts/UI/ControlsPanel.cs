@@ -32,6 +32,7 @@ namespace Offroad.UI
                 Row(K(d, "E", "B", "A"), "get out");
                 Row(K(d, "R", "Left stick click", "Left stick click"), winchHooked ? "let the winch rope go" : "hook the winch to what's ahead");
                 if (winchHooked) Row(K(d, "F / V", "RB / LB", "R / L"), "reel in / let out");
+                Row(K(d, "X", "D-pad right", "D-pad right"), "hitch / drop a trailer (reverse up to it)");
                 Row(K(d, "Backspace", "View", "-"), "put the truck back on its wheels");
             }
             else

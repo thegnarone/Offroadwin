@@ -32,6 +32,17 @@ namespace Offroad.Net
         public Quaternion StrapRot;
     }
 
+    /// <summary>The grinder made a bundle: which material, how heavy, where, and its loose-part id.</summary>
+    public struct BundleMsg : IBroadcast
+    {
+        public int Id;
+        public byte Mat;
+        public float Kg;
+        public sbyte Owner;
+        public Vector3 Pos;
+        public Quaternion Rot;
+    }
+
     // Salvage in co-op.
     //
     // Every PC builds the same wrecks with the same wear, so a part coming off is just "wreck w, part p,
@@ -42,6 +53,7 @@ namespace Offroad.Net
     public partial class CoopSession
     {
         readonly List<SalvageMsg> serverSalvage = new List<SalvageMsg>();
+        readonly List<BundleMsg> serverBundles = new List<BundleMsg>();
         readonly Dictionary<int, PartMsg> serverParts = new Dictionary<int, PartMsg>();
         readonly Dictionary<int, PartMsg> lastSent = new Dictionary<int, PartMsg>();
         bool applyingPart;
@@ -54,6 +66,10 @@ namespace Offroad.Net
             server.RegisterBroadcast<PartMsg>(ServerPart);
             client.RegisterBroadcast<SalvageMsg>(ClientSalvage);
             client.RegisterBroadcast<PartMsg>(ClientPart);
+            server.RegisterBroadcast<BundleMsg>(ServerBundle);
+            client.RegisterBroadcast<BundleMsg>(ClientBundle);
+            Grinder.BundleSpawned -= OnBundle;
+            Grinder.BundleSpawned += OnBundle;
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;
@@ -64,6 +80,7 @@ namespace Offroad.Net
         void TearDownSalvageSync()
         {
             Wreck.PartRemoved -= OnWreckPart;
+            Grinder.BundleSpawned -= OnBundle;
             LoosePart.Changed -= OnPartChanged;
             SalvageHands.LocalPlayer = () => 0;
         }
@@ -92,6 +109,31 @@ namespace Offroad.Net
             var w = Wreck.All.Find(x => x.index == msg.Wreck);
             if (w == null || msg.Point >= w.points.Count) return;
             w.RemoveFromNetwork(msg.Point, msg.Id, msg.Owner);
+        }
+
+        // ------------------------------------------------------------------ grinder bundles
+
+        void OnBundle(LoosePart lp)
+        {
+            if (!Connected || lp == null) return;
+            var mat = Offroad.Garage.Scrap.BundleMat(lp.partId);
+            if (!mat.HasValue) return;
+            net.ClientManager.Broadcast(new BundleMsg { Id = lp.id, Mat = (byte)mat.Value, Kg = lp.amount, Owner = (sbyte)myId, Pos = lp.transform.position, Rot = lp.transform.rotation });
+            SendPart(lp);
+        }
+
+        void ServerBundle(NetworkConnection conn, BundleMsg msg, Channel channel)
+        {
+            serverBundles.Add(msg);
+            net.ServerManager.BroadcastExcept(conn, msg, true);
+        }
+
+        void ClientBundle(BundleMsg msg, Channel channel)
+        {
+            if (PartById(msg.Id) != null) return;
+            var lp = Bundles.Spawn((Offroad.Garage.MatKind)msg.Mat, msg.Kg, msg.Pos, msg.Rot, msg.Id);
+            lp.owner = msg.Owner;
+            lp.Body.isKinematic = lp.Remote;
         }
 
         // ------------------------------------------------------------------ loose parts
@@ -169,6 +211,7 @@ namespace Offroad.Net
         void SendSalvageTo(NetworkConnection conn)
         {
             foreach (var m in serverSalvage) net.ServerManager.Broadcast(conn, m);
+            foreach (var m in serverBundles) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);
         }
     }

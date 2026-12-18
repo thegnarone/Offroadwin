@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Offroad.Vehicle.Parts
 {
-    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool }
+    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material }
 
     public static class PartIds
     {
