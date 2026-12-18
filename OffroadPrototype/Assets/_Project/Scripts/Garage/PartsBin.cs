@@ -40,6 +40,7 @@ namespace Offroad.Garage
 
         public static void Put(string id, float condition, int n = 1)
         {
+            if (Offroad.Vehicle.Parts.PartIds.IsDolly(id)) return;   // garage equipment: back on the rack, not in the bin
             if (!Items.TryGetValue(id, out var l)) Items[id] = l = new List<float>();
             for (int i = 0; i < n; i++) l.Add(condition < 0f ? 0.7f : condition);
         }

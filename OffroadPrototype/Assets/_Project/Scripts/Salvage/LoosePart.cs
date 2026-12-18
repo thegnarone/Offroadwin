@@ -26,6 +26,8 @@ namespace Offroad.Salvage
         public Rigidbody Body { get; private set; }
         /// <summary>Kilograms in a material bundle (0 for a part).</summary>
         public float amount;
+        /// <summary>Stuck in the ground (BuriedScrap): can't be picked up or moved until it's pulled free.</summary>
+        public bool Stuck;
         public bool IsBundle => Offroad.Garage.Scrap.IsBundle(partId);
         PartSpec bundleSpec;
         /// <summary>What it is. A material bundle gets a made-up one (its name and weight) so carrying it works the same.</summary>
@@ -280,6 +282,8 @@ namespace Offroad.Salvage
         void FixedUpdate()
         {
             if (Body == null) return;
+            // Half buried: it doesn't move until something pulls it free (BuriedScrap).
+            if (Stuck) { Body.isKinematic = true; return; }
             // Strapped to a truck another PC moves (or one up on the lift): ride along exactly.
             if (StrappedTo != null && (StrappedTo.Remote || StrappedTo.Body.isKinematic))
             {

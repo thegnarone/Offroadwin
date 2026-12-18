@@ -82,6 +82,23 @@ namespace Offroad.Vehicle.Parts
         }
 
         /// <summary>
+        /// The garage dolly stand: a frame on castors that a new build starts from. Swap its frame, axles and
+        /// wheels for real ones and bolt on the rest. Parked inside the garage.
+        /// </summary>
+        public static Blueprint Stand(string name = "Stand 1", string displayName = "Build stand")
+        {
+            var b = new Blueprint { name = name, displayName = displayName, paint = new Color(0.85f, 0.64f, 0.08f), wornMin = 1f, wornMax = 1f };
+            const float axleZ = MicroDims.Wheelbase * 0.5f, x = MicroDims.Track * 0.5f;
+            b.Add(PartIds.DollyStand, Vector3.zero, 1f);
+            b.Add(PartIds.DollyAxle, new Vector3(0f, 0f, axleZ), 1f);
+            b.Add(PartIds.DollyAxle, new Vector3(0f, 0f, -axleZ), 1f);
+            foreach (float z in new[] { axleZ, -axleZ })
+                foreach (float s in new[] { -x, x })
+                    b.Add(PartIds.DollyWheel, new Vector3(s, 0f, z), 1f);
+            return b;
+        }
+
+        /// <summary>
         /// A small tandem-axle trailer: frame, two free-rolling axles, a plank deck and room for tools.
         /// No engine and no seat: it goes where a truck tows it, and does its job when parked.
         /// </summary>
@@ -134,6 +151,9 @@ namespace Offroad.Vehicle.Parts
     /// <summary>The slots each kind of frame offers in the garage (first, fixed-slot version of build mode).</summary>
     public static class BuildSlots
     {
+        /// <summary>A build on the garage dolly stand, or what it became (a buggy frame).</summary>
+        public static bool IsScratchBuild(Blueprint bp) => bp.parts.Exists(p => p.part == PartIds.DollyStand || p.part == PartIds.BuggyFrame);
+
         public static List<BuildSlot> For(Blueprint bp)
         {
             var list = new List<BuildSlot>();
@@ -153,6 +173,16 @@ namespace Offroad.Vehicle.Parts
                 list.Add(new BuildSlot { name = "Deck, front", kind = PartKind.Tool, spots = new[] { new Vector3(0f, TrailerDims.DeckTop, 0.55f) }, marker = new Vector3(0f, TrailerDims.DeckTop + 0.2f, 0.55f) });
                 list.Add(new BuildSlot { name = "Deck, rear", kind = PartKind.Tool, spots = new[] { new Vector3(0f, TrailerDims.DeckTop, -0.75f) }, marker = new Vector3(0f, TrailerDims.DeckTop + 0.2f, -0.75f) });
             }
+            else if (IsScratchBuild(bp))
+            {
+                // A build from scratch on the dolly stand: everything comes off and goes on.
+                list.Insert(0, new BuildSlot { name = "Frame", kind = PartKind.Frame, swapOnly = true, spots = new[] { Vector3.zero }, marker = new Vector3(-0.55f, 0.6f, 0.2f) });
+                list.Add(new BuildSlot { name = "Front axle", kind = PartKind.Axle, swapOnly = true, spots = new[] { new Vector3(0f, 0f, az) }, marker = new Vector3(0f, 0.3f, az + 0.25f) });
+                list.Add(new BuildSlot { name = "Rear axle", kind = PartKind.Axle, swapOnly = true, spots = new[] { new Vector3(0f, 0f, -az) }, marker = new Vector3(0f, 0.3f, -az - 0.25f) });
+                list.Add(new BuildSlot { name = "Engine", kind = PartKind.Engine, spots = new[] { BuggyDims.Engine }, marker = BuggyDims.Engine + new Vector3(0.45f, 0.05f, 0f) });
+                list.Add(new BuildSlot { name = "Driveshafts", kind = PartKind.Driveshaft, spots = new[] { Vector3.zero }, marker = new Vector3(0.2f, 0.32f, 0.1f) });
+                list.Add(new BuildSlot { name = "Seat", kind = PartKind.Seat, spots = new[] { BuggyDims.Seat }, marker = BuggyDims.Seat + new Vector3(0f, 0.5f, 0f) });
+            }
             else
             {
                 list.Add(new BuildSlot { name = "Engine", kind = PartKind.Engine, spots = new[] { new Vector3(0f, 0.38f, 0.3f) }, marker = new Vector3(0.45f, 0.4f, 0.3f) });
@@ -162,6 +192,13 @@ namespace Offroad.Vehicle.Parts
         }
     }
 
+
+    /// <summary>Where things sit on the tube buggy (and the dolly stand it is built on).</summary>
+    public static class BuggyDims
+    {
+        public static readonly Vector3 Engine = new Vector3(0f, 0.62f, -0.95f);
+        public static readonly Vector3 Seat = new Vector3(0f, 0.45f, 0.1f);
+    }
 
     /// <summary>Sizes of the micro truck, shared by its parts so they line up.</summary>
     public static class MicroDims

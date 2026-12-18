@@ -80,7 +80,10 @@ namespace Offroad.Player
         /// <summary>R (Y on a controller) on foot: turn what you carry a quarter turn.</summary>
         public bool TurnPressed => turn.WasPressedThisFrame();
         /// <summary>B: garage build mode (mouse).</summary>
-        public bool BuildPressed => build.WasPressedThisFrame();
+        public bool BuildPressed => build.WasPressedThisFrame() || ScriptBuildPress();
+        /// <summary>Tests: press B once.</summary>
+        public bool ScriptBuild;
+        bool ScriptBuildPress() { if (!ScriptBuild) return false; ScriptBuild = false; return true; }
         public bool DevMenuPressed => devMenu.WasPressedThisFrame();
 
         // ---- On foot ----

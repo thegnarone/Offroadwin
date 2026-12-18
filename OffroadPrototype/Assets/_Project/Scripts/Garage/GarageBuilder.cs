@@ -93,7 +93,9 @@ namespace Offroad.Garage
             if (input == null || sw == null) return;
             if (!open)
             {
-                if (!input.BuildPressed || sw.Current == null || sw.Current.isTrailer) return;
+                if (!input.BuildPressed) return;
+                if (sw.Current == null) { OpenOnFoot(sw); return; }
+                if (sw.Current.isTrailer) return;
                 if (testing != null) { OpenOn(sw.Current, testing); return; }   // Reset: back on the lift
                 if (InBay(sw.Current)) OpenOn(sw.Current, sw.Current);
                 return;
@@ -115,6 +117,35 @@ namespace Offroad.Garage
             }
         }
 
+        /// <summary>B on foot inside the garage: work on what's in the lift bay, or the build stand.</summary>
+        void OpenOnFoot(VehicleSwitcher sw)
+        {
+            if (sw.player == null) return;
+            Vector3 p = sw.player.transform.position;
+            if (!SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z)) && !SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) return;
+            PickupTruck target = null;
+            foreach (var t in FindObjectsByType<PickupTruck>()) if (!t.isTrailer && InBay(t)) { target = t; break; }
+            if (target == null) { var st = Stands(); if (st.Count > 0) target = st[0]; }
+            if (target == null) { Notice.Show("Nothing to work on: drive something into the lift bay"); return; }
+            OpenOn(null, target);
+        }
+
+        /// <summary>On foot, your person steps out of the way (and stands still) while the build screen is up.</summary>
+        void HideWalker(bool hide)
+        {
+            var sw = VehicleSwitcher.Instance;
+            if (sw == null || sw.player == null || !sw.OnFoot) return;
+            if (hide)
+            {
+                Vector3 p = sw.player.transform.position;
+                if (SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) sw.player.Teleport(new Vector3(663f, SandboxTown.Ground + 0.1f, 512.5f), 0f);
+                walkerHidden = sw.player.gameObject.activeSelf;
+                sw.player.gameObject.SetActive(false);
+            }
+            else if (walkerHidden) { sw.player.gameObject.SetActive(true); walkerHidden = false; }
+        }
+        bool walkerHidden;
+
         /// <summary>Open the build mode: `truck` is yours (the one you drove in), `target` goes on the lift.</summary>
         public void OpenOn(PickupTruck truck, PickupTruck target)
         {
@@ -124,12 +155,13 @@ namespace Offroad.Garage
             HidePanels = false;
             open = true;
             VehicleSwitcher.Busy = true;
-            myTruck.hasDriver = false;
+            if (myTruck != null) myTruck.hasDriver = false;
+            HideWalker(true);
             chase = FindAnyObjectByType<ChaseCamera>();
             if (chase != null) chase.enabled = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            var towing = TrailerHitch.TowedByTruck(myTruck);
+            var towing = myTruck != null ? TrailerHitch.TowedByTruck(myTruck) : null;
             if (towing != null && towing.Trailer != target) towing.Detach();
             Lift(target);
         }
@@ -147,12 +179,14 @@ namespace Offroad.Garage
             if (v.isTrailer)
             {
                 var hitch = v.GetComponent<TrailerHitch>();
+                if (myTruck == null) { Notice.Show("Drive a truck in to work on a trailer (it holds the trailer up)"); return; }
                 if (hitch.TowedBy != null && hitch.TowedBy != myTruck) { Notice.Show("Someone else has that trailer"); return; }
                 v.GetComponent<EarthAnchor>()?.SetPlanted(false, false);
                 hitch.Attach(myTruck);   // held by you: in co-op it's yours to move while it's up
                 hitch.OnLift = true;
                 if (v != myTruck) Place(myTruck, WaitSpot, 180f, kinematic: false);
             }
+            else if (v != myTruck && myTruck != null && InBay(myTruck)) Place(myTruck, WaitSpot, 180f, kinematic: false);
             onLift = v;
             Place(v, new Vector3(SandboxTown.LiftX, 0f, SandboxTown.LiftZ), 0f, kinematic: true, lift: LiftHeight);
             bp = LoadBlueprint(v);
@@ -179,7 +213,24 @@ namespace Offroad.Garage
                 Vector3 home = i >= 0 ? StarterTrucks.Trailers[i].spot : WaitSpot + Vector3.right * 4f;
                 Place(v, home, 180f, kinematic: false);
             }
+            else if (IsStand(v)) Place(v, StandHome, 180f, kinematic: false);
             else Place(v, BayOut, 180f, kinematic: false);
+        }
+
+        /// <summary>Where the build stand waits, inside the garage by the closed bay.</summary>
+        public static readonly Vector3 StandHome = new Vector3(668f, 0f, 525f);
+
+        /// <summary>A build that started on the dolly stand (still on it, or turned into a buggy).</summary>
+        public static bool IsStand(PickupTruck v) => v != null && v.name.StartsWith("Stand ");
+
+        /// <summary>Stands (and what's built on them) parked near the lift: they can go up.</summary>
+        static List<PickupTruck> Stands()
+        {
+            var list = new List<PickupTruck>();
+            foreach (var t in FindObjectsByType<PickupTruck>())
+                if (IsStand(t) && Vector3.Distance(t.transform.position, new Vector3(SandboxTown.LiftX, t.transform.position.y, SandboxTown.LiftZ)) < 25f) list.Add(t);
+            list.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            return list;
         }
 
         /// <summary>The Test drive button: down off the lift and out front, ready to drive.</summary>
@@ -204,7 +255,7 @@ namespace Offroad.Garage
             if (chase != null) chase.enabled = true;
             if (onLift != null)
             {
-                if (test && onLift.isTrailer)
+                if (test && onLift.isTrailer && myTruck != null)
                 {
                     // Trailer test: your truck out front with the trailer already hitched behind it.
                     Place(myTruck, TestSpot + Vector3.back * 1.5f, 180f, kinematic: false);
@@ -223,6 +274,9 @@ namespace Offroad.Garage
             testing = test ? onLift : null;
             onLift = null;
             if (myTruck != null) myTruck.hasDriver = VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.Current == myTruck;
+            HideWalker(false);
+            // On foot, a test drive puts you in the seat.
+            if (myTruck == null && test && testing != null && VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.OnFoot) VehicleSwitcher.Instance.EnterVehicle(testing);
             Notice.Show(test ? "Testing. B puts it back on the lift." : "Done building.");
             return true;
         }
@@ -263,6 +317,7 @@ namespace Offroad.Garage
                 return false;
             }
             Remember($"fit {spec.name}");
+            if (spec.kind == PartKind.Frame) bp.displayName = partId == PartIds.BuggyFrame ? "Buggy" : partId == PartIds.DollyStand ? "Build stand" : bp.displayName;
             var old = bp.parts.FindAll(slot.Holds);
             foreach (var p in old) { bolts.Remove(Key(p)); PartsBin.Put(p.part, p.condition); bp.parts.Remove(p); }
             foreach (var spot in slot.spots)
@@ -330,6 +385,7 @@ namespace Offroad.Garage
             bolts[key] = now;
             if (now > 0f) return true;
             if (spec.kind == PartKind.Wheel) { Notice.Show("Wheel off. Take the others off too, then drag a new set on."); return true; }
+            if (FindSlot(p).swapOnly) { Notice.Show($"{spec.name} unbolted. Drag the new one on to swap it."); return true; }
             Remember($"take off {spec.name}", key);
             bolts.Remove(key);
             PartsBin.Put(p.part, p.condition);
@@ -819,11 +875,14 @@ namespace Offroad.Garage
             float x = r.x + 10f, y = r.y + 10f;
             GUI.Label(new Rect(x, y + 2, 70, 22), "On lift:", dim);
             x += 64f;
-            var choices = new List<PickupTruck> { myTruck };
+            var choices = new List<PickupTruck>();
+            if (myTruck != null) choices.Add(myTruck);
             foreach (var h in TrailerHitch.All)
-                if (h.Trailer != null && Vector3.Distance(h.transform.position, new Vector3(SandboxTown.LiftX, h.transform.position.y, SandboxTown.LiftZ)) < 60f
+                if (myTruck != null && h.Trailer != null && Vector3.Distance(h.transform.position, new Vector3(SandboxTown.LiftX, h.transform.position.y, SandboxTown.LiftZ)) < 60f
                     && (h.TowedBy == null || h.TowedBy == myTruck))
                     choices.Add(h.Trailer);
+            foreach (var s in Stands())
+                if (!choices.Contains(s)) choices.Add(s);
             foreach (var c in choices)
             {
                 bool cur = c == onLift;

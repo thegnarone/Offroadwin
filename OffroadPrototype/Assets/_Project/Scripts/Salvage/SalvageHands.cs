@@ -172,6 +172,8 @@ namespace Offroad.Salvage
             if (Me == null) return false;
             if (Carrying != null) { PutDown(); return true; }
             if (aimPart == null) return false;
+            var buried = aimPart.GetComponent<BuriedScrap>();
+            if (buried != null && buried.Stuck) { Notice.Show($"It's stuck in the ground: needs about {buried.Breakout / 1000f:0.0} kN of pull. Hook a winch to it, or dig round it (T)"); return true; }
             if (aimPart.StrappedTo != null) { Notice.Show($"It's strapped down: hold {Hold} to undo the straps"); return true; }
             if (aimPart.Remote && aimPart.HeldBy >= 0) return true;
             PickUp(aimPart);
@@ -255,6 +257,8 @@ namespace Offroad.Salvage
                             : aimPart.IsBundle ? $"{Use}  pick it up.   Take it to the PARTS IN pad to add it to your stock"
                             : $"{Use}  pick it up.   PARTS IN pad: into your bin.   Grinder: break it down for materials";
                 text = $"{spec?.name}  ({aimPart.Describe})\n{what}";
+                var stuck = aimPart.GetComponent<BuriedScrap>();
+                if (stuck != null && stuck.Stuck) text = $"{spec?.name}  ({aimPart.Describe})\n{stuck.Describe()}";
                 if (aimPart.strapProgress > 0f) bar = aimPart.strapProgress;
                 if (cam != null) Dot(cam, aimPart.Centre);
             }

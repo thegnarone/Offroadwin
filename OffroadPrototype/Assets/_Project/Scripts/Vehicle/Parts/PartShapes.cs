@@ -5,7 +5,7 @@ namespace Offroad.Vehicle.Parts
     /// <summary>Plain colours for parts, made once and shared (the paint is made per vehicle).</summary>
     public static class PartMaterials
     {
-        static Material black, metal, rubber, steelWheel, glass, lamp, tail, seat, rust, rope, shock, steel;
+        static Material black, metal, rubber, steelWheel, glass, lamp, tail, seat, rust, rope, shock, steel, tube;
 
         public static Material Black => black ??= Worn("Part black", new Color(0.05f, 0.05f, 0.05f), 0.3f, 0f);
         public static Material Metal => metal ??= Worn("Part metal", new Color(0.22f, 0.22f, 0.23f), 0.4f, 0.7f);
@@ -18,6 +18,7 @@ namespace Offroad.Vehicle.Parts
         public static Material Rust => rust ??= Worn("Part rust", new Color(0.36f, 0.19f, 0.1f), 0.12f, 0.1f, 1f);
         public static Material Spring => rope ??= Worn("Part spring", new Color(0.85f, 0.64f, 0.08f), 0.4f, 0.2f);
         public static Material Shock => shock ??= Worn("Part shock", new Color(0.78f, 0.24f, 0.08f), 0.4f, 0.1f);
+        public static Material Tube => tube ??= Worn("Part tube", new Color(0.3f, 0.32f, 0.3f), 0.35f, 0.5f);
         public static Material Steel => steel ??= Worn("Part steel", new Color(0.5f, 0.5f, 0.52f), 0.4f, 0.6f);
 
         /// <summary>
@@ -47,6 +48,65 @@ namespace Offroad.Vehicle.Parts
         static Material concrete, wood;
 
         public static void Nothing(PartBuild b) { }
+
+        /// <summary>A square tube from a to b (vehicle space of the part).</summary>
+        static void Tube(PartBuild b, Vector3 a, Vector3 c, float t, Material m)
+        {
+            Vector3 d = c - a;
+            var tr = b.Box("Tube", (a + c) * 0.5f, new Vector3(t, t, d.magnitude), m);
+            tr.localRotation = Quaternion.LookRotation(d.normalized, Mathf.Abs(d.normalized.y) > 0.95f ? Vector3.forward : Vector3.up);
+        }
+
+        /// <summary>
+        /// A home-made tube buggy frame: two low rails, a floor pan for the seat, a roll hoop behind the driver,
+        /// a dash hoop in front, and a cradle at the back for the engine. Same wheelbase as the micro truck, so
+        /// its axles bolt straight on.
+        /// </summary>
+        public static void BuggyFrame(PartBuild b)
+        {
+            var m = PartMaterials.Tube;
+            const float y = 0.44f, front = 1.3f, back = -1.45f, x = 0.42f;
+            foreach (float s in new[] { -1f, 1f })
+            {
+                Tube(b, new Vector3(s * x, y, back), new Vector3(s * x, y, front), 0.06f, m);                          // rail
+                Tube(b, new Vector3(s * x, y, front), new Vector3(s * 0.3f, y + 0.3f, front + 0.12f), 0.05f, m);        // nose up
+                Tube(b, new Vector3(s * 0.5f, y + 0.05f, -0.35f), new Vector3(s * 0.48f, 1.62f, -0.42f), 0.055f, m);   // roll hoop leg
+                Tube(b, new Vector3(s * 0.48f, 1.62f, -0.42f), new Vector3(s * 0.45f, 1.05f, 0.75f), 0.045f, m);       // top bar to the dash
+                Tube(b, new Vector3(s * x, y, 0.75f), new Vector3(s * 0.45f, 1.05f, 0.75f), 0.045f, m);                // dash hoop leg
+                Tube(b, new Vector3(s * 0.48f, 1.3f, -0.42f), new Vector3(s * x, y + 0.1f, back + 0.15f), 0.045f, m);  // brace back
+                Tube(b, new Vector3(s * x, y + 0.35f, back + 0.05f), new Vector3(s * x, y + 0.35f, -0.4f), 0.04f, m);  // engine cradle top
+                Tube(b, new Vector3(s * x, y, back + 0.05f), new Vector3(s * x, y + 0.35f, back + 0.05f), 0.04f, m);
+            }
+            Tube(b, new Vector3(-0.48f, 1.62f, -0.42f), new Vector3(0.48f, 1.62f, -0.42f), 0.055f, m);
+            Tube(b, new Vector3(-0.45f, 1.05f, 0.75f), new Vector3(0.45f, 1.05f, 0.75f), 0.045f, m);
+            Tube(b, new Vector3(-0.3f, y + 0.3f, front + 0.12f), new Vector3(0.3f, y + 0.3f, front + 0.12f), 0.05f, m);
+            foreach (float z in new[] { front, 0.75f, -0.4f, back })
+                Tube(b, new Vector3(-x, y, z), new Vector3(x, y, z), 0.05f, m);
+            b.Box("Floor pan", new Vector3(0f, y - 0.02f, 0.2f), new Vector3(0.82f, 0.02f, 1.1f), PartMaterials.Metal);
+            b.Solid("Rails", new Vector3(0f, y, (front + back) * 0.5f), new Vector3(0.9f, 0.1f, front - back));
+            b.Solid("Hoop", new Vector3(0f, 1.6f, -0.42f), new Vector3(1.0f, 0.08f, 0.08f));
+        }
+
+        /// <summary>A plastic bucket seat on a steel base.</summary>
+        public static void BucketSeat(PartBuild b)
+        {
+            b.Box("Base", new Vector3(0f, 0.04f, 0f), new Vector3(0.36f, 0.08f, 0.4f), PartMaterials.Black);
+            b.Box("Cushion", new Vector3(0f, 0.13f, 0.02f), new Vector3(0.46f, 0.1f, 0.44f), PartMaterials.Seat);
+            b.Box("Back", new Vector3(0f, 0.45f, -0.22f), new Vector3(0.46f, 0.6f, 0.08f), PartMaterials.Seat, new Vector3(-10f, 0f, 0f));
+            b.Box("SideL", new Vector3(-0.24f, 0.3f, -0.05f), new Vector3(0.05f, 0.3f, 0.4f), PartMaterials.Seat);
+            b.Box("SideR", new Vector3(0.24f, 0.3f, -0.05f), new Vector3(0.05f, 0.3f, 0.4f), PartMaterials.Seat);
+        }
+
+        /// <summary>The garage dolly stand: two yellow beams on castors, holding a build up while you work.</summary>
+        public static void DollyStand(PartBuild b)
+        {
+            var y = PartMaterials.Spring;
+            foreach (float s in new[] { -1f, 1f })
+                b.Box("Beam", new Vector3(s * 0.4f, 0.42f, 0f), new Vector3(0.1f, 0.1f, 2.4f), y);
+            foreach (float z in new[] { 0.95f, 0f, -0.95f })
+                b.Box("Cross", new Vector3(0f, 0.42f, z), new Vector3(0.8f, 0.06f, 0.08f), y);
+            b.Solid("Stand", new Vector3(0f, 0.42f, 0f), new Vector3(0.9f, 0.1f, 2.4f));
+        }
 
         public static void MicroFrame(PartBuild b)
         {

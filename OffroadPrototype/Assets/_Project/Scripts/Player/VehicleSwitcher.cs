@@ -42,6 +42,16 @@ namespace Offroad.Player
         public static Func<PickupTruck, bool> DrivenByOther;
         /// <summary>Joining a game: start on foot and let co-op hand you a truck.</summary>
         public static bool StartOnFoot;
+        /// <summary>
+        /// The game loop start (-onfoot): no starter truck, you start on foot in town, and the only vehicles you
+        /// can drive are ones you built yourself on the garage stand. The sandbox keeps its micro truck.
+        /// </summary>
+        public static bool ScratchStart;
+        /// <summary>Where you start on foot in the game loop: in town, near the first scrap pile.</summary>
+        public static readonly Vector3 ScratchSpot = new Vector3(640f, 0f, 472f);
+
+        /// <summary>In the game loop, only what you built can be driven.</summary>
+        public static bool MayDrive(PickupTruck v) => !ScratchStart || (v != null && v.name.StartsWith("Stand "));
 
         /// <summary>Adds a vehicle made after the start (co-op adds trucks for more players).</summary>
         public void Register(PickupTruck v) { if (!vehicles.Contains(v)) { vehicles.Add(v); v.hasDriver = false; } }
@@ -63,7 +73,19 @@ namespace Offroad.Player
             var starter = vehicles.Find(Offroad.Vehicle.Parts.StarterTrucks.IsStarter);
             if (starter != null) first = starter;
             if (first == null && vehicles.Count > 0) first = vehicles[0];
-            if (StartOnFoot && first != null)
+            if (ScratchStart)
+            {
+                Offroad.Garage.PartsBin.Restore(new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<float>>());   // nothing in the bin yet
+            }
+            if (ScratchStart)
+            {
+                Vector3 at = ScratchSpot;
+                at.y = Offroad.Terrain.DeformableTerrain.At(at) != null ? Offroad.Terrain.DeformableTerrain.HeightAt(at) + 0.1f : (first != null ? first.transform.position.y : 1f);
+                player.Teleport(at, 230f);
+                GetOut();
+                Offroad.UI.Notice.Show("No truck yet. Strip the scrap piles, carry the parts to the garage, build something on the stand (B inside).");
+            }
+            else if (StartOnFoot && first != null)
             {
                 player.Teleport(ExitPoint(first), first.transform.eulerAngles.y);
                 GetOut();
@@ -91,6 +113,7 @@ namespace Offroad.Player
                 var anchor = InReach.GetComponent<EarthAnchor>();
                 Offroad.UI.Notice.Show(anchor != null ? anchor.Toggle() : $"{InReach.displayName}: back a truck up to its tongue and press X to tow it");
             }
+            else if (InReach != null && !MayDrive(InReach)) Offroad.UI.Notice.Show($"The {InReach.displayName} isn't yours: build your own on the stand in the garage");
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
         }
 
@@ -230,7 +253,7 @@ namespace Offroad.Player
             }
 
             // Players start in an old micro truck; the pickups stay on the map.
-            Offroad.Vehicle.Parts.StarterTrucks.Ensure(0);
+            if (!ScratchStart) Offroad.Vehicle.Parts.StarterTrucks.Ensure(0);
             Offroad.Vehicle.Parts.StarterTrucks.EnsureTrailers();
             Offroad.Salvage.Wreck.EnsureAll();
 

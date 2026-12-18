@@ -33,6 +33,8 @@ namespace Offroad.Salvage
             public Transform look;
             /// <summary>1 = bolted, 0 = off.</summary>
             public float progress = 1f;
+            /// <summary>Its loose look is made fresh from the part (scrap piles), not copied from `look`.</summary>
+            public bool freshLook;
             public bool Removed => progress <= 0f;
         }
 
@@ -53,13 +55,18 @@ namespace Offroad.Salvage
         public static void EnsureAll()
         {
             var src = GameObject.Find("Pickup");
-            if (src == null || src.GetComponent<PickupTruck>() == null) return;
-            for (int i = 0; i < Sites.Length; i++)
-            {
-                if (GameObject.Find(Sites[i].name) != null) continue;
-                Make(src, i);
-            }
+            if (src != null && src.GetComponent<PickupTruck>() != null)
+                for (int i = 0; i < Sites.Length; i++)
+                {
+                    if (GameObject.Find(Sites[i].name) != null) continue;
+                    Make(src, i);
+                }
+            // Scrap piles and buried junk all over the map (after the pickup, so it stays wreck 0).
+            ScrapPiles.EnsureAll();
         }
+
+        /// <summary>The full-size pickup wreck by the east road (not a scrap pile).</summary>
+        public static Wreck Pickup => All.Find(w => w.index == 0);
 
         static Wreck Make(GameObject src, int i)
         {
@@ -189,7 +196,16 @@ namespace Offroad.Salvage
             GameObject look;
             Vector3 at;
             Quaternion rot;
-            if (pt.look != null)
+            if (pt.freshLook)
+            {
+                look = PartLooks.Make(pt.partId, pt.condition);
+                Vector3 from = pt.look != null ? pt.look.position : WorldPoint(i);
+                Vector3 side = WorldPoint(i) - transform.position; side.y = 0f;
+                at = from + (side.sqrMagnitude > 0.01f ? side.normalized : transform.right) * 0.6f + Vector3.up * 0.25f;
+                rot = Quaternion.Euler(0f, transform.eulerAngles.y + 30f * i, 0f);
+                if (pt.look != null) pt.look.gameObject.SetActive(false);
+            }
+            else if (pt.look != null)
             {
                 look = Instantiate(pt.look.gameObject);
                 pt.look.gameObject.SetActive(false);

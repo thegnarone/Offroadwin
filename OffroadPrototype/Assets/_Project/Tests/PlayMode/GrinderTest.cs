@@ -39,7 +39,7 @@ namespace Offroad.Tests
             yield return ShotFrom(cam, "grinder", view, gr.Hopper);
 
             Wreck.EnsureAll();
-            var wreck = Wreck.All[0];
+            var wreck = Wreck.Pickup;
             float perPart = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut;
             var wheel = wreck.Work(0, -1, perPart + 0.1f, 1f);
             var engine = wreck.Work(4, -1, perPart + 0.1f, 1f);

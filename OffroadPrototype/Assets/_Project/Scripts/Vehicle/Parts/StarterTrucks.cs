@@ -38,6 +38,17 @@ namespace Offroad.Vehicle.Parts
                 var t = VehicleFactory.Build(Blueprints.Trailer(name, display, new Color(0.25f + i * 0.2f, 0.3f, 0.28f)), pos, Quaternion.Euler(0f, 180f, 0f), seed: 101 + i);
                 if (t != null) t.hasDriver = false;
             }
+            // The garage dolly stand a scratch build starts on, inside the garage by the closed bay.
+            if (GameObject.Find("Stand 1") == null)
+            {
+                Vector3 sp = new Vector3(668f, 0f, 525f);
+                if (DeformableTerrain.At(sp) != null)
+                {
+                    sp.y = DeformableTerrain.HeightAt(sp) + 0.3f;
+                    var s = VehicleFactory.Build(Blueprints.Stand(), sp, Quaternion.Euler(0f, 180f, 0f), seed: 201);
+                    if (s != null) s.hasDriver = false;
+                }
+            }
         }
 
         public static bool IsStarter(PickupTruck t) => t != null && t.name.StartsWith("Micro ");

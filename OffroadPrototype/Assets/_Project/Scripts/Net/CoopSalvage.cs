@@ -32,6 +32,9 @@ namespace Offroad.Net
         public Quaternion StrapRot;
     }
 
+    /// <summary>Buried scrap broke free on someone's PC: its loose-part id and who has it now.</summary>
+    public struct FreedMsg : IBroadcast { public int Id; public sbyte Owner; }
+
     /// <summary>The grinder made a bundle: which material, how heavy, where, and its loose-part id.</summary>
     public struct BundleMsg : IBroadcast
     {
@@ -54,6 +57,7 @@ namespace Offroad.Net
     {
         readonly List<SalvageMsg> serverSalvage = new List<SalvageMsg>();
         readonly List<BundleMsg> serverBundles = new List<BundleMsg>();
+        readonly List<FreedMsg> serverFreed = new List<FreedMsg>();
         readonly Dictionary<int, PartMsg> serverParts = new Dictionary<int, PartMsg>();
         readonly Dictionary<int, PartMsg> lastSent = new Dictionary<int, PartMsg>();
         bool applyingPart;
@@ -70,6 +74,10 @@ namespace Offroad.Net
             client.RegisterBroadcast<BundleMsg>(ClientBundle);
             Grinder.BundleSpawned -= OnBundle;
             Grinder.BundleSpawned += OnBundle;
+            server.RegisterBroadcast<FreedMsg>(ServerFreed);
+            client.RegisterBroadcast<FreedMsg>(ClientFreed);
+            BuriedScrap.Freed -= OnFreed;
+            BuriedScrap.Freed += OnFreed;
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;
@@ -80,6 +88,7 @@ namespace Offroad.Net
         void TearDownSalvageSync()
         {
             Wreck.PartRemoved -= OnWreckPart;
+            BuriedScrap.Freed -= OnFreed;
             Grinder.BundleSpawned -= OnBundle;
             LoosePart.Changed -= OnPartChanged;
             SalvageHands.LocalPlayer = () => 0;
@@ -109,6 +118,29 @@ namespace Offroad.Net
             var w = Wreck.All.Find(x => x.index == msg.Wreck);
             if (w == null || msg.Point >= w.points.Count) return;
             w.RemoveFromNetwork(msg.Point, msg.Id, msg.Owner);
+        }
+
+        // ------------------------------------------------------------------ buried scrap
+
+        void OnFreed(LoosePart lp)
+        {
+            if (!Connected || lp == null) return;
+            net.ClientManager.Broadcast(new FreedMsg { Id = lp.id, Owner = (sbyte)myId });
+            SendPart(lp);
+        }
+
+        void ServerFreed(NetworkConnection conn, FreedMsg msg, Channel channel)
+        {
+            if (serverFreed.Exists(m => m.Id == msg.Id)) return;   // two pulled it at once: first wins
+            serverFreed.Add(msg);
+            net.ServerManager.BroadcastExcept(conn, msg, true);
+        }
+
+        void ClientFreed(FreedMsg msg, Channel channel)
+        {
+            var lp = PartById(msg.Id);
+            var b = lp != null ? lp.GetComponent<BuriedScrap>() : null;
+            if (b != null) b.Free(msg.Owner, fromNetwork: true);
         }
 
         // ------------------------------------------------------------------ grinder bundles
@@ -169,7 +201,7 @@ namespace Offroad.Net
             bool slow = partTick % 100 == 0;
             foreach (var lp in LoosePart.All)
             {
-                if (lp == null || lp.Remote || lp.Delivered || lp.StrappedTo != null) continue;
+                if (lp == null || lp.Remote || lp.Delivered || lp.Stuck || lp.StrappedTo != null) continue;
                 bool moved = !lastSent.TryGetValue(lp.id, out var last) || (last.Pos - lp.transform.position).sqrMagnitude > 0.0004f
                              || Quaternion.Angle(last.Rot, lp.transform.rotation) > 1f;
                 if (moved || slow) SendPart(lp, reliable: false);
@@ -212,6 +244,7 @@ namespace Offroad.Net
         {
             foreach (var m in serverSalvage) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverBundles) net.ServerManager.Broadcast(conn, m);
+            foreach (var m in serverFreed) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);
         }
     }

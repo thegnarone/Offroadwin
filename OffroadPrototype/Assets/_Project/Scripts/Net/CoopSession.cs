@@ -101,6 +101,7 @@ namespace Offroad.Net
                 else if (a == "-window") argWindow = next.ToLowerInvariant();
                 else if (a == "-lan") argLan = true;
                 else if (a == "-nettest") argTest = true;
+                else if (a == "-onfoot") VehicleSwitcher.ScratchStart = true;
             }
             if (argMode == "join") VehicleSwitcher.StartOnFoot = true;
         }

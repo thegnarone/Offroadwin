@@ -123,8 +123,10 @@ namespace Offroad.UI
             }
             else if (w.HasMessage) text = "WINCH: " + w.Message;
             else return;
+            string buried = Offroad.Salvage.BuriedScrap.HudLine(w);
             if (w.HasMessage && w.Hooked) text += "\n" + w.Message;
-            float h = w.HasMessage && w.Hooked ? 54f : 32f;
+            else if (buried != null) text += "\n" + buried;
+            float h = (w.HasMessage || buried != null) && w.Hooked ? 54f : 32f;
             GUI.Box(new Rect(12, y, 640, h), text, box);
             y += h + 6f;
         }

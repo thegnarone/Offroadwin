@@ -58,7 +58,7 @@ namespace Offroad.Tests
             yield return Fixed(0.3f);
             var hands = SalvageHands.Instance;
             Wreck.EnsureAll();
-            var wheel = Wreck.All[0].Work(0, -1, BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut + 0.1f, 1f);
+            var wheel = Wreck.Pickup.Work(0, -1, BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut + 0.1f, 1f);
             Assert.That(wheel, Is.Not.Null);
             Vector3 hand = sw.player.transform.position - sw.player.transform.forward * 0.9f + Vector3.up * 1.2f;
             wheel.Body.position = hand; wheel.transform.position = hand;

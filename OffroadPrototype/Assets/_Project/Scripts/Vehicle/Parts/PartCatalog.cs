@@ -39,6 +39,16 @@ namespace Offroad.Vehicle.Parts
         public const string WheelPickup = "wheel.pickup_31";
         public const string EnginePickup = "engine.gas_2000_pickup";
 
+        // Scrap from the piles and the ground: what the first home-made vehicle (a buggy) is built from.
+        public const string BuggyFrame = "frame.buggy_tube";
+        public const string BucketSeat = "seat.bucket";
+
+        // Garage equipment: the stand a new build starts on. Never goes in the parts bin.
+        public const string DollyStand = "dolly.stand";
+        public const string DollyAxle = "dolly.axle";
+        public const string DollyWheel = "dolly.wheel";
+        public static bool IsDolly(string id) => id != null && id.StartsWith("dolly.");
+
     }
 
     /// <summary>An engine and the gearbox bolted to it.</summary>
@@ -235,6 +245,7 @@ namespace Offroad.Vehicle.Parts
             });
             FillSwaps();
             FillTrailer();
+            FillScrapBuild();
         }
 
         /// <summary>Parts that swap into the micro truck's slots in the garage. Each one trades something away.</summary>
@@ -341,6 +352,54 @@ namespace Offroad.Vehicle.Parts
                 blurb = "Park it, plant it (E on foot), hook your winch to the post top.",
                 massKg = 45f, massCenter = new Vector3(0f, 0.4f, 0f), massSize = new Vector3(0.3f, 1.0f, 0.3f),
                 build = PartShapes.AnchorPost,
+            });
+        }
+
+        /// <summary>The buggy you build from scrap, and the garage dolly stand it starts on.</summary>
+        static void FillScrapBuild()
+        {
+            Add(new PartSpec
+            {
+                id = PartIds.BuggyFrame, name = "Tube buggy frame", kind = PartKind.Frame,
+                job = "A welded tube frame with a roll hoop: the start of a home-made buggy.",
+                blurb = "Bolt axles, wheels, an engine, driveshafts and a seat to it.",
+                massKg = 75f, massCenter = new Vector3(0f, 0.55f, -0.1f), massSize = new Vector3(1.0f, 0.5f, 2.8f),
+                build = PartShapes.BuggyFrame,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.BucketSeat, name = "Bucket seat", kind = PartKind.Seat,
+                job = "Somewhere to sit and drive from.",
+                massKg = 14f, massCenter = new Vector3(0f, 0.2f, 0f), massSize = new Vector3(0.5f, 0.6f, 0.5f),
+                build = PartShapes.BucketSeat,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.DollyStand, name = "Garage dolly stand", kind = PartKind.Frame,
+                job = "Holds a build up while you put it together. Swap it for a real frame.",
+                massKg = 40f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(1.0f, 0.1f, 2.6f),
+                build = PartShapes.DollyStand,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.DollyAxle, name = "Dolly axle", kind = PartKind.Axle,
+                job = "Garage dolly: rolls the stand about. Swap it for a real axle.",
+                massKg = 15f, massCenter = new Vector3(0f, 0.25f, 0f), massSize = new Vector3(1.2f, 0.1f, 0.2f),
+                axle = new AxleStats
+                {
+                    type = SuspensionType.LeafLiveAxle, steering = false, driven = false, track = MicroDims.Track,
+                    mountY = 0.36f, travel = 0.05f, springRate = 40000f, bumpDamping = 2500f, reboundDamping = 3500f,
+                    brakeTorque = 600f, handbrake = true, antiRoll = 0f,
+                },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.DollyWheel, name = "Dolly wheels", kind = PartKind.Wheel,
+                job = "Garage dolly wheels. Swap them for real ones.",
+                massKg = 6f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(0.15f, 0.55f, 0.55f),
+                wheel = new WheelStats { tyreSize = TyreCatalog.MicroStockSize, tyreTread = 1, pressureKPa = 280f, spinInertia = 0.4f },
+                build = PartShapes.Nothing,
             });
         }
 
