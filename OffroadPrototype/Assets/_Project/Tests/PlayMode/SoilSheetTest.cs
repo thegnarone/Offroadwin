@@ -93,6 +93,31 @@ namespace Offroad.Tests
             Debug.Log(s);
         }
 
+        /// <summary>Gentle stops: roll at 15 km/h, then brake. Grass must stop about as well as dirt, not slide like ice.</summary>
+        [UnityTest, Timeout(600000)]
+        public IEnumerator BrakingAtLowSpeed()
+        {
+            var results = new System.Collections.Generic.Dictionary<SandboxLayout.S, float>();
+            foreach (var soil in new[] { SandboxLayout.S.Pavement, SandboxLayout.S.Hardpack, SandboxLayout.S.Grass, SandboxLayout.S.LooseDirt, SandboxLayout.S.Snow, SandboxLayout.S.Ice })
+            {
+                int i = System.Array.IndexOf(SandboxLayout.Strips, soil);
+                yield return Fresh(new Vector3(SandboxLayout.StripEast - 3f, 0f, SandboxLayout.StripCentre(i)), 270f);
+                truck.driveMode = DriveMode.FourHigh;
+                input.ScriptThrottle = 0.6f;
+                float t0 = Time.time;
+                while (truck.SpeedKmh < 15f && Time.time - t0 < 8f) yield return new WaitForFixedUpdate();
+                input.ScriptThrottle = 0f; input.ScriptBrake = 1f;
+                Vector3 p0 = rb.position; float b0 = Time.time;
+                while (rb.linearVelocity.magnitude > 0.1f && Time.time - b0 < 10f) yield return new WaitForFixedUpdate();
+                float d = Vector3.Distance(p0, rb.position);
+                results[soil] = d;
+                Debug.Log($"[Brake] {soil}: from 15 km/h stopped in {d:0.0} m, {Time.time - b0:0.0} s | FL {truck.Wheels[0].DebugGrip}");
+                input.ScriptBrake = 0f;
+            }
+            Assert.Less(results[SandboxLayout.S.Grass], results[SandboxLayout.S.Ice] * 0.5f, "grass stops like ice");
+            Assert.Less(results[SandboxLayout.S.Grass], results[SandboxLayout.S.Hardpack] * 2f, "grass stops much worse than dirt");
+        }
+
         /// <summary>A quick tuning pass: the soft soils and the ramps that matter most, with a force breakdown per wheel.</summary>
         [UnityTest, Timeout(1800000)]
         public IEnumerator QuickSoftSoils()

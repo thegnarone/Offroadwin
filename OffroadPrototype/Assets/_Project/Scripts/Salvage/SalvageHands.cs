@@ -17,6 +17,7 @@ namespace Offroad.Salvage
     {
         static string Hold => InputReader.Button("left click", "RB", "R");
         static string Use => InputReader.Button("E", "B", "A");
+        static string LiftHint => InputReader.Button("Scroll", "D-pad up/down", "Scroll");
         public static SalvageHands Instance { get; private set; }
         /// <summary>This PC's player id in co-op (0 alone).</summary>
         public static Func<int> LocalPlayer = () => 0;
@@ -25,6 +26,10 @@ namespace Offroad.Salvage
         public const float StrapSeconds = 1.5f;
 
         public LoosePart Carrying { get; private set; }
+        /// <summary>True while this PC's player carries a part (the scroll wheel lifts it instead of zooming the camera).</summary>
+        public static bool HoldingSomething;
+        float lift;
+        float MaxLift() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return m > 80f ? 0.7f : 0.9f; }
         // What you're looking at: a wreck point, or a loose part.
         Wreck aimWreck; int aimPoint = -1;
         LoosePart aimPart;
@@ -59,11 +64,15 @@ namespace Offroad.Salvage
             if (me == null || GarageBuilder.Open)
             {
                 if (Carrying != null) PutDown();
-                aimWreck = null; aimPart = null; working = false;
+                aimWreck = null; aimPart = null; working = false; HoldingSomething = false;
                 return;
             }
             if (Carrying != null && (Carrying == null || Carrying.Delivered || Carrying.HeldBy != LocalPlayer())) Carrying = null;
             Aim(me);
+            // Scroll wheel or d-pad up and down: lift what you carry higher (onto a bed or deck) or lower it.
+            var liftInput = InputReader.Instance;
+            if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
+            HoldingSomething = Carrying != null;
 
             var input = InputReader.Instance;
             var tool = FindTool();
@@ -115,7 +124,7 @@ namespace Offroad.Salvage
             OnFootPlayer.SpeedScale = Mathf.Clamp(1f - mass / 220f, 0.3f, 1f);
             bool heavy = mass > 80f;
             Vector3 fwd = me.transform.forward;
-            Vector3 target = me.transform.position + fwd * (0.75f + Carrying.Size * 0.6f) + Vector3.up * (heavy ? 0.55f : 1.0f);
+            Vector3 target = me.transform.position + fwd * (0.75f + Carrying.Size * 0.6f) + Vector3.up * ((heavy ? 0.55f : 1.0f) + lift);
             Carrying.Carry(target, Quaternion.LookRotation(fwd, Vector3.up), Time.fixedDeltaTime);
             // Dropped it (it snagged on something and got left behind): let go.
             if (Vector3.Distance(Carrying.Centre, target) > 2.5f) PutDown();
@@ -169,10 +178,11 @@ namespace Offroad.Salvage
         public void PickUp(LoosePart lp)
         {
             Carrying = lp;
+            lift = 0f;
             lp.PickUp(LocalPlayer());
             Ignore(lp, true);
             float mass = lp.Spec != null ? lp.Spec.massKg : 30f;
-            Notice.Show(mass > 80f ? $"Heavy: you can just about drag the {lp.Spec?.name}. E to put it down." : $"Carrying the {lp.Spec?.name}. E to put it down.");
+            Notice.Show(mass > 80f ? $"Heavy: you can just about drag the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down." : $"Carrying the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down.");
         }
 
         public void PutDown()

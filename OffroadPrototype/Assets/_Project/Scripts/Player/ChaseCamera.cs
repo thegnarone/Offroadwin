@@ -55,7 +55,7 @@ namespace Offroad.Player
             if (target == null) return;
             var input = InputReader.Instance;
             Vector2 look = input != null && !Free ? input.Look : Vector2.zero;
-            float zoom = input != null && !Free ? input.Zoom : 0f;
+            float zoom = input != null && !Free && !Offroad.Salvage.SalvageHands.HoldingSomething ? input.Zoom : 0f;
 
             Cursor.lockState = Free ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = Free;

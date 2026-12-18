@@ -187,33 +187,59 @@ namespace Offroad.Salvage
             strapJoint.enableCollision = false;
         }
 
+        /// <summary>
+        /// Two yellow ratchet straps lined up with the vehicle, not the part: each runs across the bed from side
+        /// to side, over the top of the load and down to the bed floor, however the part landed.
+        /// </summary>
         void ShowStraps(bool on)
         {
             if (straps != null) Destroy(straps);
             straps = null;
-            if (!on) return;
+            if (!on || StrappedTo == null) return;
             straps = new GameObject("Straps");
             straps.transform.SetParent(transform, false);
-            var e = localBounds.extents;
+
+            // The load's box as seen from the truck (its width, length and height in the truck's own directions).
+            Vector3 min = Vector3.one * float.MaxValue, max = Vector3.one * float.MinValue;
+            foreach (var r in GetComponentsInChildren<Renderer>())
+            {
+                if (r.transform.IsChildOf(straps.transform)) continue;
+                var mf = r.GetComponent<MeshFilter>();
+                Bounds b = mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one * 0.1f);
+                for (int c = 0; c < 8; c++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                    // Through where it is strapped on (the same on every PC), not where it happens to be this frame.
+                    var p = strapPos + strapRot * transform.InverseTransformPoint(r.transform.TransformPoint(corner));
+                    min = Vector3.Min(min, p); max = Vector3.Max(max, p);
+                }
+            }
+            if (min.x > max.x) return;
             var mat = StrapMaterial;
+            const float pad = 0.015f, width = 0.05f, thick = 0.012f;
+            float lenZ = max.z - min.z;
             for (int i = 0; i < 2; i++)
             {
-                float x = localBounds.center.x + (i == 0 ? -0.35f : 0.35f) * e.x;
-                // Over the top and down both sides: a yellow ratchet strap.
-                foreach (var (pos, size) in new[]
-                {
-                    (new Vector3(x, localBounds.max.y + 0.01f, localBounds.center.z), new Vector3(0.05f, 0.012f, e.z * 2f + 0.04f)),
-                    (new Vector3(x, localBounds.center.y, localBounds.max.z + 0.01f), new Vector3(0.05f, e.y * 2f, 0.012f)),
-                    (new Vector3(x, localBounds.center.y, localBounds.min.z - 0.01f), new Vector3(0.05f, e.y * 2f, 0.012f)),
-                })
-                {
-                    var s = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    Destroy(s.GetComponent<Collider>());
-                    s.transform.SetParent(straps.transform, false);
-                    s.transform.localPosition = pos;
-                    s.transform.localScale = size;
-                    s.GetComponent<Renderer>().sharedMaterial = mat;
-                }
+                // Two straps a third of the way in from each end (one strap in the middle for a short load).
+                float z = lenZ < 0.35f ? (min.z + max.z) * 0.5f + (i == 0 ? -0.04f : 0.04f) : Mathf.Lerp(min.z, max.z, i == 0 ? 0.3f : 0.7f);
+                float h = max.y - min.y + pad;
+                float w = max.x - min.x + pad * 2f;
+                Strip(new Vector3((min.x + max.x) * 0.5f, max.y + pad, z), new Vector3(w, thick, width));        // over the top
+                Strip(new Vector3(min.x - pad, (min.y + max.y) * 0.5f, z), new Vector3(thick, h, width));         // down one side
+                Strip(new Vector3(max.x + pad, (min.y + max.y) * 0.5f, z), new Vector3(thick, h, width));         // and the other
+                Strip(new Vector3(min.x - pad - 0.03f, min.y + 0.03f, z), new Vector3(0.06f, 0.05f, width * 1.4f)); // ratchet buckle
+            }
+
+            void Strip(Vector3 truckLocal, Vector3 size)
+            {
+                var s = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(s.GetComponent<Collider>());
+                s.transform.SetParent(straps.transform, false);
+                var back = Quaternion.Inverse(strapRot);
+                s.transform.localPosition = back * (truckLocal - strapPos);
+                s.transform.localRotation = back;
+                s.transform.localScale = size;
+                s.GetComponent<Renderer>().sharedMaterial = mat;
             }
         }
 

@@ -355,7 +355,9 @@ namespace Offroad.Vehicle
                 // the soil itself, so the soil's shear strength sets the limit instead of the slick surface.
                 float soilCap = SoilModel.ShearStrength(s, width * contactLen, WkN) * 1000f
                               * SoilModel.SlipFactor(Mathf.Max(slipMag, 0.04f), contactLen, s.shearK);
-                cap = Mathf.Min(cap + lugsIn * soilCap, soilCap);
+                // Only a tyre that has bitten into the soil is limited by how strong the soil is; one rolling on
+                // firm ground (grass, hardpack) grips like rubber on that surface, so it stops properly at low speed.
+                cap = Mathf.Lerp(cap, Mathf.Min(cap + soilCap, soilCap), lugsIn);
                 dbgSoilCap = soilCap; dbgArea = width * contactLen; dbgC = s.cohesion; dbgPhi = s.frictionAngle * Mathf.Rad2Deg; dbgBite = s.treadBite;
             }
             cap *= mudClog;
