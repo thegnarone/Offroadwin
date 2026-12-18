@@ -34,6 +34,9 @@ namespace Offroad.Net
         public byte Flags;
         public byte TyreSize, TyreTread;
         public float TyrePressure;
+        /// <summary>Engine rpm and throttle 0-255, for the engine sound on other PCs.</summary>
+        public ushort Rpm;
+        public byte Throttle;
     }
 
     /// <summary>Where a player is: on foot, or in which truck.</summary>

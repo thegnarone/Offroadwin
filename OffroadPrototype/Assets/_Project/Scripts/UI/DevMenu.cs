@@ -176,6 +176,7 @@ namespace Offroad.UI
             // ---- Soils (edit the soil assets directly) ----
             Add("Soils", "feel.sink", "Momentum: seconds the soil takes to give way", 0f, 0.5f, "0.00", () => RaycastWheel.SinkTime, v => RaycastWheel.SinkTime = v);
             Add("Soils", "feel.drag", "Soil drag x (all soils)", 0.1f, 1.5f, "0.00", () => RaycastWheel.SoilDragScale, v => RaycastWheel.SoilDragScale = v);
+            Add("World", "sound.volume", "Sound volume", 0f, 1f, "0.00", () => Offroad.Audio.Sfx.Volume, v => Offroad.Audio.Sfx.Volume = v);
             Add("Soils", "feel.overlay", "Softness overlay (0 off, 1 on)", 0f, 1f, "0", () => SoftnessOverlay.On ? 1f : 0f, v => SoftnessOverlay.On = v > 0.5f).whole = true;
             Add("Soils", "feel.rumble", "Controller rumble (0 off, 1 on)", 0f, 1f, "0", () => InputReader.RumbleOn ? 1f : 0f, v => InputReader.RumbleOn = v > 0.5f).whole = true;
             foreach (var soil in DeformableTerrain.AllSoils()) SoilTweaks(soil);

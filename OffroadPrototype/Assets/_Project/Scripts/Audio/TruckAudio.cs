@@ -1,0 +1,147 @@
+using Offroad.Vehicle;
+using Offroad.Vehicle.Parts;
+using UnityEngine;
+
+namespace Offroad.Audio
+{
+    /// <summary>
+    /// All the sounds one truck makes: engine (from rpm and throttle), tyres (by surface, rolling and slipping),
+    /// suspension clunks when it bottoms out or slams down, and crashes. Works the same for other players'
+    /// trucks, from what co-op sends (rpm, throttle, wheel spin and suspension).
+    /// </summary>
+    public class TruckAudio : MonoBehaviour
+    {
+        PickupTruck truck;
+        EngineVoice engine;
+        TyreVoice tyres;
+        float[] lastCompression;
+        float[] clunkWait;
+        float lastImpact;
+        int cylinders = 3;
+        float partsCheck;
+
+        public static TruckAudio Attach(PickupTruck t)
+        {
+            var a = t.GetComponent<TruckAudio>();
+            if (a == null) a = t.gameObject.AddComponent<TruckAudio>();
+            return a;
+        }
+
+        void Awake()
+        {
+            truck = GetComponent<PickupTruck>();
+            engine = Voice<EngineVoice>("Engine sound", new Vector3(0f, 0.6f, 1.4f), 4f, 140f);
+            tyres = Voice<TyreVoice>("Tyre sound", new Vector3(0f, 0.3f, 0f), 3f, 90f);
+        }
+
+        T Voice<T>(string name, Vector3 at, float near, float far) where T : SynthVoice
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = at;
+            var src = go.AddComponent<AudioSource>();
+            Sfx.Setup3D(src, near, far);
+            return go.AddComponent<T>();
+        }
+
+        void Update()
+        {
+            if (truck == null) return;
+            partsCheck -= Time.deltaTime;
+            if (partsCheck <= 0f) { partsCheck = 2f; cylinders = CountCylinders(); }
+
+            // Engine: runs while someone drives it (you, or another player).
+            bool running = truck.hasDriver || truck.Remote;
+            engine.cylinders = cylinders;
+            engine.rpm = truck.EngineRpm;
+            engine.throttle = truck.ThrottleOut;
+            engine.running = running;
+            float rpmShare = Mathf.Clamp01(truck.EngineRpm / Mathf.Max(truck.redlineRpm, 1000f));
+            engine.gain = running ? Mathf.Clamp01(0.35f + 0.35f * truck.ThrottleOut + 0.3f * rpmShare) : 0f;
+
+            // Tyres: add up each wheel's rolling and slipping per ground type.
+            var wheels = truck.Wheels;
+            if (wheels == null) return;
+            for (int g = 0; g < tyres.roll.Length; g++) { tyres.roll[g] = 0f; tyres.skid[g] = 0f; }
+            float speed = truck.SpeedKmh / 3.6f;
+            if (lastCompression == null || lastCompression.Length != wheels.Length) { lastCompression = new float[wheels.Length]; clunkWait = new float[wheels.Length]; }
+            float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                var w = wheels[i];
+                if (w == null) continue;
+                bool grounded = truck.Remote ? w.Extension < w.travel - 0.01f : w.Grounded;
+                if (grounded)
+                {
+                    int g = (int)TyreVoice.Classify(w.Surface);
+                    if (truck.Remote) g = (int)TyreVoice.Classify(GroundUnder(w));
+                    float rollSpeed = Mathf.Abs(w.Omega) * w.radius;
+                    tyres.roll[g] += Mathf.Clamp01(rollSpeed / 18f) * 0.3f + (rollSpeed > 0.3f ? 0.04f : 0f);
+                    // Slip: how much faster the tyre turns than the ground goes by (or sideways scrub).
+                    float slip = Mathf.Abs(rollSpeed - speed);
+                    float side = truck.Remote ? 0f : Mathf.Abs(w.SlipAngleDeg) > 10f ? speed * Mathf.Clamp01((Mathf.Abs(w.SlipAngleDeg) - 10f) / 25f) : 0f;
+                    tyres.skid[g] += Mathf.Clamp01((slip + side - 1.5f) / 8f) * 0.35f;
+                }
+                // Suspension: a clunk when it hits the bump stop hard or slams down after a jump.
+                float comp = w.travel - w.Extension;
+                float compSpeed = (comp - lastCompression[i]) / dt;
+                lastCompression[i] = comp;
+                clunkWait[i] -= dt;
+                bool bottomed = comp > w.travel - 0.015f && compSpeed > 0.6f;
+                if (clunkWait[i] <= 0f && (bottomed || compSpeed > 2.2f))
+                {
+                    float loud = Mathf.Clamp01((compSpeed - 0.6f) / 3f) * (bottomed ? 1f : 0.6f);
+                    if (loud > 0.08f)
+                    {
+                        Sfx.At("clunk", w.transform.position, loud, Random.Range(0.85f, 1.1f));
+                        clunkWait[i] = 0.18f;
+                    }
+                }
+            }
+            tyres.speed = speed;
+            float total = 0f;
+            for (int g = 0; g < tyres.roll.Length; g++) total += tyres.roll[g] + tyres.skid[g];
+            tyres.gain = Mathf.Clamp01(total * 1.5f);
+        }
+
+        /// <summary>Other players' wheels don't sample the ground, so look it up for the sound.</summary>
+        static string GroundUnder(RaycastWheel w)
+        {
+            var t = Offroad.Terrain.DeformableTerrain.At(w.transform.position);
+            if (t == null) return "hard";
+            var s = t.SampleSoil(w.transform.position);
+            return s.Name;
+        }
+
+        int CountCylinders()
+        {
+            var asm = GetComponent<VehicleAssembly>();
+            if (asm == null) return 4;
+            foreach (var p in asm.parts)
+            {
+                if (p == null) continue;
+                var spec = p.Spec;
+                if (spec == null || spec.kind != PartKind.Engine) continue;
+                string n = spec.name;
+                if (n.Contains("V8")) return 8;
+                if (n.Contains("6-cyl") || n.Contains("V6")) return 6;
+                if (n.Contains("3-cyl")) return 3;
+                return 4;
+            }
+            return 4;
+        }
+
+        void OnCollisionEnter(Collision c)
+        {
+            if (Time.time - lastImpact < 0.15f) return;
+            var rb = truck != null ? truck.Body : null;
+            float mass = rb != null ? rb.mass : 1000f;
+            float hit = c.impulse.magnitude / mass;   // change in speed, m/s
+            if (hit < 0.8f) return;
+            lastImpact = Time.time;
+            bool soft = c.collider != null && Offroad.Terrain.DeformableTerrain.ForCollider(c.collider) != null;
+            Vector3 at = c.contactCount > 0 ? c.GetContact(0).point : transform.position;
+            Sfx.At(soft ? "impact_soft" : "impact", at, Mathf.Clamp01(hit / 6f), Random.Range(0.85f, 1.05f), 4f);
+        }
+    }
+}

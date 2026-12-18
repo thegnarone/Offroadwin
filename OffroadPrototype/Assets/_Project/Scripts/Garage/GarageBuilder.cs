@@ -59,6 +59,7 @@ namespace Offroad.Garage
         readonly Dictionary<string, float> bolts = new Dictionary<string, float>();
         HandTool tool = HandTool.Wrench;
         string workingKey;
+        float ratchetWait; int ratchetCount;
         int workDir;
         PartPlacement hoverPart;
 
@@ -105,7 +106,12 @@ namespace Offroad.Garage
             {
                 var p = bp.parts.Find(x => Key(x) == workingKey);
                 if (p == null) workingKey = null;
-                else Work(p, workDir, Time.deltaTime);
+                else
+                {
+                    Work(p, workDir, Time.deltaTime);
+                    ratchetWait -= Time.deltaTime;
+                    if (ratchetWait <= 0f) { ratchetWait = ++ratchetCount % 5 == 0 ? 0.3f : 0.075f; Offroad.Audio.Sfx.At("ratchet", onLift.transform.position + Vector3.up, 0.6f, 1f, 3f); }
+                }
             }
         }
 

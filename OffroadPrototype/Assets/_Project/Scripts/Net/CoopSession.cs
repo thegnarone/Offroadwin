@@ -630,6 +630,8 @@ namespace Offroad.Net
                 TyreSize = (byte)t.tyreSize,
                 TyreTread = (byte)t.tyreTread,
                 TyrePressure = t.tyrePressureKPa,
+                Rpm = (ushort)Mathf.Clamp(t.EngineRpm, 0f, 65000f),
+                Throttle = (byte)Mathf.RoundToInt(Mathf.Clamp01(t.ThrottleOut) * 255f),
             };
         }
 
@@ -950,6 +952,7 @@ namespace Offroad.Net
                 w[2].ShowRemote(ext.z, b.Spin.z, 0f);
                 w[3].ShowRemote(ext.w, b.Spin.w, 0f);
                 truck.ShowRemoteSpeed(Vector3.Lerp(a.Velocity, b.Velocity, k).magnitude * 3.6f);
+                truck.ShowRemoteEngine(Mathf.Lerp(a.Rpm, b.Rpm, k), b.Throttle / 255f);
                 truck.driveMode = (DriveMode)(b.Flags & 3);
                 truck.rearLocker = (b.Flags & 4) != 0;
                 if (b.TyreSize != truck.tyreSize || b.TyreTread != truck.tyreTread || !Mathf.Approximately(b.TyrePressure, truck.tyrePressureKPa))

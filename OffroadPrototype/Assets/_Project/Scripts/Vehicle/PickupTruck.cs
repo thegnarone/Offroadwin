@@ -212,6 +212,9 @@ namespace Offroad.Vehicle
         /// <summary>Co-op: the speed another PC reports for this truck, for labels and the HUD.</summary>
         public void ShowRemoteSpeed(float kmh) => SpeedKmh = kmh;
 
+        /// <summary>Co-op: engine rpm and throttle another PC reports, for the engine sound.</summary>
+        public void ShowRemoteEngine(float rpm, float throttle) { EngineRpm = rpm; ThrottleOut = throttle; }
+
         public Rigidbody Body => rb;
 
         void Update()
