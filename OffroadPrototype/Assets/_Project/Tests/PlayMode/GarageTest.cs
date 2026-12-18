@@ -165,6 +165,91 @@ namespace Offroad.Tests
             input.Scripted = false;
         }
 
+        /// <summary>
+        /// The build menu's first piece: a see-through ghost that snaps to a spot and turns green or red with a
+        /// reason, a clunk and sparks when a part goes on, undo and redo, and the build card's checklist.
+        /// </summary>
+        [UnityTest, Timeout(300000)]
+        public IEnumerator GhostUndoAndBuildCard()
+        {
+            DevMenu.LoadSavedOnStart = false;
+            VehicleSwitcher.AutoSetup = false;
+            PartsBin.ResetToStarter();
+            yield return SceneManager.LoadSceneAsync("Sandbox");
+            yield return null;
+            foreach (var other in Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None)) other.hasDriver = false;
+            var truck = VehicleFactory.Build(Blueprints.MicroTruck("Micro 9", "Test micro"), new Vector3(SandboxTown.LiftX, SandboxTown.Ground + 0.4f, 521f), Quaternion.identity, seed: 3);
+            yield return Fixed(1f);
+            GarageBuilder.EnsureExists();
+            var gb = GarageBuilder.Instance;
+            gb.OpenOn(truck, truck);
+            yield return null;
+            var cam = Camera.main;
+            BuildSlot S(string n) => gb.Slots.First(s => s.name == n);
+            var ghostMat = Resources.Load<Material>("GarageGhost");
+            Debug.Log("[Build] ghost material " + (ghostMat != null ? $"found, queue {ghostMat.renderQueue}, ztest {(ghostMat.HasProperty("_ZTestTransparent") ? ghostMat.GetFloat("_ZTestTransparent") : -1)}, keywords {string.Join(" ", ghostMat.shaderKeywords)}" : "MISSING"));
+
+            Assert.That(gb.CardChecks.Count(c => c.blocking), Is.EqualTo(0), "the stock truck has nothing stopping it: " + string.Join("; ", gb.CardChecks));
+
+            // Mud tyres over the wheels that are still bolted on: the ghost snaps there and goes red, saying why.
+            gb.Pick(PartIds.WheelMud);
+            gb.HoverSlot = S("Wheels (set of 4)");
+            yield return null; yield return null;
+            Assert.That(gb.GhostShown && gb.GhostSnapped, Is.True, "the ghost jumps onto the wheels");
+            Assert.That(gb.GhostFits, Is.False, "red: the old wheels are still on");
+            StringAssert.StartsWith("Unbolt", gb.GhostReason);
+            Debug.Log("[Build] red reason: " + gb.GhostReason);
+            yield return Shot(cam, "build_ghost_red");
+
+            // A counterweight over the empty bed spot: green.
+            gb.Pick(PartIds.Counterweight);
+            gb.HoverSlot = S("Bed");
+            yield return null; yield return null;
+            Assert.That(gb.GhostFits, Is.True, "green: the bed spot is free and there's one in the bin");
+            Debug.Log("[Build] green reason: " + gb.GhostReason);
+            yield return Shot(cam, "build_ghost_green");
+
+            // Away from any spot it floats under the pointer.
+            gb.HoverSlot = null;
+            yield return null; yield return null;
+            Assert.That(gb.GhostShown && !gb.GhostSnapped, Is.True, "floating ghost");
+
+            // Fit it: sparks fly, and it can be undone and redone.
+            int binBefore = PartsBin.Count(PartIds.Counterweight);
+            Assert.That(gb.Drop(PartIds.Counterweight, S("Bed")), Is.True);
+            Assert.That(Object.FindObjectsByType<JoinFx>(FindObjectsSortMode.None).Length, Is.GreaterThan(0), "sparks");
+            yield return new WaitForSeconds(0.1f);
+            var bedAt = truck.transform.TransformPoint(new Vector3(0f, 0.9f, -1.0f));
+            cam.transform.SetPositionAndRotation(bedAt + truck.transform.right * 1.6f + Vector3.up * 0.7f, Quaternion.LookRotation(bedAt - (bedAt + truck.transform.right * 1.6f + Vector3.up * 0.7f)));
+            yield return Shot(cam, "build_sparks", 0);
+            Assert.That(gb.UndoCount, Is.EqualTo(1));
+            Assert.That(gb.CardChecks.Any(c => c.blocking && c.text.Contains("bolted")), Is.True, "loose counterweight is on the checklist: " + string.Join("; ", gb.CardChecks));
+            Assert.That(gb.Undo(), Is.True);
+            Assert.That(InSlot(gb, "Bed").Count, Is.EqualTo(0), "undo takes it off");
+            Assert.That(PartsBin.Count(PartIds.Counterweight), Is.EqualTo(binBefore), "and back in the bin");
+            Assert.That(gb.Redo(), Is.True);
+            Assert.That(InSlot(gb, "Bed").Count, Is.EqualTo(1), "redo puts it back");
+            Assert.That(gb.LooseCount(), Is.EqualTo(1), "still loose, as it was");
+
+            // Take the engine off: the card says it won't work. Undo brings it back bolted down.
+            float perPart = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut;
+            gb.Work(InSlot(gb, "Bed")[0], 1, perPart * 2f);
+            var engine = InSlot(gb, "Engine")[0];
+            for (int i = 0; i < 10 && InSlot(gb, "Engine").Count > 0; i++) gb.Work(InSlot(gb, "Engine")[0], -1, perPart);
+            Assert.That(InSlot(gb, "Engine").Count, Is.EqualTo(0), "engine off");
+            Debug.Log("[Build] card without engine: " + string.Join("; ", gb.CardChecks));
+            Assert.That(gb.CardChecks.Any(c => c.blocking && c.text.StartsWith("No engine")), Is.True);
+            Assert.That(gb.Undo(), Is.True);
+            Assert.That(InSlot(gb, "Engine").Count, Is.EqualTo(1), "undo puts the engine back");
+            Assert.That(gb.LooseCount(), Is.EqualTo(0), "bolted, as it was before");
+            Assert.That(gb.CardChecks.Count(c => c.blocking), Is.EqualTo(0), string.Join("; ", gb.CardChecks));
+            Debug.Log("[Build] stats:\n" + GarageBuilder.StatsText(truck, gb.CurrentBlueprint) + "\nchecks: " + string.Join("; ", gb.CardChecks));
+            gb.Pick(null);
+            yield return null;
+            Assert.That(gb.GhostShown, Is.False, "no ghost once nothing is picked");
+            gb.Done();
+        }
+
         static System.Collections.Generic.List<PartPlacement> InSlot(GarageBuilder gb, string slot)
         {
             var s = gb.Slots.First(x => x.name == slot);
@@ -182,9 +267,9 @@ namespace Offroad.Tests
             yield return Shot(cam, name);
         }
 
-        static IEnumerator Shot(Camera cam, string name)
+        static IEnumerator Shot(Camera cam, string name, int settle = 20)
         {
-            for (int i = 0; i < 20; i++) yield return null; // let exposure settle
+            for (int i = 0; i < settle; i++) yield return null; // let exposure settle
             string dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../logs/shots"));
             Directory.CreateDirectory(dir);
             var rt = new RenderTexture(1600, 900, 24);

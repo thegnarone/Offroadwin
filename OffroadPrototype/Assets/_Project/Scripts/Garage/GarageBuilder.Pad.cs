@@ -64,6 +64,8 @@ namespace Offroad.Garage
             }
             dist = Mathf.Clamp(dist + (input.Brake - input.Throttle) * 5f * dt, 2.5f, 12f);
             if (input.PadCentrePressed) { pan = Vector3.zero; dist = 6.5f; }
+            if (input.MenuLeftPressed) Undo();
+            if (input.MenuRightPressed) Redo();
             if (input.PadCancelPressed)
             {
                 if (Placing != null || selPart != null || selSlot != null) { picked = null; dragging = null; selPart = null; selSlot = null; workingKey = null; }

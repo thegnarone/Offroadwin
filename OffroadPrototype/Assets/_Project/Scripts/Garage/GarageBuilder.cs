@@ -65,7 +65,7 @@ namespace Offroad.Garage
 
         // Looks
         static Texture2D glow;
-        GUIStyle panel, title, small, row, rowSmall, button, rowBox, hotBox, pickedBox, chosen, tag, centred, dim, head, hint, warn, keyVal;
+        GUIStyle panel, title, small, row, rowSmall, button, rowBox, hotBox, pickedBox, chosen, tag, tagGood, tagBad, centred, dim, head, hint, warn, keyVal, bad;
         Vector2 binScroll;
 
         void Awake() => Instance = this;
@@ -157,7 +157,7 @@ namespace Offroad.Garage
             Place(v, new Vector3(SandboxTown.LiftX, 0f, SandboxTown.LiftZ), 0f, kinematic: true, lift: LiftHeight);
             bp = LoadBlueprint(v);
             slots = BuildSlots.For(bp);
-            if (undoFor != v) { undoFor = v; undoBp = bp.Copy(); undoBin = PartsBin.Snapshot(); }
+            if (undoFor != v) { undoFor = v; undoBp = bp.Copy(); undoBin = PartsBin.Snapshot(); ForgetSteps(); }
         }
 
         /// <summary>The vehicle's blueprint with every part's wear written in, so nothing is re-rolled on rebuilds.</summary>
@@ -199,6 +199,7 @@ namespace Offroad.Garage
             workingKey = null;
             dragging = null; picked = null; selPart = null; selSlot = null; looking = false;
             ClearTints();
+            DestroyGhost();
             VehicleSwitcher.Busy = false;
             if (chase != null) chase.enabled = true;
             if (onLift != null)
@@ -255,24 +256,33 @@ namespace Offroad.Garage
         {
             var spec = PartCatalog.Get(partId);
             if (spec == null || slot == null || spec.kind != slot.kind) return false;
-            int need = slot.spots.Length;
-            int have = PartsBin.Count(partId);
-            var old = bp.parts.FindAll(slot.Holds);
-            if (old.Count > 0 && old.TrueForAll(p => p.part == partId)) { Notice.Show("That's already on"); return false; }
-            if (old.Exists(p => Progress(p) > 0f))
+            if (!CanDrop(partId, slot, out string why))
             {
-                Notice.Show(slot.swapOnly ? $"Unbolt all of the {slot.name.ToLowerInvariant()} first: hold {LeftBtn} on each"
-                                          : $"Unbolt the old one first: hold {LeftBtn} on it");
+                if (why.StartsWith("Unbolt")) why += slot.swapOnly ? $": hold {LeftBtn} on each" : $": hold {LeftBtn} on it";
+                Notice.Show(why);
                 return false;
             }
-            if (have < need) { Notice.Show($"Need {need} of those, you have {have}"); return false; }
+            Remember($"fit {spec.name}");
+            var old = bp.parts.FindAll(slot.Holds);
             foreach (var p in old) { bolts.Remove(Key(p)); PartsBin.Put(p.part, p.condition); bp.parts.Remove(p); }
             foreach (var spot in slot.spots)
             {
                 bp.Add(partId, spot, PartsBin.Take(partId));
                 bolts[Key(bp.parts[bp.parts.Count - 1])] = 0f;
             }
-            return Apply($"{spec.name} is on, loose. Hold {RightBtn} on it to bolt it down.");
+            if (!Apply($"{spec.name} is on, loose. Hold {RightBtn} on it to bolt it down.")) return false;
+            // Clunk, sparks and a little settle on each spot it went into.
+            Offroad.Audio.Sfx.At("clunk", onLift.transform.TransformPoint(slot.marker), 0.9f, 0.95f + 0.1f * UnityEngine.Random.value, 3f);
+            int n = 0;
+            foreach (var p in bp.parts)
+            {
+                if (p.part != partId || !slot.Holds(p)) continue;
+                var vp = PartObject(p);
+                if (vp != null) Wobble.On(vp.transform);
+                var g = SparkPoint(vp) ?? GrabPoint(p);
+                if (g.HasValue) JoinFx.Sparks(g.Value, onLift.transform.up, 14, ++n * 7919 + Time.frameCount);
+            }
+            return true;
         }
 
         // ------------------------------------------------------------------ bolting
@@ -303,15 +313,39 @@ namespace Offroad.Garage
             float rate = BoltTuning.Speed(tool) / Mathf.Max(0.01f, BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut);
             float now = Mathf.Clamp01(before + direction * rate * seconds);
             if (Mathf.Approximately(now, before)) return false;
+            buildVersion++;
             string key = Key(p);
-            if (now >= 1f) { bolts.Remove(key); Notice.Show($"{spec.name}: bolted on"); return true; }
+            if (now >= 1f)
+            {
+                bolts.Remove(key);
+                Notice.Show($"{spec.name}: bolted on");
+                var g = GrabPoint(p);
+                if (g.HasValue)
+                {
+                    Offroad.Audio.Sfx.At("clunk", g.Value, 0.55f, 1.15f, 3f);
+                    JoinFx.Sparks(g.Value, onLift.transform.up, 8);
+                }
+                return true;
+            }
             bolts[key] = now;
             if (now > 0f) return true;
             if (spec.kind == PartKind.Wheel) { Notice.Show("Wheel off. Take the others off too, then drag a new set on."); return true; }
+            Remember($"take off {spec.name}", key);
             bolts.Remove(key);
             PartsBin.Put(p.part, p.condition);
             bp.parts.Remove(p);
             return Apply($"{spec.name} came off: it's in the bin");
+        }
+
+        /// <summary>The top of a part, where sparks fly from when it goes on.</summary>
+        static Vector3? SparkPoint(VehiclePart vp)
+        {
+            if (vp == null) return null;
+            var rs = vp.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return null;
+            var b = rs[0].bounds;
+            foreach (var r in rs) b.Encapsulate(r.bounds);
+            return new Vector3(b.center.x, b.max.y, b.center.z);
         }
 
         BuildSlot FindSlot(PartPlacement p)
@@ -342,6 +376,7 @@ namespace Offroad.Garage
         public void UndoAll()
         {
             if (undoBp == null || onLift == null) return;
+            Remember("undo all");
             bp = undoBp.Copy();
             PartsBin.Restore(undoBin);
             bolts.Clear();
@@ -349,6 +384,12 @@ namespace Offroad.Garage
         }
 
         bool Apply(string say)
+        {
+            buildVersion++;
+            return ApplyBuild(say);
+        }
+
+        bool ApplyBuild(string say)
         {
             if (!VehicleFactory.Rebuild(onLift, bp))
             {
@@ -377,7 +418,7 @@ namespace Offroad.Garage
         void LateUpdate()
         {
             ClearTints();
-            if (!open || onLift == null) return;
+            if (!open || onLift == null) { HideGhost(); return; }
             var asm = onLift.GetComponent<VehicleAssembly>();
             // A wheel unbolted all the way is off its hub: hide it.
             foreach (var vp in asm.parts)
@@ -399,6 +440,7 @@ namespace Offroad.Garage
             Vector3 centre = onLift.transform.position + Vector3.up * 0.55f + pan;
             Quaternion r = Quaternion.Euler(pitch, yaw, 0f);
             cam.transform.SetPositionAndRotation(centre - r * Vector3.forward * dist, r);
+            UpdateGhost(cam);
         }
 
         /// <summary>The part the card is about: the one being turned, else the one pointed at, else the one clicked.</summary>
@@ -450,9 +492,28 @@ namespace Offroad.Garage
         const float Pad = 10f, BinW = 310f, SideW = 340f, TopH = 46f;
         Rect TopRect => new Rect(Screen.width * 0.5f - 430f, 8f, 860f, TopH);
         Rect BinRect => new Rect(Pad, TopH + 18f, BinW, Screen.height - TopH - 28f);
-        Rect StatsRect => new Rect(Screen.width - SideW - Pad, TopH + 18f, SideW, 196f);
-        Rect KeysRect => new Rect(Screen.width - SideW - Pad, TopH + 222f, SideW, 168f);
-        Rect BottomRect => new Rect(Screen.width * 0.5f - 250f, Screen.height - 62f, 500f, 54f);
+        Rect StatsRect => new Rect(Screen.width - SideW - Pad, TopH + 18f, SideW, 36f + StatRows * 18f + 14f + 24f + Mathf.Max(1, CardChecks.Count) * 18f + 10f);
+        Rect KeysRect => new Rect(Screen.width - SideW - Pad, StatsRect.yMax + 8f, SideW, 186f);
+        int StatRows => onLift != null && onLift.isTrailer ? 12 : 10;
+
+        List<BuildCard.Check> cardChecks = new List<BuildCard.Check>();
+        int cardFrame = -1, cardVersion = -1, buildVersion;
+        /// <summary>The build card's checklist for what's on the lift now (worked out once a frame).</summary>
+        public List<BuildCard.Check> CardChecks
+        {
+            get
+            {
+                if ((cardFrame == Time.frameCount && cardVersion == buildVersion) || onLift == null || bp == null) return cardChecks;
+                cardVersion = buildVersion;
+                cardFrame = Time.frameCount;
+                int wheelsOff = 0;
+                foreach (var p in bp.parts)
+                    if (Progress(p) <= 0f && PartCatalog.Get(p.part)?.kind == PartKind.Wheel) wheelsOff++;
+                cardChecks = BuildCard.Problems(onLift, bp, LooseCount(), wheelsOff, PeakHp(onLift));
+                return cardChecks;
+            }
+        }
+        Rect BottomRect => new Rect(Screen.width * 0.5f - 330f, Screen.height - 62f, 660f, 54f);
         Rect CardRect => new Rect(Screen.width * 0.5f - 290f, Screen.height - 62f - 8f - CardH, 580f, CardH);
         const float CardH = 176f;
 
@@ -492,7 +553,7 @@ namespace Offroad.Garage
             bool overUi = OverPanels(mouse);
 
             PartKind? placingKind = Placing != null ? PartCatalog.Get(Placing)?.kind : null;
-            if (e.type == EventType.MouseMove || e.type == EventType.MouseDown || e.type == EventType.Repaint)
+            if (!hoverPinned && (e.type == EventType.MouseMove || e.type == EventType.MouseDown || e.type == EventType.Repaint))
             {
                 hoverPart = Placing == null && !overUi && !looking ? PartUnder(cam, mouse) : null;
                 hoverSlot = overUi || looking ? null
@@ -513,22 +574,29 @@ namespace Offroad.Garage
             }
             else GUI.Box(new Rect(Screen.width * 0.5f - 130, 8, 260, 26), "H  show the panels", panel);
             // A small name tag by the mouse; the card below has the details.
-            if (dragging != null) Tag(PartCatalog.Get(dragging)?.name ?? dragging);
+            if (Placing != null && hoverSlot != null && PartCatalog.Get(Placing)?.kind == hoverSlot.kind)
+            {
+                bool fits = CanDrop(Placing, hoverSlot, out string why);
+                Tag(why, fits ? tagGood : tagBad);
+            }
+            else if (dragging != null) Tag(PartCatalog.Get(dragging)?.name ?? dragging);
             else if (hoverPart != null) Tag(PartCatalog.Get(hoverPart.part)?.name);
             else if (hoverSlot != null) Tag(hoverSlot.name);
             if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, TopH + 18f, 600, 32), Notice.Text, panel);
         }
 
-        void Tag(string text)
+        void Tag(string text, GUIStyle style = null)
         {
             if (string.IsNullOrEmpty(text)) return;
-            var size = tag.CalcSize(new GUIContent(text));
+            style ??= tag;
+            var size = style.CalcSize(new GUIContent(text));
             float x = Mathf.Min(mouse.x + 18f, Screen.width - size.x - 16f);
-            GUI.Box(new Rect(x, mouse.y + 14f, size.x + 12f, 24f), text, tag);
+            GUI.Box(new Rect(x, mouse.y + 14f, size.x + 12f, 24f), text, style);
         }
 
         void HandleMouse(Event e, bool overUi)
         {
+            if (UndoKeys(e)) return;
             if (e.type == EventType.ScrollWheel && !overUi) { dist = Mathf.Clamp(dist + e.delta.y * 0.25f, 2.5f, 12f); e.Use(); }
 
             // Hold the mouse wheel: look around (with Shift: slide the view).
@@ -672,7 +740,9 @@ namespace Offroad.Garage
                 if (kind.HasValue && !target) continue;
                 float size = target ? 50f * pulse : 26f;
                 if (s == hoverSlot || s == selSlot) size *= 1.35f;
-                GUI.color = target ? new Color(0.3f, 0.9f, 1f, 0.95f) : new Color(1f, 0.75f, 0.2f, 0.85f);
+                GUI.color = !target ? new Color(1f, 0.75f, 0.2f, 0.85f)
+                          : s == hoverSlot ? (CanDrop(Placing, s, out _) ? new Color(0.35f, 1f, 0.45f, 0.95f) : new Color(1f, 0.3f, 0.25f, 0.95f))
+                          : new Color(0.3f, 0.9f, 1f, 0.95f);
                 GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), Glow);
                 GUI.color = Color.white;
                 string label = target && filled ? s.name + " (swap)" : s.name;
@@ -839,7 +909,28 @@ namespace Offroad.Garage
             var r = StatsRect;
             GUI.Box(r, "", panel);
             GUI.Label(new Rect(r.x + 12, r.y + 8, r.width - 20, 24), onLift.displayName.ToUpperInvariant(), title);
-            KeyRows(new Rect(r.x + 12, r.y + 36, r.width - 20, r.height - 40), StatsText(onLift, bp), 104f);
+            GUI.Label(new Rect(r.xMax - 112, r.y + 10, 100, 20), "BUILD CARD", head);
+            KeyRows(new Rect(r.x + 12, r.y + 36, r.width - 20, StatRows * 18f), StatsText(onLift, bp), 104f);
+            // The checklist: what stops it working (red), what makes it hard work (amber), or all clear (green).
+            float y = r.y + 36f + StatRows * 18f + 14f;
+            var checks = CardChecks;
+            bool blocked = checks.Exists(c => c.blocking);
+            GUI.Label(new Rect(r.x + 12, y, r.width - 20, 22), blocked ? "WON'T WORK BECAUSE" : checks.Count > 0 ? "WORKS, BUT WATCH OUT" : "READY TO DRIVE", head);
+            y += 24f;
+            if (checks.Count == 0) Dot(new Rect(r.x + 12, y, r.width - 20, 18), new Color(0.4f, 0.95f, 0.45f), "Nothing missing, everything bolted down", small);
+            foreach (var c in checks)
+            {
+                Dot(new Rect(r.x + 12, y, r.width - 20, 18), c.blocking ? new Color(1f, 0.3f, 0.25f) : new Color(1f, 0.7f, 0.2f), c.text, c.blocking ? bad : warn);
+                y += 18f;
+            }
+        }
+
+        void Dot(Rect r, Color c, string text, GUIStyle style)
+        {
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(r.x, r.y + 4f, 10f, 10f), Glow);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(r.x + 16f, r.y, r.width - 16f, r.height + 2f), text, style);
         }
 
         void DrawKeys()
@@ -854,6 +945,7 @@ namespace Offroad.Garage
                   "A                   pick a part, press a button\n" +
                   "Right stick         turn the view\n" +
                   "Triggers            zoom      Y  re-centre\n" +
+                  "D-pad left / right  undo / redo\n" +
                   "B                   put a part back, or leave"
                 : "Hold left click     unbolt the part you point at\n" +
                 "Hold right click    bolt it on\n" +
@@ -861,6 +953,7 @@ namespace Offroad.Garage
                 "Shift + wheel       slide the view\n" +
                 "Scroll              zoom\n" +
                 "F                   re-centre the view\n" +
+                "Ctrl+Z / Ctrl+Y     undo / redo\n" +
                 "Esc                 put a part back, or leave";
             KeyRows(new Rect(r.x + 12, r.y + 34, r.width - 20, r.height - 40), keys, 118f);
         }
@@ -1046,10 +1139,12 @@ namespace Offroad.Garage
                    $"Power         {(t.isTrailer ? "" : $"{hp:0} hp  ")}{power}\n" +
                    $"Balance       {front:0}% front / {100f - front:0}% rear\n" +
                    $"Tyres         {t.CurrentSize.name}, {t.CurrentTread.name}\n" +
+                   $"Grip          {BuildCard.Grip(t.CurrentTread)}\n" +
                    $"Ride height   {(height >= 0f ? "+" : "")}{height * 100f:0} cm vs stock\n" +
                    $"Springs F     {fs}\n" +
                    $"Springs R     {rs}\n" +
                    $"Tools         {(tools.Count == 0 ? "none" : string.Join(", ", tools))}\n" +
+                   $"Parts         {b.parts.Count}\n" +
                    (t.isTrailer ? "\nTow it: back a truck up to the tongue, X." : "");
         }
 
@@ -1068,11 +1163,15 @@ namespace Offroad.Garage
             bool ready = LooseCount() == 0;
             float bx = r.x + 10, by = r.y + 7;
             GUI.color = ready ? Color.white : new Color(1f, 1f, 1f, 0.5f);
-            if (GUI.Button(new Rect(bx, by, 150, 40), "Test drive", button)) Close(test: true);
+            if (GUI.Button(new Rect(bx, by, 140, 40), "Test drive", button)) Close(test: true);
+            GUI.color = undoSteps.Count > 0 ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            if (GUI.Button(new Rect(bx + 150, by, 110, 40), "Undo", button)) Undo();
+            GUI.color = redoSteps.Count > 0 ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            if (GUI.Button(new Rect(bx + 265, by, 110, 40), "Redo", button)) Redo();
             GUI.color = Color.white;
-            if (GUI.Button(new Rect(bx + 165, by, 150, 40), "Undo all", button)) { UndoAll(); picked = null; selPart = null; selSlot = null; }
+            if (GUI.Button(new Rect(bx + 385, by, 110, 40), "Undo all", button)) { UndoAll(); picked = null; selPart = null; selSlot = null; }
             GUI.color = ready ? Color.white : new Color(1f, 1f, 1f, 0.5f);
-            if (GUI.Button(new Rect(bx + 330, by, 150, 40), $"Done  ({LeaveBtn})", button)) Close(test: false);
+            if (GUI.Button(new Rect(bx + 505, by, 135, 40), $"Done  ({LeaveBtn})", button)) Close(test: false);
             GUI.color = Color.white;
         }
 
@@ -1150,11 +1249,16 @@ namespace Offroad.Garage
             chosen = new GUIStyle(button) { fontStyle = FontStyle.Bold };
             chosen.normal.background = chosen.hover.background = chosen.active.background = pick;
             tag = new GUIStyle(panel) { fontSize = 13, padding = new RectOffset(6, 6, 3, 3) };
+            var good = new Texture2D(1, 1); good.SetPixel(0, 0, new Color(0.1f, 0.42f, 0.18f, 0.92f)); good.Apply();
+            var red = new Texture2D(1, 1); red.SetPixel(0, 0, new Color(0.55f, 0.1f, 0.08f, 0.92f)); red.Apply();
+            tagGood = new GUIStyle(tag) { fontStyle = FontStyle.Bold }; tagGood.normal.background = good;
+            tagBad = new GUIStyle(tag) { fontStyle = FontStyle.Bold }; tagBad.normal.background = red;
             centred = new GUIStyle(small) { alignment = TextAnchor.UpperCenter, fontSize = 13 };
             dim = new GUIStyle(small) { fontSize = 13 }; dim.normal.textColor = new Color(0.72f, 0.75f, 0.8f);
             head = new GUIStyle(small) { fontSize = 12, fontStyle = FontStyle.Bold }; head.normal.textColor = new Color(1f, 0.85f, 0.45f, 0.85f);
             hint = new GUIStyle(small) { fontSize = 13, fontStyle = FontStyle.Bold }; hint.normal.textColor = new Color(0.55f, 0.9f, 1f);
             warn = new GUIStyle(hint); warn.normal.textColor = new Color(1f, 0.65f, 0.25f);
+            bad = new GUIStyle(hint); bad.normal.textColor = new Color(1f, 0.42f, 0.36f);
             keyVal = new GUIStyle(small) { fontSize = 13, wordWrap = false, clipping = TextClipping.Clip };
         }
     }

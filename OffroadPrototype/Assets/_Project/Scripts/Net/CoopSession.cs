@@ -813,9 +813,11 @@ namespace Offroad.Net
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, "nettest_garage.png"));
                 yield return new WaitForSeconds(1f);
                 gb.Pick(Vehicle.Parts.PartIds.WheelMud);
+                gb.HoverSlot = System.Linq.Enumerable.First(gb.Slots, s => s.kind == Vehicle.Parts.PartKind.Wheel);   // the red ghost: old wheels still on
                 yield return new WaitForSeconds(1f);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(shotDir, "nettest_garage_pick.png"));
                 yield return new WaitForSeconds(1f);
+                gb.HoverSlot = null;
                 gb.Pick(null);
                 gb.Work(gb.CurrentBlueprint.parts.Find(slot.Holds), 1, 10f);
                 Debug.Log($"[NetTest] host: garage done={gb.Done()}");
