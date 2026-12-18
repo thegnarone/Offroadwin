@@ -43,6 +43,18 @@ namespace Offroad.Tests
             Assert.That(gb.CurrentBlueprint.parts.Count(p => p.IsTube), Is.EqualTo(2), "mirror made the other rail");
             foreach (float z in new[] { -1.25f, -0.25f, 1.25f })
                 Assert.That(gb.DrawTube(new Vector3(-0.5f, y, z), new Vector3(0.5f, y, z)), Is.True);
+            // Stretch: drag the front corner joint forward. Both rails lengthen (mirror), the front crossmember follows.
+            float steelBefore = MaterialStock.Kg(MatKind.Steel);
+            Assert.That(gb.MoveJoint(new Vector3(0.5f, y, 1.25f), new Vector3(0.5f, y, 1.5f)), Is.True);
+            var bpx = gb.CurrentBlueprint;
+            Assert.That(bpx.parts.Count(p => p.IsTube && Mathf.Abs(p.Length - 2.75f) < 0.01f), Is.EqualTo(2), "both rails are 2.75 m now");
+            Assert.That(bpx.parts.Any(p => p.IsTube && Mathf.Abs(p.position.z - 1.5f) < 0.01f && Mathf.Abs(p.end.z - 1.5f) < 0.01f && Mathf.Abs(p.Length - 1f) < 0.01f), Is.True, "the front crossmember moved with the joint");
+            Assert.That(steelBefore - MaterialStock.Kg(MatKind.Steel), Is.EqualTo(0.5f * PartCatalog.TubeKgPerMetre).Within(0.05f), "paid for 2 x 25 cm");
+            Assert.That(gb.MoveJoint(new Vector3(0.5f, y, 1.5f), new Vector3(0.5f, y, 1.25f)), Is.True, "and back");
+            Assert.That(MaterialStock.Kg(MatKind.Steel), Is.EqualTo(steelBefore).Within(0.01f), "steel refunded");
+            Assert.That(gb.MoveJoint(new Vector3(0.5f, y, 1.25f), new Vector3(0.5f, y, -1.25f)), Is.False, "can't squash a rail to nothing");
+            Assert.That(gb.CurrentBlueprint.parts.Count(p => p.IsTube), Is.EqualTo(5));
+
             // A roll hoop up from the rails (side view).
             Assert.That(gb.DrawTube(new Vector3(0.5f, y, -0.5f), new Vector3(0.4f, 1.6f, -0.6f)), Is.True);
             Assert.That(gb.DrawTube(new Vector3(-0.4f, 1.6f, -0.6f), new Vector3(0.4f, 1.6f, -0.6f)), Is.True);
@@ -106,7 +118,124 @@ namespace Offroad.Tests
             Vector3 cp = stand.transform.TransformPoint(new Vector3(-3.2f, 1.8f, 3.2f));
             cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(stand.transform.position + Vector3.up * 0.6f - cp));
             yield return ScrapBuildShot.Take(cam, "draw_buggy");
+
+            // Hop out while it's still rolling, then again once it's parked: it must stay put, not fly off.
+            var rb = stand.GetComponent<Rigidbody>();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                stand.hasDriver = true;
+                input.ScriptThrottle = 0.6f;
+                for (float t = 0f; t < 2f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                input.ScriptThrottle = 0f;
+                if (pass == 1)
+                {
+                    input.ScriptBrake = 1f;   // not too long: held brake when stopped means reverse
+                    for (float t = 0f; t < 1.2f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                    input.ScriptBrake = 0f;
+                    for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                }
+                float speedAtExit = rb.linearVelocity.magnitude;
+                stand.hasDriver = false;
+                float maxV = 0f, maxW = 0f, maxUp = 0f;
+                Vector3 at = stand.transform.position;
+                for (float t = 0f; t < 5f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    if (t > 0.5f || pass == 1) maxV = Mathf.Max(maxV, rb.linearVelocity.magnitude);
+                    maxW = Mathf.Max(maxW, rb.angularVelocity.magnitude);
+                    maxUp = Mathf.Max(maxUp, rb.linearVelocity.y);
+                }
+                float moved = Vector3.Distance(at, stand.transform.position);
+                Debug.Log($"[Draw] got out {(pass == 0 ? "rolling" : "parked")} at {speedAtExit:0.0} m/s: max speed after {maxV:0.00} m/s, max spin {maxW:0.00} rad/s, max rise {maxUp:0.00} m/s, moved {moved:0.0} m, tilt {Vector3.Angle(stand.transform.up, Vector3.up):0}");
+                Assert.That(maxUp, Is.LessThan(1.5f), "nothing throws it upward");
+                Assert.That(maxW, Is.LessThan(3f), "it doesn't spin");
+                if (pass == 1) Assert.That(moved, Is.LessThan(0.5f), "parked, it stays put");
+                Assert.That(Vector3.Angle(stand.transform.up, Vector3.up), Is.LessThan(30f), "still on its wheels");
+            }
             input.Scripted = false;
+        }
+    }
+
+    public class DrawBuildExitTest
+    {
+        /// <summary>
+        /// Kyle's bug: a drawn buggy drove fine, then got flung off when he hopped out. Get out of a built buggy right
+        /// where the test drive starts (beside the lift posts and walls) and after a drive: it must stay put, and you
+        /// must land clear of it.
+        /// </summary>
+        [UnityTest, Timeout(600000)]
+        public IEnumerator HopOutOfADrawnBuggy()
+        {
+            DevMenu.LoadSavedOnStart = false;
+            VehicleSwitcher.AutoSetup = true;
+            PartsBin.ResetToStarter();
+            MaterialStock.Reset();
+            MaterialStock.Add(MatKind.Steel, 60f);
+            yield return SceneManager.LoadSceneAsync("Sandbox");
+            for (int i = 0; i < 5; i++) yield return null;
+            var sw = VehicleSwitcher.Instance;
+            Assert.That(sw, Is.Not.Null);
+            if (sw.Current != null) sw.GetOut();
+            yield return null;
+            var stand = GameObject.Find("Stand 1").GetComponent<PickupTruck>();
+            GarageBuilder.EnsureExists();
+            var gb = GarageBuilder.Instance;
+            gb.OpenOn(null, stand);
+            yield return null;
+            float y = GarageBuilder.RailY;
+            gb.DrawTube(new Vector3(0.5f, y, -1.25f), new Vector3(0.5f, y, 1.25f));
+            foreach (float z in new[] { -1.25f, -0.25f, 1.25f }) gb.DrawTube(new Vector3(-0.5f, y, z), new Vector3(0.5f, y, z));
+            gb.DrawTube(new Vector3(0.5f, y, -0.5f), new Vector3(0.4f, 1.6f, -0.6f));
+            gb.DrawTube(new Vector3(-0.4f, 1.6f, -0.6f), new Vector3(0.4f, 1.6f, -0.6f));
+            gb.AddPart(PartIds.MicroFrontAxle, new Vector3(0f, 0f, 0.85f));
+            gb.AddPart(PartIds.MicroRearAxle, new Vector3(0f, 0f, -0.85f));
+            float half = PartCatalog.Get(PartIds.MicroFrontAxle).axle.track * 0.5f;
+            gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, 0.85f));
+            gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, -0.85f));
+            gb.AddPart(PartIds.BucketSeat, new Vector3(0f, y + 0.021f, -0.25f));
+            gb.AddPart(PartIds.MicroEngine, new Vector3(0f, y + 0.021f, -1.25f));
+            Assert.That(gb.TestDrive(), Is.True);
+            for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+            Assert.That(sw.Current, Is.EqualTo(stand), "you're driving it");
+            var rb = stand.GetComponent<Rigidbody>();
+            var input = InputReader.Instance;
+            input.Scripted = true;
+
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass == 1)
+                {
+                    // Drive out of the bay, stop, and hop out in the open.
+                    sw.EnterVehicle(stand);
+                    input.ScriptThrottle = 0.5f;
+                    for (float t = 0f; t < 3f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                    input.ScriptThrottle = 0f; input.ScriptBrake = 1f;
+                    for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                    input.ScriptBrake = 0f;
+                    for (float t = 0f; t < 1f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+                }
+                Vector3 at = stand.transform.position;
+                sw.GetOut();
+                Bounds vb = VehicleSwitcher.VehicleBounds(stand);
+                var pc = sw.player.GetComponent<Collider>();
+                Physics.SyncTransforms();
+                bool inside = vb.Intersects(pc.bounds);
+                float maxV = 0f, maxW = 0f;
+                for (float t = 0f; t < 4f; t += Time.fixedDeltaTime)
+                {
+                    yield return new WaitForFixedUpdate();
+                    maxV = Mathf.Max(maxV, rb.linearVelocity.magnitude);
+                    maxW = Mathf.Max(maxW, rb.angularVelocity.magnitude);
+                }
+                float moved = Vector3.Distance(at, stand.transform.position);
+                Debug.Log($"[Exit] {(pass == 0 ? "in the bay" : "in the open")}: player at {sw.player.transform.position}, overlapping the buggy {inside}; buggy max speed {maxV:0.00} m/s, spin {maxW:0.00}, moved {moved:0.00} m");
+                Assert.That(inside, Is.False, "you land clear of the buggy");
+                Assert.That(maxV, Is.LessThan(1.5f), "it doesn't get shoved");
+                Assert.That(maxW, Is.LessThan(1.5f), "it doesn't get spun");
+                Assert.That(moved, Is.LessThan(0.5f), "it stays where you left it");
+            }
+            input.Scripted = false;
+            VehicleSwitcher.AutoSetup = false;
         }
     }
 

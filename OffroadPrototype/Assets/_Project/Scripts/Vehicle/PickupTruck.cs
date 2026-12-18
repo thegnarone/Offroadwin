@@ -229,6 +229,28 @@ namespace Offroad.Vehicle
             if (input.ResetPressed && !(input.UsingPad && Offroad.Garage.GarageBuilder.WantsBackButton(this))) Recover();
         }
 
+        /// <summary>
+        /// Safety net: if something wild happens in the physics (a part wedged inside something solid can kick a light
+        /// home-made vehicle at hundreds of km/h), take the impossible speed away instead of letting it fly off the map.
+        /// Nothing in this game should pass 250 km/h, spin ~3 turns a second, or gain 36 km/h in one physics step.
+        /// </summary>
+        void CatchRunaway(float dt)
+        {
+            Vector3 v = rb.linearVelocity, w = rb.angularVelocity;
+            Vector3 before = lastVelocity;
+            lastVelocity = v;
+            const float MaxSpeed = 70f, MaxSpin = 18f, MaxGain = 10f;   // m/s, rad/s, m/s of speed gained in one physics step
+            bool kicked = v.magnitude > before.magnitude + MaxGain;     // a crash slows you; only a glitch speeds you up that fast
+            bool wild = kicked || v.magnitude > MaxSpeed || w.magnitude > MaxSpin;
+            if (!wild) return;
+            Debug.LogWarning($"[Truck] {displayName} caught a physics kick ({v.magnitude:0} m/s, spin {w.magnitude:0.0}); calming it");
+            rb.linearVelocity = kicked ? Vector3.ClampMagnitude(before, MaxSpeed * 0.5f) : Vector3.ClampMagnitude(v, MaxSpeed * 0.5f);
+            rb.angularVelocity = Vector3.ClampMagnitude(w, 3f);
+            lastVelocity = rb.linearVelocity;
+        }
+
+        Vector3 lastVelocity;
+
         void FixedUpdate()
         {
             if (setDownPending)
@@ -240,6 +262,7 @@ namespace Offroad.Vehicle
             }
             if (Remote) return;
             float dt = Time.fixedDeltaTime;
+            CatchRunaway(dt);
             var input = hasDriver ? InputReader.Instance : null;
             float throttleIn = input != null ? input.Throttle : 0f;
             float brakeIn = input != null ? input.Brake : 0f;

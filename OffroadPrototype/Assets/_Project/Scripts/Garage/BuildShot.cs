@@ -46,6 +46,9 @@ namespace Offroad.Garage
             gb.DrawTube(new Vector3(0.5f, y, -1.25f), new Vector3(0.5f, y, 1.25f));
             yield return Pose(new Vector3(-0.5f, y, 1.25f), new Vector3(0.5f, y, 1.25f), "build_3_crossmember");
             foreach (float z in new[] { -1.25f, -0.25f, 1.25f }) gb.DrawTube(new Vector3(-0.5f, y, z), new Vector3(0.5f, y, z));
+            for (float t = 0f; t < 1.3f; t += Time.deltaTime) { gb.ShotStretch(new Vector3(0.5f, y, 1.25f), new Vector3(0.5f, y, 1.75f)); yield return null; }
+            yield return Shot("build_3b_stretch");
+            gb.SetDrawTool(GarageBuilder.DrawTool.Tube);
 
             gb.SetDrawTool(GarageBuilder.DrawTool.Axle, PartIds.MicroFrontAxle);
             gb.SetView(GarageBuilder.DrawView.Free);

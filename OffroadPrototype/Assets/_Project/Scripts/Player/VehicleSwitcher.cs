@@ -97,6 +97,7 @@ namespace Offroad.Player
 
         void Update()
         {
+            UpdateGhosted();
             var input = InputReader.Instance;
             InReach = OnFoot ? NearestInReach() : null;
             if (input == null || Busy) return;
@@ -174,26 +175,107 @@ namespace Offroad.Player
             }
             Current = null;
             player.gameObject.SetActive(true);
+            if (v != null) IgnoreUntilClear(v);
             if (chaseCamera != null) chaseCamera.Follow(player.transform, onFoot: true);
             CurrentChanged?.Invoke(null);
             if (v != null) LeftVehicle?.Invoke(v);
         }
 
-        /// <summary>Beside the driver's door if there's room, else the other side, else on the roof.</summary>
+        // The player's body is a solid capsule that can't be pushed. If it ends up touching a light home-made buggy
+        // the physics shoves the buggy out of the way, hard. So the two pass through each other until you've stepped clear.
+        PickupTruck ghostedFrom;
+        readonly List<Collider> ghosted = new List<Collider>();
+        float ghostSince;
+
+        void IgnoreUntilClear(PickupTruck v)
+        {
+            RestoreGhosted();
+            var me = player.GetComponent<Collider>();
+            if (me == null) return;
+            v.GetComponentsInChildren(ghosted);
+            ghosted.RemoveAll(c => c == null || c.isTrigger || c is TerrainCollider);
+            foreach (var c in ghosted) Physics.IgnoreCollision(me, c, true);
+            ghostedFrom = v;
+            ghostSince = Time.time;
+        }
+
+        void RestoreGhosted()
+        {
+            var me = player != null ? player.GetComponent<Collider>() : null;
+            if (me != null) foreach (var c in ghosted) if (c != null) Physics.IgnoreCollision(me, c, false);
+            ghosted.Clear();
+            ghostedFrom = null;
+        }
+
+        /// <summary>Called every frame: once you're clear of the vehicle you got out of (or back in), it's solid again.</summary>
+        void UpdateGhosted()
+        {
+            if (ghostedFrom == null) return;
+            if (Current != null || !player.gameObject.activeInHierarchy) { RestoreGhosted(); return; }
+            if (Time.time - ghostSince < 0.5f) return;
+            Bounds b = VehicleBounds(ghostedFrom);
+            b.Expand(0.2f);
+            var me = player.GetComponent<Collider>();
+            if (me == null || !b.Intersects(me.bounds)) RestoreGhosted();
+        }
+
+        static readonly List<Collider> boundsColliders = new List<Collider>();
+
+        /// <summary>The space the vehicle takes up in the world (solid parts only).</summary>
+        public static Bounds VehicleBounds(PickupTruck v)
+        {
+            v.GetComponentsInChildren(boundsColliders);
+            Bounds b = new Bounds(v.transform.position, Vector3.one * 0.5f); bool any = false;
+            foreach (var c in boundsColliders)
+            {
+                if (c == null || c.isTrigger || c is TerrainCollider || !c.enabled) continue;
+                if (!any) { b = c.bounds; any = true; } else b.Encapsulate(c.bounds);
+            }
+            foreach (var w in v.GetComponentsInChildren<RaycastWheel>())
+                b.Encapsulate(new Bounds(w.transform.position, Vector3.one * (w.radius * 2f + 0.1f)));
+            return b;
+        }
+
+        /// <summary>
+        /// Somewhere to stand that's clear of the vehicle, however big or odd a shape it is: beside the driver's side
+        /// if there's room, else the other side, behind, in front, then further out. Never inside or on top of it.
+        /// </summary>
         Vector3 ExitPoint(PickupTruck v)
         {
             Transform t = v.transform;
             Vector3 up = Vector3.up;
-            foreach (Vector3 side in new[] { -t.right, t.right, -t.forward })
-            {
-                float sideDist = side == -t.forward ? 3.8f : 1.7f;
-                Vector3 p = t.position + side * sideDist + t.forward * (side == -t.forward ? 0f : 0.4f);
-                float ground = DeformableTerrain.HeightAt(p, t.position.y);
-                p.y = Mathf.Max(ground, t.position.y - 1f) + 0.05f;
-                bool blocked = Physics.CheckCapsule(p + up * 0.4f, p + up * 1.5f, 0.35f, ~0, QueryTriggerInteraction.Ignore);
-                if (!blocked) return p;
-            }
-            return t.position + up * 2.5f;
+            Bounds b = VehicleBounds(v);
+            Vector3 c = b.center;
+            Vector3 right = Vector3.ProjectOnPlane(t.right, up).normalized, fwd = Vector3.ProjectOnPlane(t.forward, up).normalized;
+            if (right.sqrMagnitude < 0.5f) { right = Vector3.right; fwd = Vector3.forward; }
+            // How far the vehicle reaches in each direction from its centre, then a step beyond.
+            float reachSide = Mathf.Abs(Vector3.Dot(b.extents, new Vector3(Mathf.Abs(right.x), Mathf.Abs(right.y), Mathf.Abs(right.z))));
+            float reachLong = Mathf.Abs(Vector3.Dot(b.extents, new Vector3(Mathf.Abs(fwd.x), Mathf.Abs(fwd.y), Mathf.Abs(fwd.z))));
+            const float Clear = 0.6f;
+            var tries = new (Vector3 dir, float dist)[] { (-right, reachSide), (right, reachSide), (-fwd, reachLong), (fwd, reachLong) };
+            for (int ring = 0; ring < 4; ring++)
+                foreach (var (dir, dist) in tries)
+                {
+                    Vector3 p = c + dir * (dist + Clear + ring * 1.2f);
+                    float ground = DeformableTerrain.HeightAt(p, b.min.y);
+                    p.y = Mathf.Max(ground, b.min.y - 1f) + 0.05f;
+                    if (FootRoom(p, v)) return p;
+                }
+            // Hemmed in on all sides: stand behind it anyway (you pass through it until you're clear).
+            Vector3 q = c - fwd * (reachLong + Clear);
+            q.y = DeformableTerrain.HeightAt(q, b.min.y) + 0.05f;
+            return q;
+        }
+
+        static readonly Collider[] roomHits = new Collider[16];
+
+        /// <summary>Room for a person at p: nothing solid there, the vehicle itself included.</summary>
+        static bool FootRoom(Vector3 p, PickupTruck v)
+        {
+            int n = Physics.OverlapCapsuleNonAlloc(p + Vector3.up * 0.45f, p + Vector3.up * 1.5f, 0.4f, roomHits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+                if (!(roomHits[i] is TerrainCollider)) return false;
+            return true;
         }
 
         static readonly List<Collider> reachColliders = new List<Collider>();

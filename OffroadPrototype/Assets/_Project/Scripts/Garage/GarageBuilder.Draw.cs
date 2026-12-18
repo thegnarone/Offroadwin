@@ -21,7 +21,7 @@ namespace Offroad.Garage
     /// </summary>
     public partial class GarageBuilder
     {
-        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase }
+        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch }
         public enum DrawView { Free, Top, Side }
 
         /// <summary>The stand (or a machine started on it) is up: the draw builder is in charge, not the slot panel.</summary>
@@ -390,6 +390,14 @@ namespace Offroad.Garage
             hasStart = start.HasValue; if (start.HasValue) startPt = start.Value;
         }
 
+        /// <summary>Development pictures: show a joint being stretched from `from` to `to`.</summary>
+        public void ShotStretch(Vector3 from, Vector3 to)
+        {
+            dTool = DrawTool.Stretch; stretching = true; stretchFrom = from; stretchTo = to;
+            var cam = Camera.main;
+            FakeMouse = cam != null ? Screen2(cam, to) : (Vector2?)null;
+        }
+
         void DrawSetView(DrawView v)
         {
             view = v;
@@ -401,7 +409,7 @@ namespace Offroad.Garage
 
         public void SetDrawTool(DrawTool t, string part = null)
         {
-            dTool = t; dPart = part; hasStart = false;
+            dTool = t; dPart = part; hasStart = false; stretching = false;
         }
 
         void DrawKeys(Event e)
@@ -419,6 +427,7 @@ namespace Offroad.Garage
                 case KeyCode.Escape: if (hasStart) hasStart = false; else SetDrawTool(DrawTool.Tube); e.Use(); break;
                 case KeyCode.Delete: case KeyCode.Backspace: if (hoverIndex >= 0) RemoveAt(hoverIndex); e.Use(); break;
                 case KeyCode.T: TestDrive(); e.Use(); break;
+                case KeyCode.R: SetDrawTool(dTool == DrawTool.Stretch ? DrawTool.Tube : DrawTool.Stretch); e.Use(); break;
             }
         }
 
@@ -453,6 +462,7 @@ namespace Offroad.Garage
                 e.Use(); return;
             }
 
+            if (StretchMouse(e, cam, overUi)) return;
             if (overUi) return;
             if (e.type == EventType.MouseDown && e.button == 0)
             {
@@ -550,6 +560,10 @@ namespace Offroad.Garage
                     else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : "an engine")} already (right-click it to take it off)";
                     break;
                 }
+                case DrawTool.Stretch:
+                    hoverValid = NearestEnd(cam, m, out hoverPt);
+                    hoverIndex = -1;
+                    break;
                 case DrawTool.Erase:
                     hoverValid = hoverIndex >= 0;
                     break;
@@ -578,6 +592,7 @@ namespace Offroad.Garage
             UpdateWorkLight();
             UpdateGrid();
             UpdateDrawGhosts();
+            UpdateStretchGhosts();
         }
 
         bool camSaved; float savedNear; bool savedOrtho;
@@ -617,37 +632,58 @@ namespace Offroad.Garage
             return m;
         }
 
+        static Material lineFaint;
+
+        /// <summary>
+        /// The drawing grid: quiet thin lines every 25 cm, a little stronger every metre, and the centre line (where
+        /// mirror reflects) in muted amber. While you're fitting parts rather than drawing, only the metre lines stay,
+        /// fainter still, so the build itself is what you see.
+        /// </summary>
         void UpdateGrid()
         {
-            int key = (int)view * 1000 + (view == DrawView.Side ? Mathf.RoundToInt(sideX * 100f) : level) + (mirror ? 500 : 0);
+            bool drawing = dTool == DrawTool.Tube || dTool == DrawTool.Stretch;
+            int key = (int)view * 1000 + (view == DrawView.Side ? Mathf.RoundToInt(sideX * 100f) : level) + (mirror ? 500 : 0) + (drawing ? 0 : 100000);
             if (gridRoot != null && gridKey == key && gridRoot.transform.parent == onLift.transform) return;
             if (gridRoot != null) Destroy(gridRoot);
             gridKey = key;
-            lineMat ??= Unlit(new Color(0.25f, 0.45f, 0.55f));
-            lineMatBright ??= Unlit(new Color(0.45f, 0.8f, 0.95f));
-            lineMatCentre ??= Unlit(new Color(1f, 0.75f, 0.25f));
+            lineMat ??= Unlit(Pal.GridMinor);
+            lineMatBright ??= Unlit(Pal.GridMajor);
+            lineMatCentre ??= Unlit(Pal.Centre);
+            lineFaint ??= Unlit(Pal.GridFaint);
             gridRoot = new GameObject("Build grid");
             gridRoot.transform.SetParent(onLift.transform, false);
-            const float t = 0.006f;
+            const float t = 0.005f;
+            Material Pick(float along, bool centre)
+            {
+                bool major = Mathf.Abs(along - Mathf.Round(along)) < 0.01f;
+                if (!drawing) return major ? lineFaint : null;
+                if (centre && mirror) return lineMatCentre;
+                return major ? lineMatBright : lineMat;
+            }
             if (view == DrawView.Side)
             {
                 for (float z = GridBack; z <= GridFront + 0.01f; z += GridStep)
-                    Line(new Vector3(sideX, GridTop * 0.5f + 0.05f, z), new Vector3(t, GridTop - 0.1f, t), Mathf.Abs(z % 1f) < 0.01f ? lineMatBright : lineMat);
+                    Line(new Vector3(sideX, GridTop * 0.5f + 0.05f, z), new Vector3(t, GridTop - 0.1f, t), Pick(z, false));
                 for (float y = GridStep; y <= GridTop + 0.01f; y += GridStep)
-                    Line(new Vector3(sideX, y, (GridFront + GridBack) * 0.5f), new Vector3(t, t, GridFront - GridBack), Mathf.Abs(y - RailY) < 0.01f ? lineMatBright : lineMat);
+                    Line(new Vector3(sideX, y, (GridFront + GridBack) * 0.5f), new Vector3(t, t, GridFront - GridBack), Mathf.Abs(y - RailY) < 0.01f && drawing ? lineMatBright : Pick(y, false));
             }
             else
             {
                 float y = PlaneY;
                 for (float x = -GridHalfX; x <= GridHalfX + 0.01f; x += GridStep)
-                    Line(new Vector3(x, y, (GridFront + GridBack) * 0.5f), new Vector3(Mathf.Abs(x) < 0.01f ? t * 2.5f : t, t, GridFront - GridBack), Mathf.Abs(x) < 0.01f && mirror ? lineMatCentre : Mathf.Abs(x % 1f) < 0.01f ? lineMatBright : lineMat);
+                {
+                    bool centre = Mathf.Abs(x) < 0.01f;
+                    Line(new Vector3(x, y, (GridFront + GridBack) * 0.5f), new Vector3(centre && mirror && drawing ? t * 2f : t, t, GridFront - GridBack), Pick(x, centre));
+                }
                 for (float z = GridBack; z <= GridFront + 0.01f; z += GridStep)
-                    Line(new Vector3(0f, y, z), new Vector3(GridHalfX * 2f, t, t), Mathf.Abs(z % 1f) < 0.01f ? lineMatBright : lineMat);
+                    Line(new Vector3(0f, y, z), new Vector3(GridHalfX * 2f, t, t), Pick(z, false));
             }
         }
 
+
         void Line(Vector3 local, Vector3 size, Material m)
         {
+            if (m == null) return;
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(gridRoot.transform, false);
@@ -706,6 +742,7 @@ namespace Offroad.Garage
         void DrawCleanup()
         {
             RestoreCamera();
+            StretchCleanup();
             if (gridRoot != null) Destroy(gridRoot);
             if (ghostA != null) Destroy(ghostA);
             if (ghostB != null) Destroy(ghostB);
@@ -733,6 +770,7 @@ namespace Offroad.Garage
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.Repaint || e.type == EventType.MouseDown || e.type == EventType.MouseUp)
                 DrawHover(cam, m, overUi);
             DrawWorldMarks(cam);
+            StretchMarks(cam, m);
             if (!HidePanels)
             {
                 DrawTopBar();
@@ -750,20 +788,20 @@ namespace Offroad.Garage
             if (Event.current.type != EventType.Repaint) return;
             var glowTex = Glow;
             // Snap spots: tube ends and middles, the one under the mouse bigger.
-            if (dTool == DrawTool.Tube)
+            if (dTool == DrawTool.Tube && !StretchActive)
                 foreach (var s in SnapSpots())
                 {
                     Vector2 p = Screen2(cam, s);
                     bool hot = hoverSnapped && (s - hoverPt).sqrMagnitude < 1e-4f;
-                    float r = hot ? 14f : 8f;
-                    GUI.color = hot ? new Color(0.4f, 1f, 0.6f, 0.95f) : new Color(0.55f, 0.9f, 1f, 0.75f);
+                    float r = hot ? 12f : 6f;
+                    GUI.color = hot ? Pal.Good : Pal.Snap;
                     GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
                 }
             // Where a new tube would start.
-            if (dTool == DrawTool.Tube && !orbiting)
+            if (dTool == DrawTool.Tube && !orbiting && !StretchActive)
             {
                 Vector2 p = Screen2(cam, hasStart ? startPt : hoverPt);
-                GUI.color = new Color(1f, 0.85f, 0.4f, 0.9f);
+                GUI.color = Pal.Start;
                 GUI.DrawTexture(new Rect(p.x - 8f, p.y - 8f, 16f, 16f), glowTex);
             }
             // Axle clamp spots, free hubs, axles taking springs.
@@ -773,7 +811,7 @@ namespace Offroad.Garage
                 foreach (var c in clamps)
                 {
                     Vector2 p = Screen2(cam, c);
-                    GUI.color = hoverValid ? new Color(0.4f, 1f, 0.6f, 0.95f) : new Color(1f, 0.4f, 0.3f, 0.9f);
+                    GUI.color = hoverValid ? Pal.Good : Pal.Bad;
                     GUI.DrawTexture(new Rect(p.x - 11f, p.y - 11f, 22f, 22f), glowTex);
                 }
             }
@@ -782,11 +820,11 @@ namespace Offroad.Garage
                 {
                     Vector2 p = Screen2(cam, h + Vector3.up * 0.3f);
                     float pulse = 12f + 3f * Mathf.Sin(Time.unscaledTime * 6f);
-                    GUI.color = (h - hoverPt).sqrMagnitude < 1e-4f && hoverValid ? new Color(0.4f, 1f, 0.6f, 0.95f) : new Color(0.55f, 0.9f, 1f, 0.8f);
+                    GUI.color = (h - hoverPt).sqrMagnitude < 1e-4f && hoverValid ? Pal.Good : Pal.Target;
                     GUI.DrawTexture(new Rect(p.x - pulse, p.y - pulse, pulse * 2f, pulse * 2f), glowTex);
                 }
             // The part or tube under the mouse, for taking off.
-            if (hoverIndex >= 0 && (dTool == DrawTool.Erase || !hasStart))
+            if (hoverIndex >= 0 && (dTool == DrawTool.Erase || !hasStart) && !stretching)
             {
                 var p = bp.parts[hoverIndex];
                 if (p.IsTube)
@@ -794,7 +832,7 @@ namespace Offroad.Garage
                     for (int i = 0; i <= 10; i++)
                     {
                         Vector2 s = Screen2(cam, Vector3.Lerp(p.position, p.end, i / 10f));
-                        GUI.color = dTool == DrawTool.Erase ? new Color(1f, 0.35f, 0.3f, 0.7f) : new Color(0.55f, 0.9f, 1f, 0.45f);
+                        GUI.color = dTool == DrawTool.Erase ? Pal.Bad : Pal.Hover;
                         GUI.DrawTexture(new Rect(s.x - 7f, s.y - 7f, 14f, 14f), glowTex);
                     }
                 }
@@ -806,7 +844,7 @@ namespace Offroad.Garage
                 if (age > 0.6f) { flashes.RemoveAt(i); continue; }
                 Vector2 p = Screen2(cam, flashes[i].local);
                 float r = 10f + age * 70f;
-                GUI.color = new Color(1f, 0.85f, 0.4f, 1f - age / 0.6f);
+                GUI.color = new Color(Pal.Flash.r, Pal.Flash.g, Pal.Flash.b, 1f - age / 0.6f);
                 GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
             }
             GUI.color = Color.white;
@@ -814,7 +852,7 @@ namespace Offroad.Garage
 
         void DrawCursorTag(Camera cam, Vector2 m, bool overUi)
         {
-            if (overUi || orbiting) return;
+            if (overUi || orbiting || stretching) return;
             string text = null; bool good = hoverValid;
             if (dTool == DrawTool.Tube && hasStart)
             {
@@ -822,12 +860,15 @@ namespace Offroad.Garage
                 float kg = len * PartCatalog.TubeKgPerMetre * TubeSizes.All[tubeSize] / TubeSizes.Standard * (mirror && MirrorDiffers(startPt, hoverPt) ? 2f : 1f);
                 text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg steel" + (mirror && MirrorDiffers(startPt, hoverPt) ? "  (x2 mirrored)" : "");
             }
+            else if (dTool == DrawTool.Tube && hoverSnapped && !stretching && TubeEnds().Any(s => Same(s, hoverPt)))
+            { text = "Drag: new tube from here     Shift+drag: stretch this end"; good = true; }
             else if (hoverIndex >= 0 && (dTool == DrawTool.Erase || dTool == DrawTool.Tube))
             {
                 var p = bp.parts[hoverIndex];
                 text = (p.IsTube ? $"Tube {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
                 good = true;
             }
+            else if (dTool == DrawTool.Stretch) text = stretching ? null : hoverValid ? "Drag this end to stretch the tube (or move the joint)" : "Point at a tube end";
             else if (dTool != DrawTool.Tube) text = hoverValid ? "Click to bolt it on" : hoverWhy;
             if (string.IsNullOrEmpty(text)) return;
             var style = good ? tagGood : tagBad;
@@ -952,9 +993,10 @@ namespace Offroad.Garage
             }
             GUI.EndScrollView();
 
-            // Take things off.
-            Rect er = new Rect(20f, Screen.height - 60f, DBinW - 32f, 40f);
-            if (GUI.Button(er, "Take off parts  (or right-click any)", dTool == DrawTool.Erase ? chosen : button)) SetDrawTool(DrawTool.Erase);
+            // Change what is there: stretch tube ends, or take things off.
+            float bw = (DBinW - 38f) * 0.5f;
+            if (GUI.Button(new Rect(20f, Screen.height - 60f, bw, 40f), new GUIContent("R  Stretch tubes", "Drag a tube end to make it longer or shorter, or move a joint (Shift+drag does it too)"), dTool == DrawTool.Stretch ? chosen : button)) SetDrawTool(DrawTool.Stretch);
+            if (GUI.Button(new Rect(26f + bw, Screen.height - 60f, bw, 40f), new GUIContent("Take off", "Click a part or tube to take it off (right-click does it any time)"), dTool == DrawTool.Erase ? chosen : button)) SetDrawTool(DrawTool.Erase);
         }
 
         void DrawInfoPanel()
@@ -1013,6 +1055,7 @@ namespace Offroad.Garage
                 (view == DrawView.Side ? "Q / E: move the side grid across\n" : "Q / E: grid down / up a level\n") +
                 "M: mirror on/off    Tab: tube size\n" +
                 "Ctrl: no snapping    Right-click: take off\n" +
+                "R or Shift+drag an end: stretch a tube\n" +
                 "Ctrl+Z / Ctrl+Y: undo / redo";
             GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 200f), keys, rowSmall);
         }
