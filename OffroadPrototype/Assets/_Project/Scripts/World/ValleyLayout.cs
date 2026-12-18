@@ -126,17 +126,37 @@ namespace Offroad.World
         public static float TrackDistance(float x, float z, float limit = 50f)
         {
             float best = limit;
+            var s = Segments;
+            for (int i = 0; i < s.Length; i++)
+            {
+                ref readonly var g = ref s[i];
+                if (x < g.minX - best || x > g.maxX + best || z < g.minZ - best || z > g.maxZ + best) continue;
+                float t = Mathf.Clamp01(((x - g.ax) * g.dx + (z - g.az) * g.dz) * g.invLen2);
+                float cx = g.ax + g.dx * t - x, cz = g.az + g.dz * t - z;
+                float d2 = cx * cx + cz * cz;
+                if (d2 < best * best) best = Mathf.Sqrt(d2);
+            }
+            return best;
+        }
+
+        struct Segment { public float ax, az, dx, dz, invLen2, minX, maxX, minZ, maxZ; }
+        static readonly Segment[] Segments = MakeSegments();
+
+        static Segment[] MakeSegments()
+        {
+            var list = new System.Collections.Generic.List<Segment>();
             foreach (var line in Tracks)
                 for (int i = 0; i < line.Length - 1; i++)
                 {
                     Vector2 a = line[i], b = line[i + 1];
-                    if (x < Mathf.Min(a.x, b.x) - best || x > Mathf.Max(a.x, b.x) + best || z < Mathf.Min(a.y, b.y) - best || z > Mathf.Max(a.y, b.y) + best) continue;
-                    float abx = b.x - a.x, abz = b.y - a.y;
-                    float t = Mathf.Clamp01(((x - a.x) * abx + (z - a.y) * abz) / (abx * abx + abz * abz));
-                    float cx = a.x + abx * t - x, cz = a.y + abz * t - z;
-                    best = Mathf.Min(best, Mathf.Sqrt(cx * cx + cz * cz));
+                    float dx = b.x - a.x, dz = b.y - a.y;
+                    list.Add(new Segment
+                    {
+                        ax = a.x, az = a.y, dx = dx, dz = dz, invLen2 = 1f / (dx * dx + dz * dz),
+                        minX = Mathf.Min(a.x, b.x), maxX = Mathf.Max(a.x, b.x), minZ = Mathf.Min(a.y, b.y), maxZ = Mathf.Max(a.y, b.y),
+                    });
                 }
-            return best;
+            return list.ToArray();
         }
 
         /// <summary>Camps: flat firm pads near where each leg ends, on the tracks.</summary>
@@ -269,10 +289,12 @@ namespace Offroad.World
             }
         }
 
+        static readonly float[] Amplitudes = { 1.6f, 0.9f, 8f, 10f, 6f, 4f, 6f, 8f };
+
         static float LegAmplitude(float x)
         {
             // Rolling-ground height by leg: river flats, wetlands, foothills, quarry, gorge, bench, meadows, pass.
-            float[] amp = { 1.6f, 0.9f, 8f, 10f, 6f, 4f, 6f, 8f };
+            var amp = Amplitudes;
             float f = Mathf.Clamp(x / 1500f - 0.5f, 0f, 7f);
             int i = Mathf.Min(6, (int)f);
             return Mathf.Lerp(amp[i], amp[i + 1], SandboxLayout.Smooth(0f, 1f, f - i));

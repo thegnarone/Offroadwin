@@ -47,8 +47,11 @@ namespace Offroad.World
             for (int tx = 0; tx < 2; tx++)
                 MakeTile(holder.transform, tx, tz);
             int tiles = 4;
+            float tSandbox = (float)watch.Elapsed.TotalSeconds;
             if (valley) tiles += MakeValleyTiles(holder.transform);
+            float tValley = (float)watch.Elapsed.TotalSeconds;
             holder.SetActive(true); // tiles wake up now, with their soil maps in place
+            float tWake = (float)watch.Elapsed.TotalSeconds;
             UnityEngine.Terrain.SetConnectivityDirty();
             PlaceTrees();
             PlacePosts();
@@ -60,7 +63,8 @@ namespace Offroad.World
             RegisterPlaces();
             if (valley) RegisterValleyPlaces();
             LastBuildSeconds = (float)watch.Elapsed.TotalSeconds;
-            Debug.Log($"[Sandbox] built {tiles} tiles in {LastBuildSeconds:0.0} s" + (valley ? " (valley)" : ""));
+            Debug.Log($"[Sandbox] built {tiles} tiles in {LastBuildSeconds:0.0} s" + (valley ? " (valley)" : "") +
+                      $" (sandbox ground {tSandbox:0.0} s, valley ground {tValley - tSandbox:0.0} s, fill {FillSeconds:0.0} s of which heights {HeightSeconds:0.0} s, waking tiles {tWake - tValley:0.0} s, the rest {LastBuildSeconds - tWake:0.0} s)");
         }
 
         // ------------------------------------------------------------ terrain
@@ -87,6 +91,8 @@ namespace Offroad.World
             sample = SandboxLayout.Sample,
         });
 
+        static double FillSeconds, HeightSeconds;
+
         void MakeTile(Transform parent, TileSpec spec)
         {
             var data = new TerrainData();
@@ -95,7 +101,9 @@ namespace Offroad.World
             data.alphamapResolution = spec.alphaRes;
             data.baseMapResolution = Mathf.Min(1024, Mathf.Max(256, spec.alphaRes * 2));
             data.terrainLayers = layers;
+            var fillWatch = Stopwatch.StartNew();
             byte[] soilMap = Fill(data, spec);
+            FillSeconds += fillWatch.Elapsed.TotalSeconds;
 
             var go = UnityEngine.Terrain.CreateTerrainGameObject(data);
             go.name = spec.name;
@@ -128,6 +136,7 @@ namespace Offroad.World
             Vector2 origin = spec.origin;
             var sample = spec.sample;
 
+            var heightWatch = Stopwatch.StartNew();
             // Written in bands of rows so the temporary arrays stay small (see DeformableTerrain.Load).
             const int Band = 256;
             for (int z0 = 0; z0 < res; z0 += Band)
@@ -146,6 +155,7 @@ namespace Offroad.World
                 data.SetHeightsDelayLOD(0, z0, heights);
             }
             data.SyncHeightmap();
+            HeightSeconds += heightWatch.Elapsed.TotalSeconds;
 
             // Soil at each paint texel, and the paint layer it shows as.
             var soil = new byte[ar * ar];
