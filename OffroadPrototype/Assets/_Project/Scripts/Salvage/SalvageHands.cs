@@ -18,6 +18,7 @@ namespace Offroad.Salvage
         static string Hold => InputReader.Button("left click", "RB", "R");
         static string Use => InputReader.Button("E", "B", "A");
         static string LiftHint => InputReader.Button("Scroll", "D-pad up/down", "Scroll");
+        static string Turn => InputReader.Button("R", "Y", "X");
         public static SalvageHands Instance { get; private set; }
         /// <summary>This PC's player id in co-op (0 alone).</summary>
         public static Func<int> LocalPlayer = () => 0;
@@ -73,6 +74,7 @@ namespace Offroad.Salvage
             var liftInput = InputReader.Instance;
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
             HoldingSomething = Carrying != null;
+            if (Carrying != null) PlaceUpdate(me, liftInput); else HideMarker();
 
             var input = InputReader.Instance;
             var tool = FindTool();
@@ -123,11 +125,12 @@ namespace Offroad.Salvage
             float mass = spec != null ? spec.massKg : 30f;
             OnFootPlayer.SpeedScale = Mathf.Clamp(1f - mass / 220f, 0.3f, 1f);
             bool heavy = mass > 80f;
-            Vector3 fwd = me.transform.forward;
-            Vector3 target = me.transform.position + fwd * (0.75f + Carrying.Size * 0.6f) + Vector3.up * ((heavy ? 0.55f : 1.0f) + lift);
-            Carrying.Carry(target, Quaternion.LookRotation(fwd, Vector3.up), Time.fixedDeltaTime);
+            Quaternion hold = HoldRotation(me);
+            Vector3 target = CarryTarget(me, heavy, hold * Quaternion.Inverse(Carrying.CarryPose));
+            lastTarget = target;
+            Carrying.Carry(target, hold, Time.fixedDeltaTime);
             // Dropped it (it snagged on something and got left behind): let go.
-            if (Vector3.Distance(Carrying.Centre, target) > 2.5f) PutDown();
+            if (Vector3.Distance(Carrying.Centre, target) > (HasSpot ? 4.5f : 2.5f)) PutDown();
         }
 
         /// <summary>The wreck point or loose part nearest where the camera looks, within reach of the player.</summary>
@@ -179,6 +182,7 @@ namespace Offroad.Salvage
         {
             Carrying = lp;
             lift = 0f;
+            Turns = 0;
             lp.PickUp(LocalPlayer());
             Ignore(lp, true);
             float mass = lp.Spec != null ? lp.Spec.massKg : 30f;
@@ -191,9 +195,13 @@ namespace Offroad.Salvage
             Carrying = null;
             OnFootPlayer.SpeedScale = 1f;
             if (lp == null) return;
+            bool onSpot = HasSpot;
+            HasSpot = false;
+            HideMarker();
             Ignore(lp, false);
             lp.Drop();
-            if (!lp.Remote && lp.Body != null) lp.Body.linearVelocity *= 0.3f;
+            if (onSpot) SettleOnSpot(lp);
+            else if (!lp.Remote && lp.Body != null) lp.Body.linearVelocity *= 0.3f;
         }
 
         void Ignore(LoosePart lp, bool on)
@@ -225,7 +233,9 @@ namespace Offroad.Salvage
             if (Carrying != null)
             {
                 var truck = Carrying.VehicleUnder();
-                text = $"Carrying: {Carrying.Spec?.name}.   {Use}  put it down" + (truck != null ? $" in the {truck.displayName}" : "") +
+                string where = HasSpot ? "set it down on the green spot" : TooHigh ? "put it down (too high to lift it up there)" : "put it down";
+                text = $"Carrying: {Carrying.Spec?.name}.   {Use} or {Hold.Replace("left click", "click")}  {where}" + (truck != null ? $" in the {truck.displayName}" : "") +
+                       $"\nLook where it should go.   {LiftHint}  higher / lower.   {Turn}  turn it" +
                        (LoosePart.InDropZone(Carrying.Centre) ? "   (on the PARTS IN pad: it goes in your bin)" : "");
             }
             else if (aimWreck != null)
@@ -249,7 +259,7 @@ namespace Offroad.Salvage
                 if (cam != null) Dot(cam, aimPart.Centre);
             }
             if (text == null) return;
-            float w = 560f, h = 52f, x = (Screen.width - w) * 0.5f, y = Screen.height * 0.62f;
+            float w = 600f, h = Carrying != null ? 70f : 52f, x = (Screen.width - w) * 0.5f, y = Screen.height * 0.62f;
             GUI.Box(new Rect(x, y, w, h), text, box);
             if (bar >= 0f)
             {

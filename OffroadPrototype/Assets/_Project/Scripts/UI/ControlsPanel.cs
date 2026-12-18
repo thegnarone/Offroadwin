@@ -42,6 +42,8 @@ namespace Offroad.UI
                 Row(K(d, "Space", "A", "B"), "jump");
                 Row(K(d, "E", "B", "A"), "get in a truck / pick up, put down a part");
                 Row(K(d, "Hold left mouse", "Hold RB", "Hold R"), "unbolt a wreck part / strap a load");
+                Row(K(d, "Look + E or click", "Look + B or RB", "Look + A or R"), "set a carried part down where you look");
+                Row(K(d, "R", "Y", "X"), "turn a carried part");
             }
             Row(K(d, "Mouse", "Right stick", "Right stick"), "look around");
             Row(K(d, "Scroll", "D-pad up / down", "D-pad up / down"), "zoom (hold)");

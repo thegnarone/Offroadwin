@@ -109,6 +109,8 @@ namespace Offroad.Salvage
         /// <summary>The middle of the part, for aiming at it.</summary>
         public Vector3 Centre => transform.TransformPoint(localBounds.center);
         public float Size => localBounds.extents.magnitude;
+        /// <summary>Half its size along its own axes.</summary>
+        public Vector3 Extents => localBounds.extents;
 
         // ------------------------------------------------------------------ carrying
 

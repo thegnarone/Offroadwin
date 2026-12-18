@@ -17,7 +17,7 @@ namespace Offroad.Player
         InputAction throttle, brake, steer, handbrake, look, zoom, primary, secondary;
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
-        InputAction hitch, build;
+        InputAction hitch, build, turn;
         InputAction winch, reelIn, reelOut, zoomPad;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
@@ -77,6 +77,8 @@ namespace Offroad.Player
         public bool FillMaterialPressed => fillMaterial.WasPressedThisFrame();
         /// <summary>X (d-pad right on a controller): hitch up the trailer behind you, or drop it.</summary>
         public bool HitchPressed => hitch.WasPressedThisFrame();
+        /// <summary>R (Y on a controller) on foot: turn what you carry a quarter turn.</summary>
+        public bool TurnPressed => turn.WasPressedThisFrame();
         /// <summary>B: garage build mode (mouse).</summary>
         public bool BuildPressed => build.WasPressedThisFrame();
         public bool DevMenuPressed => devMenu.WasPressedThisFrame();
@@ -166,6 +168,8 @@ namespace Offroad.Player
             hitch = map.AddAction("Hitch", binding: "<Keyboard>/x");
             hitch.AddBinding("<Gamepad>/dpad/right"); hitch.AddBinding("<Joystick>/hat/right");
             build = map.AddAction("Build", binding: "<Keyboard>/b");
+            turn = map.AddAction("Turn", binding: "<Keyboard>/r");
+            turn.AddBinding("<Gamepad>/buttonNorth"); turn.AddBinding("<Joystick>/button4");
             // Winch: R hooks / lets go, hold F to reel in, V to let out. On a controller: left stick click hooks,
             // the shoulder buttons reel (while the dig tool is off).
             winch = map.AddAction("Winch", binding: "<Keyboard>/r");
