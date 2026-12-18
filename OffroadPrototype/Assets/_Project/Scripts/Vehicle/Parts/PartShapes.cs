@@ -50,6 +50,30 @@ namespace Offroad.Vehicle.Parts
         public static void Nothing(PartBuild b) { }
 
         /// <summary>A square tube from a to b (vehicle space of the part).</summary>
+        /// <summary>
+        /// A tube drawn in the garage, from the placement's position to its end. Round, with a solid collider
+        /// along it, and a small steel collar at each end where it bolts to whatever it meets.
+        /// </summary>
+        public static void DrawnTube(PartBuild b)
+        {
+            var pl = b.placement;
+            Vector3 d = pl.end - pl.position;
+            float len = d.magnitude;
+            if (len < 0.01f) return;
+            float dia = pl.Diameter;
+            Quaternion rot = Quaternion.FromToRotation(Vector3.up, d / len);
+            var t = b.Cylinder("Tube", d * 0.5f, new Vector3(dia, len, dia), b.Paint != null ? b.Paint : PartMaterials.Tube);
+            t.localRotation = rot;
+            foreach (Vector3 e in new[] { Vector3.zero, d })
+            {
+                var c = b.Cylinder("Collar", e, new Vector3(dia * 1.35f, Mathf.Min(0.06f, len * 0.3f), dia * 1.35f), PartMaterials.Steel);
+                c.localRotation = rot;
+            }
+            var col = b.Solid("Tube", Vector3.zero, new Vector3(Mathf.Max(dia, 0.05f), Mathf.Max(dia, 0.05f), len));
+            col.transform.localPosition = d * 0.5f;
+            col.transform.localRotation = Quaternion.LookRotation(d / len, Mathf.Abs(d.y / len) > 0.95f ? Vector3.forward : Vector3.up);
+        }
+
         static void Tube(PartBuild b, Vector3 a, Vector3 c, float t, Material m)
         {
             Vector3 d = c - a;
@@ -102,10 +126,10 @@ namespace Offroad.Vehicle.Parts
         {
             var y = PartMaterials.Spring;
             foreach (float s in new[] { -1f, 1f })
-                b.Box("Beam", new Vector3(s * 0.4f, 0.42f, 0f), new Vector3(0.1f, 0.1f, 2.4f), y);
+                b.Box("Beam", new Vector3(s * 0.4f, 0.3f, 0f), new Vector3(0.1f, 0.08f, 2.4f), y);
             foreach (float z in new[] { 0.95f, 0f, -0.95f })
-                b.Box("Cross", new Vector3(0f, 0.42f, z), new Vector3(0.8f, 0.06f, 0.08f), y);
-            b.Solid("Stand", new Vector3(0f, 0.42f, 0f), new Vector3(0.9f, 0.1f, 2.4f));
+                b.Box("Cross", new Vector3(0f, 0.3f, z), new Vector3(0.8f, 0.05f, 0.08f), y);
+            b.Solid("Stand", new Vector3(0f, 0.3f, 0f), new Vector3(0.9f, 0.08f, 2.4f));
         }
 
         public static void MicroFrame(PartBuild b)

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Offroad.Vehicle.Parts
 {
-    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material }
+    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material, Tube }
 
     public static class PartIds
     {
@@ -14,6 +14,8 @@ namespace Offroad.Vehicle.Parts
         public const string MicroWheel = "wheel.steel_12";
         public const string MicroEngine = "engine.gas_660";
         public const string Driveshaft = "driveshaft";
+        /// <summary>A length of steel tube drawn in the garage (its two ends are in the placement).</summary>
+        public const string Tube = "tube.steel";
         public const string MicroCab = "skin.micro_cab";
         public const string BenchSeat = "seat.bench";
         public const string MicroBed = "plate.micro_bed";
@@ -77,7 +79,7 @@ namespace Offroad.Vehicle.Parts
         public bool handbrake;
         public float antiRoll;
         /// <summary>Worn dampers: damping x (min + (1 - min) x condition). Bouncy, so you can see it.</summary>
-        public float wornDampingMin = 0.45f;
+        public float wornDampingMin = 0.6f;
         public AxleStats Copy() => (AxleStats)MemberwiseClone();
     }
 
@@ -126,6 +128,8 @@ namespace Offroad.Vehicle.Parts
     /// <summary>Every part the game knows, by id.</summary>
     public static class PartCatalog
     {
+        /// <summary>Weight of drawn steel tube (about 42 mm, 2.6 mm wall), kg per metre: also the steel it costs.</summary>
+        public const float TubeKgPerMetre = 2.6f;
         static Dictionary<string, PartSpec> specs;
 
         public static PartSpec Get(string id)
@@ -358,6 +362,13 @@ namespace Offroad.Vehicle.Parts
         /// <summary>The buggy you build from scrap, and the garage dolly stand it starts on.</summary>
         static void FillScrapBuild()
         {
+            Add(new PartSpec
+            {
+                id = PartIds.Tube, name = "Steel tube", kind = PartKind.Tube,
+                job = "Drawn in the garage: rails, crossmembers, hoops. Joins wherever it meets another tube.",
+                blurb = "Paid for from your steel, by the metre.",
+                massKg = TubeKgPerMetre, build = PartShapes.DrawnTube,
+            });
             Add(new PartSpec
             {
                 id = PartIds.BuggyFrame, name = "Tube buggy frame", kind = PartKind.Frame,

@@ -231,6 +231,13 @@ namespace Offroad.Vehicle
 
         void FixedUpdate()
         {
+            if (setDownPending)
+            {
+                // Wait until its axles have taken their places (a frame or two), holding it still, then set it down.
+                if (Time.frameCount <= setDownFrame + 1 && !rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; return; }
+                setDownPending = false;
+                if (!Remote && !rb.isKinematic) SetDown(transform.position, transform.rotation);
+            }
             if (Remote) return;
             float dt = Time.fixedDeltaTime;
             var input = hasDriver ? InputReader.Instance : null;
@@ -269,7 +276,8 @@ namespace Offroad.Vehicle
             ApplyAckermann(steer);
 
             // ---- Suspension for all wheels first, then anti-roll bars ----
-            foreach (var w in wheels) w.StepSuspension(dt);
+            float boost = DampingBoost(throttle, brake);
+            foreach (var w in wheels) { w.dampingBoost = boost; w.StepSuspension(dt); }
             AntiRoll(frontLeft, frontRight, frontAntiRoll);
             AntiRoll(rearLeft, rearRight, rearAntiRoll);
 
@@ -419,26 +427,104 @@ namespace Offroad.Vehicle
         {
             GetComponent<Winch>()?.Release();
             float y = Terrain.DeformableTerrain.HeightAt(ground, ground.y);
-            rb.position = new Vector3(ground.x, y + 1.0f, ground.z);
-            rb.rotation = Quaternion.Euler(0f, yaw, 0f);
-            transform.SetPositionAndRotation(rb.position, rb.rotation);
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
-            foreach (var w in wheels) w.Omega = 0f;
+            SetDown(new Vector3(ground.x, y, ground.z), Quaternion.Euler(0f, yaw, 0f));
         }
 
         /// <summary>Test helper until the winch exists: put the truck back on its wheels where it is.</summary>
         public void Recover()
         {
-            Vector3 pos = transform.position + Vector3.up * 1.5f;
-            pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.HeightAt(pos) + 1.2f);
             Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            Vector3 pos = transform.position;
+            pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.HeightAt(pos, pos.y));
+            SetDown(pos, Quaternion.LookRotation(fwd.normalized, Vector3.up));
+        }
+
+
+        // ---- Settling: a truck put somewhere (reset, teleport, garage) lands on its springs, not dropped onto them ----
+
+        /// <summary>F2: seconds of extra-firm shocks after the truck is reset, teleported or put down.</summary>
+        public static float SettleSeconds = 1f;
+        /// <summary>F2: shocks x this when the truck is stopped with no pedal (it stops rocking sooner).</summary>
+        public static float StillDamping = 1.8f;
+        float settleLeft;
+
+        /// <summary>Firm the shocks up for a moment, fading back to normal (after a reset, a build, a teleport).</summary>
+        public void Settle() => settleLeft = SettleSeconds;
+
+        bool setDownPending;
+        /// <summary>A new truck: set it down on its springs once its parts have all woken up (its first physics step).</summary>
+        public void SetDownOnFirstStep() { setDownPending = true; setDownFrame = Time.frameCount; Settle(); }
+        int setDownFrame;
+
+        /// <summary>
+        /// Puts the truck at `pos` (x, z), turned `rot`, with its body at the height where the springs already hold
+        /// its weight, stopped, and settles it. Nothing drops, so nothing bounces.
+        /// </summary>
+        public void SetDown(Vector3 pos, Quaternion rot)
+        {
+            GetComponent<Winch>()?.Release();
+            pos.y = RestHeight(pos, rot, pos.y);
             rb.position = pos;
-            rb.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up);
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
-            foreach (var w in wheels) w.Omega = 0f;
+            rb.rotation = rot;
+            transform.SetPositionAndRotation(pos, rot);
+            if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            foreach (var w in wheels) if (w != null) { w.Omega = 0f; w.Prime(); }
+            Physics.SyncTransforms();
+            Settle();
+        }
+
+        /// <summary>The body height at (x, z) where every tyre touches and the springs carry the truck's weight.</summary>
+        public float RestHeight(Vector3 pos, Quaternion rot, float fallback)
+        {
+            if (wheels == null || wheels.Length == 0) return fallback;
+            Quaternion inv = Quaternion.Inverse(transform.rotation);
+            float perWheel = rb.mass * -Physics.gravity.y / wheels.Length;
+            float best = float.NegativeInfinity;
+            foreach (var w in wheels)
+            {
+                if (w == null) continue;
+                Vector3 local = rot * (inv * (w.transform.position - transform.position));
+                Vector3 at = pos + local;
+                float ground = GroundBelow(at, fallback - 2f);
+                float sag = Mathf.Clamp(perWheel / Mathf.Max(w.springRate, 1f), 0f, w.travel * 0.9f);
+                float y = ground + w.radius + (w.travel - sag) - local.y;
+                if (y > best) best = y;
+            }
+            return best == float.NegativeInfinity ? fallback : best + 0.01f;
+        }
+
+        static readonly RaycastHit[] groundHits = new RaycastHit[16];
+        float GroundBelow(Vector3 p, float fallback)
+        {
+            // From a little above the ground (not the sky: tree tops and roofs are not ground).
+            float top = Mathf.Max(Terrain.DeformableTerrain.HeightAt(p, p.y), p.y) + 2f;
+            int n = Physics.RaycastNonAlloc(new Vector3(p.x, top, p.z), Vector3.down, groundHits, 12f, ~0, QueryTriggerInteraction.Ignore);
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                var c = groundHits[i].collider;
+                if (c.attachedRigidbody == rb || c.transform.IsChildOf(transform)) continue;
+                if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) continue;   // loose junk, other trucks
+                if (groundHits[i].point.y > best) best = groundHits[i].point.y;
+            }
+            if (best > float.NegativeInfinity) return best;
+            return Terrain.DeformableTerrain.HeightAt(p, fallback);
+        }
+
+        /// <summary>Extra shock damping this step: settling after a reset, or stopped with no pedal.</summary>
+        float DampingBoost(float throttle, float brake)
+        {
+            float boost = 1f;
+            if (settleLeft > 0f)
+            {
+                float k = SettleSeconds > 0f ? settleLeft / SettleSeconds : 0f;
+                boost += 3f * k;   // 4x fading to 1x
+                settleLeft -= Time.fixedDeltaTime;
+            }
+            float still = 1f - Mathf.Clamp01((SpeedKmh - 2f) / 4f);   // full below 2 km/h, none above 6
+            if (throttle < 0.05f) boost *= Mathf.Lerp(1f, StillDamping, still);
+            return boost;
         }
 
         public RaycastWheel[] Wheels => wheels;

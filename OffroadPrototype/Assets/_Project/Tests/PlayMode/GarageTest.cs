@@ -27,6 +27,7 @@ namespace Offroad.Tests
             DevMenu.LoadSavedOnStart = false;
             VehicleSwitcher.AutoSetup = false;
             PartsBin.ResetToStarter();
+            int wheelsAtStart = PartsBin.Count(PartIds.MicroWheel), enginesAtStart = PartsBin.Count(PartIds.MicroEngine);   // the starter bin has a buggy kit in it
             yield return SceneManager.LoadSceneAsync("Sandbox");
             yield return null;
             foreach (var other in Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None)) other.hasDriver = false;
@@ -65,11 +66,11 @@ namespace Offroad.Tests
             foreach (var p in InSlot(gb, "Wheels (set of 4)")) gb.Work(p, 1, perPart / BoltTuning.ImpactSpeed + 0.01f);
             Assert.That(gb.LooseCount(), Is.EqualTo(0), "the impact gun bolts each wheel on in a fraction of the time");
             Assert.That(truck.tyreSize, Is.EqualTo(TyreCatalog.MicroStockSize + 2), "the truck has the mud tyres' size");
-            Assert.That(PartsBin.Count(PartIds.MicroWheel), Is.EqualTo(4), "the stock wheels went into the bin");
+            Assert.That(PartsBin.Count(PartIds.MicroWheel), Is.EqualTo(wheelsAtStart + 4), "the stock wheels went into the bin");
             Assert.That(PartsBin.Count(PartIds.WheelMud), Is.EqualTo(0));
             float hpBefore = truck.torqueNm.Max();
             gb.Work(InSlot(gb, "Engine")[0], -1, 10f);
-            Assert.That(PartsBin.Count(PartIds.MicroEngine), Is.EqualTo(1), "the 660 dropped free into the bin");
+            Assert.That(PartsBin.Count(PartIds.MicroEngine), Is.EqualTo(enginesAtStart + 1), "the 660 dropped free into the bin");
             Assert.That(gb.Drop(PartIds.EngineRattler, S("Engine")), Is.True, "the bigger engine goes in");
             gb.Work(InSlot(gb, "Engine")[0], 1, 10f);
             Assert.That(truck.torqueNm.Max(), Is.GreaterThan(hpBefore), "and pulls harder");

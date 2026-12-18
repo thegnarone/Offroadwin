@@ -189,6 +189,7 @@ namespace Offroad.Garage
             else if (v != myTruck && myTruck != null && InBay(myTruck)) Place(myTruck, WaitSpot, 180f, kinematic: false);
             onLift = v;
             Place(v, new Vector3(SandboxTown.LiftX, 0f, SandboxTown.LiftZ), 0f, kinematic: true, lift: LiftHeight);
+            if (IsDrawn(v)) { DrawCleanup(); bool empty = !LoadBlueprint(v).parts.Exists(p => p.IsTube); DrawSetView(empty ? DrawView.Top : DrawView.Free); yaw = tYaw; pitch = tPitch; dist = tDist; }
             bp = LoadBlueprint(v);
             slots = BuildSlots.For(bp);
             if (undoFor != v) { undoFor = v; undoBp = bp.Copy(); undoBin = PartsBin.Snapshot(); ForgetSteps(); }
@@ -240,6 +241,11 @@ namespace Offroad.Garage
 
         bool Close(bool test)
         {
+            if (test && DrawMode && (VehicleFactory.RunsOnDolly(bp) || !VehicleFactory.CanBuild(bp, out _)))
+            {
+                Notice.Show("It's still on the dolly: it needs its own two axles and four wheels to drive");
+                return false;
+            }
             int loose = onLift != null ? LooseCount() : 0;
             if (loose > 0)
             {
@@ -249,6 +255,7 @@ namespace Offroad.Garage
             open = false;
             workingKey = null;
             dragging = null; picked = null; selPart = null; selSlot = null; looking = false;
+            DrawCleanup();
             ClearTints();
             DestroyGhost();
             VehicleSwitcher.Busy = false;
@@ -277,13 +284,20 @@ namespace Offroad.Garage
             HideWalker(false);
             // On foot, a test drive puts you in the seat.
             if (myTruck == null && test && testing != null && VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.OnFoot) VehicleSwitcher.Instance.EnterVehicle(testing);
-            Notice.Show(test ? "Testing. B puts it back on the lift." : "Done building.");
+            if (!test) Notice.Show("Done building.");   // a test drive has its own line on screen
             return true;
         }
 
         static void Place(PickupTruck v, Vector3 ground, float yawDeg, bool kinematic, float lift = 0f)
         {
             float y = DeformableTerrain.At(ground) != null ? DeformableTerrain.HeightAt(ground) : SandboxTown.Ground;
+            if (!kinematic && !v.Remote)
+            {
+                // Set it down on its springs, already carrying its weight: no drop, no bounce.
+                v.Body.isKinematic = false;
+                v.SetDown(new Vector3(ground.x, y, ground.z), Quaternion.Euler(0f, yawDeg, 0f));
+                return;
+            }
             SetPose(v, new Vector3(ground.x, y + (lift > 0f ? lift : 0.35f), ground.z), Quaternion.Euler(0f, yawDeg, 0f), kinematic);
         }
 
@@ -296,7 +310,8 @@ namespace Offroad.Garage
             rb.rotation = rot;
             v.transform.SetPositionAndRotation(pos, rot);
             if (!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
-            foreach (var w in v.Wheels) if (w != null) w.Omega = 0f;
+            if (!kinematic) v.Settle();
+            foreach (var w in v.Wheels) if (w != null) { w.Omega = 0f; w.Prime(); }
             Physics.SyncTransforms();
         }
 
@@ -475,6 +490,7 @@ namespace Offroad.Garage
         {
             ClearTints();
             if (!open || onLift == null) { HideGhost(); return; }
+            if (DrawMode) { HideGhost(); DrawLateUpdate(); return; }
             var asm = onLift.GetComponent<VehicleAssembly>();
             // A wheel unbolted all the way is off its hub: hide it.
             foreach (var vp in asm.parts)
@@ -595,6 +611,7 @@ namespace Offroad.Garage
                 return;
             }
             if (onLift == null) return;
+            if (DrawMode) { DrawModeGui(); return; }
             PadEvents();
             DrawOpen();
             DrawPadPointer();

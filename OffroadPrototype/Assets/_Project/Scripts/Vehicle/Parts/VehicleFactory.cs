@@ -75,6 +75,8 @@ namespace Offroad.Vehicle.Parts
             var truck = Assemble(root, bp, seed, null);
             if (truck == null) { Object.Destroy(root); return null; }
             root.SetActive(true);
+            // Land on its springs rather than drop onto them.
+            truck.SetDownOnFirstStep();
             return truck;
         }
 
@@ -107,14 +109,37 @@ namespace Offroad.Vehicle.Parts
             return true;
         }
 
-        /// <summary>Whether a blueprint makes something that can stand on its wheels (for now: two axles with two wheels each).</summary>
-        public static bool CanBuild(Blueprint bp, out string why)
+        /// <summary>A build on the garage dolly: it rolls on the dolly's castors until it has its own two axles and four wheels.</summary>
+        public static bool HasDolly(Blueprint bp) => bp.parts.Exists(p => PartIds.IsDolly(p.part));
+
+        /// <summary>Its own running gear (not the dolly's): two axles and four wheels.</summary>
+        public static bool OwnGearComplete(Blueprint bp)
         {
             int axles = 0, wheels = 0;
             foreach (var p in bp.parts)
             {
+                if (PartIds.IsDolly(p.part)) continue;
                 var s = PartCatalog.Get(p.part);
                 if (s == null) continue;
+                if (s.kind == PartKind.Axle) axles++;
+                if (s.kind == PartKind.Wheel) wheels++;
+            }
+            return axles == 2 && wheels == 4;
+        }
+
+        /// <summary>Still sitting on the dolly: its own axles and wheels are only along for the ride.</summary>
+        public static bool RunsOnDolly(Blueprint bp) => HasDolly(bp) && !OwnGearComplete(bp);
+
+        /// <summary>Whether a blueprint makes something that can stand on its wheels (for now: two axles with two wheels each).</summary>
+        public static bool CanBuild(Blueprint bp, out string why)
+        {
+            int axles = 0, wheels = 0;
+            bool dolly = RunsOnDolly(bp);
+            foreach (var p in bp.parts)
+            {
+                var s = PartCatalog.Get(p.part);
+                if (s == null) continue;
+                if (HasDolly(bp) && PartIds.IsDolly(p.part) != dolly) continue;   // only one set of running gear counts
                 if (s.kind == PartKind.Axle) axles++;
                 if (s.kind == PartKind.Wheel) wheels++;
             }
@@ -138,12 +163,17 @@ namespace Offroad.Vehicle.Parts
             Vector3? winchHook = null, towPoint = null, coupler = null;
             Transform anchorSpike = null;
             uint rng = Hash((uint)seed ^ Hash(bp.name));
+            bool hasDolly = HasDolly(bp), onDolly = RunsOnDolly(bp);
 
             for (int i = 0; i < bp.parts.Count; i++)
             {
                 var pl = bp.parts[i];
                 var spec = PartCatalog.Get(pl.part);
                 if (spec == null) { Debug.LogWarning($"[Parts] {bp.name}: unknown part '{pl.part}', left off"); continue; }
+                // On the garage dolly: once its own wheels are all on, the dolly is gone; until then its own
+                // axles, wheels and springs just sit on it (shown, weighed, not used).
+                if (hasDolly && !onDolly && PartIds.IsDolly(pl.part)) continue;
+                bool riding = onDolly && !PartIds.IsDolly(pl.part) && (spec.kind == PartKind.Axle || spec.kind == PartKind.Wheel || spec.kind == PartKind.Springs);
                 rng = Hash(rng + (uint)i * 7919u);
                 float condition = pl.condition >= 0f ? Mathf.Clamp01(pl.condition)
                                   : Mathf.Lerp(bp.wornMin, bp.wornMax, (rng & 0xFFFF) / 65535f);
@@ -155,8 +185,24 @@ namespace Offroad.Vehicle.Parts
                 vp.partId = spec.id;
                 vp.condition = condition;
                 vp.index = i;
+                if (pl.IsTube)
+                {
+                    Vector3 d = pl.end - pl.position;
+                    float dia = pl.Diameter;
+                    vp.massOverride = pl.TubeKg;
+                    vp.centerOverride = d * 0.5f;
+                    vp.sizeOverride = new Vector3(Mathf.Abs(d.x) + dia, Mathf.Abs(d.y) + dia, Mathf.Abs(d.z) + dia);
+                }
                 assembly.parts.Add(vp);
 
+                if (riding)
+                {
+                    var look = Offroad.Salvage.PartLooks.Make(spec.id, condition);
+                    foreach (var c in look.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
+                    look.transform.SetParent(go.transform, false);
+                    look.transform.localPosition = Vector3.zero;
+                    continue;
+                }
                 var build = new PartBuild { root = root.transform, part = go.transform, spec = spec, placement = pl, condition = condition, Paint = paint, bodyMaterial = bodyMaterial };
                 spec.build?.Invoke(build);
                 if (build.WinchHook.HasValue) winchHook = build.WinchHook;

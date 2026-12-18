@@ -84,6 +84,13 @@ namespace Offroad.Vehicle
         public static float SinkTime = 0.05f;
         /// <summary>Game tuning on top of the textbook soil drag (Bekker's numbers left small tyres unable to move at all). A dev menu dial.</summary>
         public static float SoilDragScale = 0.6f;
+        /// <summary>F2 dial: all shock absorbers x this. Lower = bouncier, higher = firmer.</summary>
+        public static float DampingScale = 1f;
+        /// <summary>Extra damping the truck asks for this step (settling after a reset, or stopped). 1 = none.</summary>
+        [System.NonSerialized] public float dampingBoost = 1f;
+        bool primed;
+        /// <summary>The truck was just put somewhere: treat the next spring position as where it already was.</summary>
+        public void Prime() => primed = true;
         static readonly SoilParams HardSurface = new SoilParams { tyreFriction = 0.85f, tyreRolling = 0.015f };
         const float CastAbove = 0.5f;
 
@@ -212,6 +219,7 @@ namespace Offroad.Vehicle
             Extension = Mathf.Clamp(bestL, 0f, travel);
             float x = travel - Extension;
 
+            if (primed) { prevCompression = x; primed = false; }   // just set down: no made-up speed into the shocks
             float v = (x - prevCompression) / dt;
             prevCompression = x;
 
@@ -222,7 +230,7 @@ namespace Offroad.Vehicle
             // a kicker or a step fast bottomed the suspension and the stop launched the truck like a trampoline.
             if (v < 0f) stop *= bumpStopReturn;
             spring += stop;
-            float damper = v > 0f ? bumpDamping * v : reboundDamping * v;
+            float damper = (v > 0f ? bumpDamping * v : reboundDamping * v) * DampingScale * dampingBoost;
 
             float f = Mathf.Max(0f, spring + damper);
             float upDot = Mathf.Max(Vector3.Dot(n, up), 0.4f);

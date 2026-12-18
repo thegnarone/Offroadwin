@@ -76,6 +76,7 @@ namespace Offroad.Player
             if (ScratchStart)
             {
                 Offroad.Garage.PartsBin.Restore(new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<float>>());   // nothing in the bin yet
+                Offroad.Garage.MaterialStock.Reset();
             }
             if (ScratchStart)
             {
@@ -261,6 +262,11 @@ namespace Offroad.Player
             Material clothes = CopyOf(main.gameObject, "TruckPaint", new Color(0.9f, 0.45f, 0.08f));
             var player = OnFootPlayer.Create(skin, clothes);
             player.gameObject.SetActive(false);
+            // The game loop starts with nothing on the road: the map's trucks and trailers go (after the wrecks were copied
+            // from the pickup). The only vehicles are the ones you build on the garage stand.
+            if (ScratchStart)
+                foreach (var t in FindObjectsByType<PickupTruck>())
+                    if (!t.name.StartsWith("Stand ")) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
 
             var go = new GameObject("VehicleSwitcher");
             var sw = go.AddComponent<VehicleSwitcher>();

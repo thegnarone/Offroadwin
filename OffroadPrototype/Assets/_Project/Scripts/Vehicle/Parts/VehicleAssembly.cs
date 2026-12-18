@@ -12,6 +12,12 @@ namespace Offroad.Vehicle.Parts
         public int index;
 
         public PartSpec Spec => PartCatalog.Get(partId);
+        /// <summary>Set for parts whose weight depends on how they were made (a drawn tube): else the catalog's.</summary>
+        [System.NonSerialized] public float massOverride = -1f;
+        [System.NonSerialized] public Vector3 centerOverride, sizeOverride;
+        public float MassKg => massOverride >= 0f ? massOverride : Spec != null ? Spec.massKg : 0f;
+        public Vector3 MassCenter => massOverride >= 0f ? centerOverride : Spec != null ? Spec.massCenter : Vector3.zero;
+        public Vector3 MassSize => massOverride >= 0f ? sizeOverride : Spec != null ? Spec.massSize : Vector3.zero;
 
         /// <summary>A plain word for the condition, for the HUD.</summary>
         public static string Describe(float c) => c >= 0.9f ? "like new" : c >= 0.7f ? "good" : c >= 0.5f ? "worn" : c >= 0.3f ? "tired" : "junk";
@@ -37,10 +43,9 @@ namespace Offroad.Vehicle.Parts
             Vector3 moment = Vector3.zero;
             foreach (var p in parts)
             {
-                var s = p.Spec;
-                if (s == null) continue;
-                mass += s.massKg;
-                moment += s.massKg * (p.transform.localPosition + s.massCenter);
+                if (p == null || p.Spec == null) continue;
+                mass += p.MassKg;
+                moment += p.MassKg * (p.transform.localPosition + p.MassCenter);
             }
             com = mass > 0f ? moment / mass : Vector3.zero;
 
@@ -49,11 +54,10 @@ namespace Offroad.Vehicle.Parts
             outline = new Bounds(com, Vector3.zero);
             foreach (var p in parts)
             {
-                var s = p.Spec;
-                if (s == null) continue;
-                Vector3 c = p.transform.localPosition + s.massCenter - com;
-                Vector3 z = s.massSize;
-                float m = s.massKg;
+                if (p == null || p.Spec == null) continue;
+                Vector3 c = p.transform.localPosition + p.MassCenter - com;
+                Vector3 z = p.MassSize;
+                float m = p.MassKg;
                 inertia.x += m * (z.y * z.y + z.z * z.z) / 12f + m * (c.y * c.y + c.z * c.z);
                 inertia.y += m * (z.x * z.x + z.z * z.z) / 12f + m * (c.x * c.x + c.z * c.z);
                 inertia.z += m * (z.x * z.x + z.y * z.y) / 12f + m * (c.x * c.x + c.y * c.y);

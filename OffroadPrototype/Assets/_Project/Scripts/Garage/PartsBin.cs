@@ -31,6 +31,13 @@ namespace Offroad.Garage
             Put(PartIds.SpringsHeavy, 0.85f, 2);
             Put(PartIds.Counterweight, 1f, 2);
             Put(PartIds.AnchorPost, 0.9f);
+            // Enough to draw and drive a first machine on the garage stand.
+            Put(PartIds.MicroFrontAxle, 0.75f);
+            Put(PartIds.MicroRearAxle, 0.75f);
+            Put(PartIds.MicroWheel, 0.7f, 4);
+            Put(PartIds.MicroEngine, 0.7f);
+            Put(PartIds.BucketSeat, 0.8f);
+            if (MaterialStock.Kg(MatKind.Steel) < 1f) MaterialStock.Add(MatKind.Steel, 60f);
         }
 
         public static int Count(string id) => Items.TryGetValue(id, out var l) ? l.Count : 0;

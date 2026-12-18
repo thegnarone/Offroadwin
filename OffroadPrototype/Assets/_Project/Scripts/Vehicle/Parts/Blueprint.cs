@@ -15,6 +15,15 @@ namespace Offroad.Vehicle.Parts
         public Vector3 position;
         /// <summary>0 = scrap, 1 = like new. Below 0 means "roll it when the vehicle is built" (salvage).</summary>
         public float condition = -1f;
+        /// <summary>A drawn tube: its far end (position is the near end). Unused by other parts.</summary>
+        public Vector3 end;
+        /// <summary>A drawn tube: its outside diameter in metres (0 = the standard 42 mm).</summary>
+        public float size;
+        public float Diameter => size > 0f ? size : TubeSizes.Standard;
+        /// <summary>A drawn tube: its weight, from length and size.</summary>
+        public float TubeKg => Length * PartCatalog.TubeKgPerMetre * Diameter / TubeSizes.Standard;
+        public bool IsTube => part == PartIds.Tube;
+        public float Length => (end - position).magnitude;
 
         public PartPlacement() { }
         public PartPlacement(string part, Vector3 position, float condition = -1f)
@@ -87,7 +96,7 @@ namespace Offroad.Vehicle.Parts
         /// </summary>
         public static Blueprint Stand(string name = "Stand 1", string displayName = "Build stand")
         {
-            var b = new Blueprint { name = name, displayName = displayName, paint = new Color(0.85f, 0.64f, 0.08f), wornMin = 1f, wornMax = 1f };
+            var b = new Blueprint { name = name, displayName = displayName, paint = new Color(0.78f, 0.16f, 0.1f), wornMin = 1f, wornMax = 1f };
             const float axleZ = MicroDims.Wheelbase * 0.5f, x = MicroDims.Track * 0.5f;
             b.Add(PartIds.DollyStand, Vector3.zero, 1f);
             b.Add(PartIds.DollyAxle, new Vector3(0f, 0f, axleZ), 1f);
@@ -210,5 +219,17 @@ namespace Offroad.Vehicle.Parts
         public const float FrameY = 0.46f;
         public const float FloorY = 0.56f;
         public const float BedY = 0.66f;
+    }
+}
+
+namespace Offroad.Vehicle.Parts
+{
+    /// <summary>The tube sizes you can draw with: light for braces, standard for most of it, heavy for rails.</summary>
+    public static class TubeSizes
+    {
+        public const float Standard = 0.042f;
+        public static readonly float[] All = { 0.032f, 0.042f, 0.06f };
+        public static readonly string[] Names = { "Light 32 mm", "Standard 42 mm", "Heavy 60 mm" };
+        public static int IndexOf(float d) { int best = 1; for (int i = 0; i < All.Length; i++) if (Mathf.Abs(All[i] - d) < Mathf.Abs(All[best] - d)) best = i; return best; }
     }
 }

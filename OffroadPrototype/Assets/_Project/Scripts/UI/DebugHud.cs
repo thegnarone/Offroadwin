@@ -48,7 +48,7 @@ namespace Offroad.UI
                 label = new GUIStyle(GUI.skin.label) { fontSize = 14 };
                 label.normal.textColor = Color.white;
             }
-            GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
+            if (!GarageBuilder.Open) GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
             if (GarageBuilder.Open) return;   // the garage draws its own screen (and notices)
             if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, 70, 600, 32), Notice.Text, box);
             var hh = VehicleSwitcher.HitchHint;

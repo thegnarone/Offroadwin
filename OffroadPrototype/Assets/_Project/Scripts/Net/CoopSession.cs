@@ -102,6 +102,7 @@ namespace Offroad.Net
                 else if (a == "-lan") argLan = true;
                 else if (a == "-nettest") argTest = true;
                 else if (a == "-onfoot") VehicleSwitcher.ScratchStart = true;
+                else if (a == "-buildshot") Offroad.Garage.BuildShot.Requested = true;
             }
             if (argMode == "join") VehicleSwitcher.StartOnFoot = true;
         }

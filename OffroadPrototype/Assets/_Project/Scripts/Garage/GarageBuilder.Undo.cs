@@ -18,6 +18,7 @@ namespace Offroad.Garage
             public Blueprint bp;
             public Dictionary<string, List<float>> bin;
             public Dictionary<string, float> bolts;
+            public Dictionary<MatKind, float> stock;
         }
 
         readonly List<Step> undoSteps = new List<Step>();
@@ -33,6 +34,7 @@ namespace Offroad.Garage
             bp = bp.Copy(),
             bin = PartsBin.Snapshot(),
             bolts = new Dictionary<string, float>(bolts),
+            stock = MaterialStock.Snapshot(),
         };
 
         /// <summary>Call just before a change: remembers how things were, and forgets anything you'd undone.</summary>
@@ -77,6 +79,7 @@ namespace Offroad.Garage
             picked = null; dragging = null; selPart = null; selSlot = null;
             bp = s.bp.Copy();
             PartsBin.Restore(s.bin);
+            if (s.stock != null) MaterialStock.Restore(s.stock);
             bolts.Clear();
             foreach (var kv in s.bolts) bolts[kv.Key] = kv.Value;
             bool ok = Apply(say);

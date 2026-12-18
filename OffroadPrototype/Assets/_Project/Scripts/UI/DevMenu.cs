@@ -172,6 +172,9 @@ namespace Offroad.UI
             AxlePair("rear", "Rear", t.rearLeft, t.rearRight);
             Add("Suspension", "arb.front", "Front anti-roll bar", 0f, 80000f, "0", () => t.frontAntiRoll, v => t.frontAntiRoll = v);
             Add("Suspension", "arb.rear", "Rear anti-roll bar", 0f, 80000f, "0", () => t.rearAntiRoll, v => t.rearAntiRoll = v);
+            Add("Suspension", "susp.damp", "Shock absorbers x (lower = bouncier)", 0.4f, 2.5f, "0.00", () => RaycastWheel.DampingScale, v => RaycastWheel.DampingScale = v);
+            Add("Suspension", "susp.settle", "Settle after a reset (s)", 0f, 3f, "0.0", () => PickupTruck.SettleSeconds, v => PickupTruck.SettleSeconds = v);
+            Add("Suspension", "susp.still", "Extra damping when stopped x", 1f, 3f, "0.00", () => PickupTruck.StillDamping, v => PickupTruck.StillDamping = v);
 
             // ---- Soils (edit the soil assets directly) ----
             Add("Soils", "feel.sink", "Momentum: seconds the soil takes to give way", 0f, 0.5f, "0.00", () => RaycastWheel.SinkTime, v => RaycastWheel.SinkTime = v);

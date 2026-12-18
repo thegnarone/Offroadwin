@@ -28,7 +28,7 @@ namespace Offroad.Salvage
         public static readonly Pile[] Piles =
         {
             new Pile { name = "Scrap pile: by the town road", at = new Vector2(603f, 468f), yaw = 20f,
-                       parts = new[] { PartIds.BuggyFrame, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.BucketSeat, PartIds.Driveshaft } },
+                       parts = new[] { PartIds.MicroRearAxle, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.BucketSeat, PartIds.Driveshaft } },
             new Pile { name = "Scrap pile: north of the hub", at = new Vector2(482f, 622f), yaw = -35f,
                        parts = new[] { PartIds.MicroFrontAxle, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.SpringsStock } },
             new Pile { name = "Scrap pile: east road", at = new Vector2(778f, 468f), yaw = 70f,
@@ -55,9 +55,9 @@ namespace Offroad.Salvage
         public static readonly Buried[] BuriedScrap =
         {
             // The first buggy frame: half in the ground near the town. A micro truck can pull it with a bit of digging.
-            new Buried { partId = PartIds.BuggyFrame, at = new Vector2(588f, 452f), yaw = 30f, tilt = 9f, depth = 0.65f, grip = 22000f },
+            new Buried { partId = PartIds.MicroFrontAxle, at = new Vector2(588f, 452f), yaw = 30f, tilt = 9f, depth = 0.65f, grip = 22000f },
             // A second one, deeper, out by the dig pit.
-            new Buried { partId = PartIds.BuggyFrame, at = new Vector2(470f, 330f), yaw = -50f, tilt = 14f, depth = 0.8f, grip = 30000f },
+            new Buried { partId = PartIds.MicroRearAxle, at = new Vector2(470f, 330f), yaw = -50f, tilt = 14f, depth = 0.8f, grip = 30000f },
             // A pickup engine block sunk deep: needs a lot of pull, or a lot of digging.
             new Buried { partId = PartIds.EnginePickup, at = new Vector2(760f, 440f), yaw = 10f, tilt = 20f, depth = 0.75f, grip = 45000f },
         };

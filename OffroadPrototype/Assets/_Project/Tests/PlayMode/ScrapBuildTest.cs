@@ -59,9 +59,9 @@ namespace Offroad.Tests
             Debug.Log($"[Scrap] took {taken} parts: " + string.Join(", ", loose.Select(l => l.Spec.name)));
             Assert.That(loose.All(l => l.transform.position.y > ScrapPiles.HeightAt(l.transform.position) - 0.5f), "nothing fell through the ground");
             foreach (var l in loose) l.Deliver();
-            Assert.That(PartsBin.Count(PartIds.BuggyFrame), Is.EqualTo(1), "a buggy frame from the first pile");
+
             Assert.That(PartsBin.Count(PartIds.MicroWheel), Is.EqualTo(4));
-            Assert.That(PartsBin.Count(PartIds.MicroFrontAxle) + PartsBin.Count(PartIds.MicroRearAxle), Is.EqualTo(2));
+            Assert.That(PartsBin.Count(PartIds.MicroFrontAxle) + PartsBin.Count(PartIds.MicroRearAxle), Is.EqualTo(3));
 
             // ---- Buried scrap: a micro truck winches at it ----
             var buried = LoosePart.All.First(l => l.id == ScrapPiles.BuriedIdBase).GetComponent<BuriedScrap>();
@@ -123,15 +123,18 @@ namespace Offroad.Tests
             gb.OpenOn(null, stand);
             Assert.That(gb.OnLift, Is.EqualTo(stand));
             yield return Shot(cam, null, Vector3.zero, "scrap_stand");
-            Swap(gb, "Frame", PartIds.BuggyFrame);
+            MaterialStock.Add(MatKind.Steel, 40f);   // steel from the grinder
+            float ry = GarageBuilder.RailY;
+            Assert.That(gb.DrawTube(new Vector3(0.5f, ry, -1.25f), new Vector3(0.5f, ry, 1.25f)), Is.True);
+            foreach (float z in new[] { -1.25f, -0.25f, 1.25f }) Assert.That(gb.DrawTube(new Vector3(-0.5f, ry, z), new Vector3(0.5f, ry, z)), Is.True);
+            float half = PartCatalog.Get(PartIds.MicroFrontAxle).axle.track * 0.5f;
+            Assert.That(gb.AddPart(PartIds.MicroFrontAxle, new Vector3(0f, 0f, 0.85f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.MicroRearAxle, new Vector3(0f, 0f, -0.85f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, 0.85f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, -0.85f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.BucketSeat, new Vector3(0f, ry + 0.021f, -0.25f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.MicroEngine, new Vector3(0f, ry + 0.021f, -1.25f)), Is.True);
             Assert.That(stand.displayName, Is.EqualTo("Buggy"));
-            Swap(gb, "Front axle", PartIds.MicroFrontAxle);
-            Swap(gb, "Rear axle", PartIds.MicroRearAxle);
-            Swap(gb, "Wheels (set of 4)", PartIds.MicroWheel);
-            Fit(gb, "Engine", PartIds.MicroEngine);
-            Fit(gb, "Driveshafts", PartIds.Driveshaft);
-            Fit(gb, "Seat", PartIds.BucketSeat);
-            if (PartsBin.Count(PartIds.SpringsStock) >= 2) { Fit(gb, "Front springs", PartIds.SpringsStock); Fit(gb, "Rear springs", PartIds.SpringsStock); }
             Assert.That(gb.LooseCount(), Is.EqualTo(0));
             Debug.Log("[Scrap] buggy parts: " + string.Join(", ", gb.CurrentBlueprint.parts.Select(p => p.part)));
             Assert.That(gb.CurrentBlueprint.parts.Any(p => PartIds.IsDolly(p.part)), Is.False, "no dolly bits left");
@@ -175,8 +178,7 @@ namespace Offroad.Tests
                 Assert.That(PartsBin.Ids().Count, Is.EqualTo(0), "nothing in the bin");
                 Vector3 p = sw.player.transform.position;
                 Assert.That(Vector2.Distance(new Vector2(p.x, p.z), new Vector2(VehicleSwitcher.ScratchSpot.x, VehicleSwitcher.ScratchSpot.z)), Is.LessThan(2f), "in town");
-                var pickup = GameObject.Find("Pickup").GetComponent<PickupTruck>();
-                Assert.That(VehicleSwitcher.MayDrive(pickup), Is.False, "the map's pickups aren't yours");
+                Assert.That(Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None).All(t => t.name.StartsWith("Stand ")), Is.True, "no trucks or trailers but the stand");
                 var stand = GameObject.Find("Stand 1").GetComponent<PickupTruck>();
                 Assert.That(VehicleSwitcher.MayDrive(stand), Is.True);
                 // Walk into the garage and press B: the stand goes up on the lift.
