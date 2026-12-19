@@ -23,3 +23,6 @@ logs/
 
 # Stand-alone game builds
 /Builds/
+
+# Originals of downloaded textures (the game has its own copies)
+/downloads/

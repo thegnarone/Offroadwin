@@ -38,7 +38,7 @@ namespace Offroad.EditorTools
                 MapBuilder.Layer("Gravel", 3f, 0.06f),
                 MapBuilder.Layer("Pavement", 6f, 0.08f),
                 MapBuilder.Layer("Sand", 5f, 0.04f),
-                MapBuilder.Layer("Rock", 6f, 0.12f),
+                MapBuilder.Layer("Rock", 11f, 0.12f),
                 MapBuilder.Layer("Snow", 5f, 0.3f),
             };
             var truckPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Pickup.prefab");

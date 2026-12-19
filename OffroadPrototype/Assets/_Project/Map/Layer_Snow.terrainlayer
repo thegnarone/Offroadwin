@@ -7,17 +7,17 @@ TerrainLayer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Layer_Snow
-  m_DiffuseTexture: {fileID: 2800000, guid: d03a31d4d4c6afe48850e5bcfe0498e9, type: 3}
-  m_NormalMapTexture: {fileID: 2800000, guid: f84e4b1a843ac874a8bb4654c3196dee, type: 3}
-  m_MaskMapTexture: {fileID: 0}
-  m_TileSize: {x: 5, y: 5}
+  m_DiffuseTexture: {fileID: 2800000, guid: 548f4f899c6f0ab489791f4b7dcb7889, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: 1a9a5137fdf22fe488bb5c5e8f8a1c31, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: 6bce90edd36a20445b337dfa24b5a207, type: 3}
+  m_TileSize: {x: 7, y: 7}
   m_TileOffset: {x: 0, y: 0}
   m_Specular: {r: 0, g: 0, b: 0, a: 0}
   m_Metallic: 0
-  m_Smoothness: 0.3
+  m_Smoothness: 0.25
   m_NormalScale: 1
   m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
-  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_DiffuseRemapMax: {x: 1.15, y: 1.17, z: 1.2, w: 1}
   m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
-  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMax: {x: 0, y: 1, z: 1, w: 0.5}
   m_SmoothnessSource: 2

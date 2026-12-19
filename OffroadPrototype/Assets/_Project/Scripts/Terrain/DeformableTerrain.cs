@@ -115,10 +115,14 @@ namespace Offroad.Terrain
                 if (t.Grid != null && t.Grid.Contains(stamp.Center.x, stamp.Center.z, reach)) t.ApplyStamp(stamp);
         }
 
+        /// <summary>All the ground was just put back the way it was built.</summary>
+        public static System.Action GroundReset;
+
         /// <summary>Puts every tile's ground back the way the map was built (ruts, digging and dumped soil gone).</summary>
         public static void ResetAll()
         {
             foreach (var t in tiles) t.ResetGround();
+            GroundReset?.Invoke();
         }
 
         /// <summary>Every soil used on the map, once each.</summary>

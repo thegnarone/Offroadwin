@@ -53,6 +53,7 @@ namespace Offroad.World
             holder.SetActive(true); // tiles wake up now, with their soil maps in place
             float tWake = (float)watch.Elapsed.TotalSeconds;
             UnityEngine.Terrain.SetConnectivityDirty();
+            SetUpNature();
             PlaceTrees();
             PlacePosts();
             PlaceDrop2Props();
@@ -62,6 +63,7 @@ namespace Offroad.World
             else AddEdgeWalls();
             RegisterPlaces();
             if (valley) RegisterValleyPlaces();
+            natureRoot.gameObject.AddComponent<Birds>();
             LastBuildSeconds = (float)watch.Elapsed.TotalSeconds;
             Debug.Log($"[Sandbox] built {tiles} tiles in {LastBuildSeconds:0.0} s" + (valley ? " (valley)" : "") +
                       $" (sandbox ground {tSandbox:0.0} s, valley ground {tValley - tSandbox:0.0} s, fill {FillSeconds:0.0} s of which heights {HeightSeconds:0.0} s, waking tiles {tWake - tValley:0.0} s, the rest {LastBuildSeconds - tWake:0.0} s)");
@@ -79,6 +81,8 @@ namespace Offroad.World
             public Vector2 origin;
             public float size, baseY, sizeY;
             public int heightRes, alphaRes;
+            /// <summary>Valley land: steep ground shows rock and the cliffs' ledges grow over. Off for the proving ground, whose ramps stay plain.</summary>
+            public bool wild;
             public Sampler sample;
         }
 
@@ -91,6 +95,20 @@ namespace Offroad.World
             sample = SandboxLayout.Sample,
         });
 
+        TerrainLayer[] wildLayers;
+
+        /// <summary>Out in the valley there is no pavement, so its place in the paint is the forest floor.</summary>
+        TerrainLayer[] WildLayers()
+        {
+            if (wildLayers != null) return wildLayers;
+            wildLayers = (TerrainLayer[])layers.Clone();
+            var leaves = Resources.Load<TerrainLayer>("Nature/Layer_Leaves");
+            if (leaves != null) wildLayers[ForestFloor] = leaves;
+            return wildLayers;
+        }
+
+        const int ForestFloor = (int)SandboxLayout.T.Pavement;
+
         static double FillSeconds, HeightSeconds;
 
         void MakeTile(Transform parent, TileSpec spec)
@@ -100,7 +118,7 @@ namespace Offroad.World
             data.size = new Vector3(spec.size, spec.sizeY, spec.size);
             data.alphamapResolution = spec.alphaRes;
             data.baseMapResolution = Mathf.Min(1024, Mathf.Max(256, spec.alphaRes * 2));
-            data.terrainLayers = layers;
+            data.terrainLayers = spec.wild ? WildLayers() : layers;
             var fillWatch = Stopwatch.StartNew();
             byte[] soilMap = Fill(data, spec);
             FillSeconds += fillWatch.Elapsed.TotalSeconds;
@@ -112,7 +130,7 @@ namespace Offroad.World
             var terrain = go.GetComponent<UnityEngine.Terrain>();
             terrain.materialTemplate = terrainMaterial;
             terrain.heightmapPixelError = 3f;
-            terrain.basemapDistance = 250f;
+            terrain.basemapDistance = 400f;
             // Instanced terrain draws with no lighting normals in built games on this Unity version (no sun, black patches), so it stays off.
             terrain.drawInstanced = false;
             terrain.groupingID = 7;
@@ -160,13 +178,15 @@ namespace Offroad.World
             // Soil at each paint texel, and the paint layer it shows as.
             var soil = new byte[ar * ar];
             var tex = new byte[ar * ar];
+            var high = new float[ar * ar];
             Parallel.For(0, ar, z =>
             {
                 float wz = origin.y + (z + 0.5f) * acell;
                 for (int x = 0; x < ar; x++)
                 {
                     float wx = origin.x + (x + 0.5f) * acell;
-                    sample(wx, wz, out _, out var s);
+                    sample(wx, wz, out float wh, out var s);
+                    high[z * ar + x] = wh;
                     soil[z * ar + x] = (byte)s;
                     var t = SandboxLayout.SoilTexture[(int)s];
                     // Grass gets worn, bare patches (looks only).
@@ -191,6 +211,7 @@ namespace Offroad.World
                             int sx = Mathf.Clamp(x + i, 0, ar - 1), sz = Mathf.Clamp(z + j, 0, ar - 1);
                             alpha[k, x, tex[sz * ar + sx]] += 1f / 9f;
                         }
+                        PaintNaturally(alpha, k, x, z, ar, acell, origin, high, (SandboxLayout.S)soil[z * ar + x], spec.wild);
                     }
                 });
                 data.SetAlphamaps(0, z0, alpha);
@@ -198,12 +219,57 @@ namespace Offroad.World
             return soil;
         }
 
+        /// <summary>Looks only (soil stays as it is): breaks up flat colour with a second ground mixed in, and shows rock where it is steep.</summary>
+        static void PaintNaturally(float[,,] a, int k, int x, int z, int ar, float cell, Vector2 origin, float[] high, SandboxLayout.S soil, bool wild)
+        {
+            const int Grass = (int)SandboxLayout.T.Grass, Dirt = (int)SandboxLayout.T.Dirt, Gravel = (int)SandboxLayout.T.Gravel, Rock = (int)SandboxLayout.T.Rock, Snow = (int)SandboxLayout.T.Snow, Sand = (int)SandboxLayout.T.Sand;
+            float wx = origin.x + (x + 0.5f) * cell, wz = origin.y + (z + 0.5f) * cell;
+            void Mix(int to, float share)
+            {
+                if (share <= 0f) return;
+                share = Mathf.Min(share, 1f);
+                for (int i = 0; i < SandboxLayout.TextureCount; i++) a[k, x, i] *= 1f - share;
+                a[k, x, to] += share;
+            }
+            float n = SandboxLayout.Noise(wx / 34f, wz / 34f, 221) + 0.6f * SandboxLayout.Noise(wx / 11f, wz / 11f, 222) + 0.35f * SandboxLayout.Noise(wx / 4.5f, wz / 4.5f, 223);
+            float some = Mathf.Clamp01(n * 0.9f + 0.1f) * 0.5f;
+            switch (soil)
+            {
+                case SandboxLayout.S.Grass: Mix(Dirt, some * 0.7f); break;
+                case SandboxLayout.S.FirmDirt: case SandboxLayout.S.LooseDirt: if (wild) { Mix(Grass, some); Mix(Gravel, Mathf.Clamp01(-n) * 0.5f); } break;
+                case SandboxLayout.S.Gravel: if (wild) Mix(n > 0f ? Dirt : Rock, Mathf.Abs(n) * 0.5f); break;
+                case SandboxLayout.S.Rock: if (wild) Mix(Gravel, some * 1.2f); break;
+                case SandboxLayout.S.Sand: if (wild) Mix(Dirt, some * 0.6f); break;
+                case SandboxLayout.S.Snow: if (wild) Mix(Rock, Mathf.Max(0f, some - 0.3f)); break;
+            }
+            if (!wild) return;
+            if (soil == SandboxLayout.S.Grass || soil == SandboxLayout.S.FirmDirt || soil == SandboxLayout.S.LooseDirt)
+            {
+                int wood = ValleyLayout.LegAt(wx);
+                float floor = wood == 2 ? 1f : wood == 6 ? 0.6f : wood == 1 || wood == 3 ? 0.35f : 0f;
+                if (floor > 0f) Mix(ForestFloor, floor * Mathf.Clamp01(Clump(wx, wz) * 1.1f + n * 0.5f) * 0.9f);
+            }
+            int x0 = Mathf.Max(0, x - 1), x1 = Mathf.Min(ar - 1, x + 1), z0 = Mathf.Max(0, z - 1), z1 = Mathf.Min(ar - 1, z + 1);
+            float sx = (high[z * ar + x1] - high[z * ar + x0]) / ((x1 - x0) * cell), sz = (high[z1 * ar + x] - high[z0 * ar + x]) / ((z1 - z0) * cell);
+            float slope = Mathf.Sqrt(sx * sx + sz * sz) + n * 0.12f;
+            float h = high[z * ar + x];
+            bool onWall = wz < ValleyLayout.SouthEdge(wx) - 6f || wz > ValleyLayout.NorthEdge(wx) + 6f || wx < -6f || wx > ValleyLayout.EastEnd + 6f;
+            if (onWall)
+            {
+                // Ledges hold soil: green low down, bare higher, snow on top.
+                float ledge = 1f - SandboxLayout.Smooth(0.6f, 1.05f, slope);
+                int leg = ValleyLayout.LegAt(wx);
+                if (h > 1020f + n * 70f) Mix(Snow, ledge);
+                else Mix(leg == 5 ? Sand : n > 0.16f ? Dirt : leg == 3 || leg == 4 ? Gravel : Grass, ledge * 0.9f);
+            }
+            float bare = soil == SandboxLayout.S.Snow ? SandboxLayout.Smooth(0.95f, 1.35f, slope) : SandboxLayout.Smooth(0.62f, 0.98f, slope);
+            Mix(Rock, bare);
+        }
+
         // ------------------------------------------------------------ props
 
         void PlaceTrees()
         {
-            if (bark == null) return;
-            var parent = new GameObject("Trees").transform;
             var rng = new System.Random(7);
             int placed = 0;
             for (int tries = 0; tries < 20000 && placed < 320; tries++)
@@ -216,56 +282,12 @@ namespace Offroad.World
                 if (s != SandboxLayout.S.Grass) continue;
 
                 float height = 7f + (float)rng.NextDouble() * 5f;
-                float trunkR = 0.22f + (float)rng.NextDouble() * 0.15f;
-                var tree = new GameObject("Tree");
-                tree.transform.SetParent(parent);
-                tree.transform.position = new Vector3(x, y - 0.2f, z);
-                tree.transform.rotation = Quaternion.Euler(0, (float)rng.NextDouble() * 360f, 0);
-                var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                trunk.transform.SetParent(tree.transform, false);
-                trunk.transform.localPosition = new Vector3(0, height * 0.5f, 0);
-                trunk.transform.localScale = new Vector3(trunkR * 2f, height * 0.5f, trunkR * 2f);
-                trunk.GetComponent<MeshRenderer>().sharedMaterial = bark;
-                var leaf = rng.NextDouble() < 0.5 ? leavesA : leavesB;
-                for (int c = 0; c < 3; c++)
-                {
-                    var crown = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    Destroy(crown.GetComponent<Collider>());
-                    crown.transform.SetParent(tree.transform, false);
-                    float sc = (3.6f - c * 0.9f) * (height / 10f);
-                    crown.transform.localPosition = new Vector3(((float)rng.NextDouble() - 0.5f) * 0.8f, height * (0.62f + c * 0.14f), ((float)rng.NextDouble() - 0.5f) * 0.8f);
-                    crown.transform.localScale = new Vector3(sc * 1.1f, sc, sc * 1.1f);
-                    crown.GetComponent<MeshRenderer>().sharedMaterial = leaf;
-                }
+                rng.NextDouble();
+                float yaw = (float)rng.NextDouble() * 360f;
+                bool gold = rng.NextDouble() >= 0.5;
+                for (int c = 0; c < 6; c++) rng.NextDouble();   // rolls the old trees used: keeps every tree where it was
+                Plant(gold && placed % 3 == 0 ? Tree.Gold : Tree.Broadleaf, new Vector3(x, y - 0.15f, z), height, yaw, placed);
                 placed++;
-            }
-            MergeMeshes(parent);
-        }
-
-        /// <summary>
-        /// Hundreds of separate trunk and crown spheres cost a draw (and a shadow draw) each, which the
-        /// editor in particular pays for heavily. Merge them into one mesh per material; the trunk
-        /// colliders stay where they are.
-        /// </summary>
-        static void MergeMeshes(Transform parent)
-        {
-            var byMaterial = new Dictionary<Material, List<CombineInstance>>();
-            foreach (var r in parent.GetComponentsInChildren<MeshRenderer>())
-            {
-                var mf = r.GetComponent<MeshFilter>();
-                if (!byMaterial.TryGetValue(r.sharedMaterial, out var list)) byMaterial[r.sharedMaterial] = list = new List<CombineInstance>();
-                list.Add(new CombineInstance { mesh = mf.sharedMesh, transform = parent.worldToLocalMatrix * r.transform.localToWorldMatrix });
-                Destroy(r);
-                Destroy(mf);
-            }
-            foreach (var pair in byMaterial)
-            {
-                var mesh = new Mesh { name = "Trees " + pair.Key.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                mesh.CombineMeshes(pair.Value.ToArray(), true, true);
-                var go = new GameObject(mesh.name);
-                go.transform.SetParent(parent, false);
-                go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterial = pair.Key;
             }
         }
 
@@ -485,7 +507,8 @@ namespace Offroad.World
             go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             go.transform.localScale = new Vector3(SandboxLayout.FordX1 - SandboxLayout.FordX0, SandboxLayout.FordZ1 - SandboxLayout.FordZ0, 1f);
             var r = go.GetComponent<MeshRenderer>();
-            r.sharedMaterial = water;
+            var pond = NatureView.Mat("Pond");
+            r.sharedMaterial = pond != null ? pond : water;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 

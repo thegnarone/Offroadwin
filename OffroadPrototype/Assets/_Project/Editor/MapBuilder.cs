@@ -214,7 +214,9 @@ namespace Offroad.EditorTools
             // made the whole ground mirror-glossy, so use the number above instead.
             l.smoothnessSource = TerrainLayerSmoothnessSource.ConstantOnly;
             l.metallic = 0f;
-            l.normalScale = 1f;
+            l.normalScale = name switch { "Sand" => 0.5f, "Dirt" => 0.7f, "Grass" => 0.7f, "Mud" => 0.8f, "Rock" => 0.9f, _ => 1f };
+            if (name == "Snow") l.diffuseRemapMax = new Vector4(0.72f, 0.74f, 0.78f, 1f);   // full white blows out in the sun
+            GroundPhotos.Use(l, name);   // a photo beats the coded picture
             if (isNew) AssetDatabase.CreateAsset(l, path); else EditorUtility.SetDirty(l);
             return l;
         }
@@ -228,6 +230,7 @@ namespace Offroad.EditorTools
             // leaves them out (the ground then doesn't draw). Switching them on here keeps them in.
             m.EnableKeyword("_TERRAIN_8_LAYERS");
             m.EnableKeyword("_NORMALMAP");
+            m.EnableKeyword("_MASKMAP");
             m.EnableKeyword("_TERRAIN_INSTANCED_PERPIXEL_NORMAL");
             EditorUtility.SetDirty(m);
             return m;

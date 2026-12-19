@@ -1,0 +1,5 @@
+Ground photos from Poly Haven (https://polyhaven.com), licence CC0 (free for any use, no credit needed).
+Downloaded 2026-12-19 with Kyle's OK. 2K JPG: diff = Albedo, nor_gl = Normal, arm = made into Mask.
+Grass grass_ground | Dirt dirt_aerial_03 | Mud brown_mud_03 | Gravel ganges_river_pebbles | Sand aerial_sand | Snow snow_02 | Leaves forest_leaves_04
+ 
+Rock (aerial_rocks_02) was tried and left out: it stretched badly down the cliffs.

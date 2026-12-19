@@ -7,17 +7,17 @@ TerrainLayer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Layer_Sand
-  m_DiffuseTexture: {fileID: 2800000, guid: d540416dd0e950d46b85df0db772854f, type: 3}
-  m_NormalMapTexture: {fileID: 2800000, guid: 49de50e9d8d8bf844b2bfc9249d7cd52, type: 3}
-  m_MaskMapTexture: {fileID: 0}
-  m_TileSize: {x: 5, y: 5}
+  m_DiffuseTexture: {fileID: 2800000, guid: eeb97135ecda2cf44aeaf90f7d295788, type: 3}
+  m_NormalMapTexture: {fileID: 2800000, guid: ba29431b9f645854c88966d40525d72b, type: 3}
+  m_MaskMapTexture: {fileID: 2800000, guid: eeff107d9056f0e4d82ad7a7df8d2813, type: 3}
+  m_TileSize: {x: 9, y: 9}
   m_TileOffset: {x: 0, y: 0}
   m_Specular: {r: 0, g: 0, b: 0, a: 0}
   m_Metallic: 0
-  m_Smoothness: 0.04
+  m_Smoothness: 0.1
   m_NormalScale: 1
   m_DiffuseRemapMin: {x: 0, y: 0, z: 0, w: 0}
-  m_DiffuseRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_DiffuseRemapMax: {x: 1.12, y: 1.1, z: 0.84, w: 1}
   m_MaskMapRemapMin: {x: 0, y: 0, z: 0, w: 0}
-  m_MaskMapRemapMax: {x: 1, y: 1, z: 1, w: 1}
+  m_MaskMapRemapMax: {x: 0, y: 1, z: 1, w: 0.2}
   m_SmoothnessSource: 2

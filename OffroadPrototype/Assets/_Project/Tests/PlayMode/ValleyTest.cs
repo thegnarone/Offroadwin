@@ -168,6 +168,7 @@ namespace Offroad.Tests
             var keep = (cam.transform.position, cam.transform.rotation);
             cam.transform.position = from;
             cam.transform.LookAt(at);
+            if (NatureView.Instance != null) { NatureView.Instance.DrawFor(from); GroundCover.Instance.DrawFor(from, 400); }
             Shot(name);
             cam.transform.SetPositionAndRotation(keep.position, keep.rotation);
         }

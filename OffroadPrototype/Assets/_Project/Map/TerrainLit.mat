@@ -28,6 +28,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords:
+  - _MASKMAP
   - _NORMALMAP
   - _TERRAIN_8_LAYERS
   - _TERRAIN_INSTANCED_PERPIXEL_NORMAL

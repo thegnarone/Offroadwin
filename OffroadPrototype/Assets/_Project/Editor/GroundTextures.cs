@@ -46,6 +46,14 @@ namespace Offroad.EditorTools
             }
         }
 
+        /// <summary>Makes all the ground textures again from the code above.</summary>
+        public static void Remake()
+        {
+            foreach (var n in new[] { "Gravel", "Pavement", "Sand", "Rock", "Snow" }) File.Delete($"{Folder}/{n}_Albedo.png");
+            GenerateAll();
+            GenerateSandboxSet();
+        }
+
         delegate Color ColorFn(float u, float v, out float height);
 
         static void Make(string name, ColorFn fn, float bumpStrength)
@@ -114,11 +122,11 @@ namespace Offroad.EditorTools
         {
             float big = Fbm(u, v, 4, 5, 51);
             float fine = Fbm(u, v, 64, 3, 67);
-            float pebbles = Pebbles(u, v, 24, 71);
+            float pebbles = Mathf.Max(Pebbles(u, v, 30, 71) * 0.8f, Pebbles(u, v, 90, 73) * 0.5f);
             Color a = new Color(0.36f, 0.27f, 0.18f), b = new Color(0.47f, 0.37f, 0.25f);
             Color c = Color.Lerp(a, b, big) * (0.85f + 0.3f * fine);
-            c = Color.Lerp(c, new Color(0.52f, 0.49f, 0.45f), pebbles);
-            height = big * 0.3f + fine * 0.3f + pebbles * 0.8f;
+            c = Color.Lerp(c, Color.Lerp(new Color(0.40f, 0.35f, 0.29f), new Color(0.52f, 0.48f, 0.42f), fine), pebbles);
+            height = big * 0.3f + fine * 0.45f + pebbles * 0.35f;
             return c;
         }
 
@@ -161,19 +169,24 @@ namespace Offroad.EditorTools
             float big = Fbm(u, v, 3, 4, 181);
             float ripples = 0.5f + 0.5f * Mathf.Sin((v * 22f + Fbm(u, v, 4, 3, 187) * 3f) * Mathf.PI * 2f);
             float grain = Fbm(u, v, 256, 2, 191);
-            Color c = Color.Lerp(new Color(0.62f, 0.52f, 0.36f), new Color(0.74f, 0.64f, 0.46f), big) * (0.9f + 0.15f * grain + 0.08f * ripples);
-            height = ripples * 0.6f + grain * 0.2f;
+            Color c = Color.Lerp(new Color(0.62f, 0.52f, 0.36f), new Color(0.74f, 0.64f, 0.46f), big) * (0.9f + 0.15f * grain + 0.03f * ripples);
+            height = ripples * 0.16f * Smooth(0.35f, 0.65f, big) + grain * 0.25f;
             return c;
         }
 
         static Color RockColor(float u, float v, out float height)
         {
-            float big = Fbm(u, v, 3, 5, 193);
-            float cracks = Smooth(0.46f, 0.5f, Mathf.Abs(Fbm(u, v, 8, 4, 197) - 0.5f) + 0.5f) ;
-            float fine = Fbm(u, v, 64, 3, 199);
-            Color c = Color.Lerp(new Color(0.36f, 0.35f, 0.33f), new Color(0.52f, 0.50f, 0.46f), big) * (0.85f + 0.3f * fine);
-            c *= 1f - 0.35f * (1f - cracks);
-            height = big * 0.8f + fine * 0.3f - (1f - cracks) * 0.4f;
+            // Weathered stone: broken faces at several sizes, dark cracks between them, pale lichen and fine grain.
+            float wu = u + (Fbm(u, v, 6, 3, 301) - 0.5f) * 0.12f, wv = v + (Fbm(u, v, 6, 3, 302) - 0.5f) * 0.12f;
+            float big = Fbm(u, v, 4, 4, 303), fine = Fbm(u, v, 64, 3, 304), layers = Fbm(wu, wv, 10, 4, 305);
+            float crackA = Smooth(0f, 0.05f, Mathf.Abs(Fbm(wu, wv, 5, 4, 306) - 0.5f)), crackB = Smooth(0f, 0.035f, Mathf.Abs(Fbm(wu, wv, 14, 3, 307) - 0.5f));
+            float crack = Mathf.Min(0.35f + 0.65f * crackA, 0.5f + 0.5f * crackB);
+            height = layers * 0.5f + fine * 0.22f + crack * 0.3f;
+            var c = Color.Lerp(new Color(0.33f, 0.31f, 0.28f), new Color(0.52f, 0.49f, 0.45f), Smooth(0.3f, 0.7f, big * 0.5f + layers * 0.5f));
+            c = Color.Lerp(c, new Color(0.46f, 0.38f, 0.28f), Smooth(0.56f, 0.72f, Fbm(u, v, 7, 4, 308)) * 0.45f);   // rusty stain
+            c = Color.Lerp(c, new Color(0.57f, 0.58f, 0.50f), Smooth(0.6f, 0.68f, Fbm(u, v, 18, 4, 309)) * 0.5f);    // lichen
+            c *= (0.8f + 0.4f * fine) * Mathf.Lerp(0.5f, 1f, crack);
+            c.a = 1f;
             return c;
         }
 
@@ -223,7 +236,7 @@ namespace Offroad.EditorTools
 
         static float Pebbles(float u, float v, int cells, int seed)
         {
-            float x = u * cells, y = v * cells;
+            float x = u * cells + (Fbm(u, v, cells, 2, seed + 31) - 0.5f) * 0.9f, y = v * cells + (Fbm(u, v, cells, 2, seed + 37) - 0.5f) * 0.9f;   // uneven outlines
             int cx = Mathf.FloorToInt(x), cy = Mathf.FloorToInt(y);
             float best = 10f;
             for (int j = -1; j <= 1; j++)
@@ -231,7 +244,7 @@ namespace Offroad.EditorTools
             {
                 int gx = cx + i, gy = cy + j;
                 float px = gx + Hash(gx, gy, cells, seed), py = gy + Hash(gx, gy, cells, seed + 7);
-                float r = 0.18f + 0.2f * Hash(gx, gy, cells, seed + 13);
+                float r = 0.06f + 0.36f * Mathf.Pow(Hash(gx, gy, cells, seed + 13), 2.2f);           // many small, few big
                 float d = Mathf.Sqrt((x - px) * (x - px) + (y - py) * (y - py)) / r;
                 best = Mathf.Min(best, d);
             }

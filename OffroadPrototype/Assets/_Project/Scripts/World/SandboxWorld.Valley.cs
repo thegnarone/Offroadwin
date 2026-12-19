@@ -30,7 +30,7 @@ namespace Offroad.World
                     origin = origin, size = ValleyLayout.TileSize,
                     baseY = lo, sizeY = hi - lo,
                     heightRes = res, alphaRes = detail ? ValleyLayout.DetailAlphaRes : mid ? ValleyLayout.MidAlphaRes : ValleyLayout.RoughAlphaRes,
-                    sample = ValleyLayout.Sample,
+                    sample = ValleyLayout.Sample, wild = true,
                 });
                 count++;
             }
@@ -57,7 +57,11 @@ namespace Offroad.World
             foreach (var cam in Camera.allCameras) cam.farClipPlane = Mathf.Max(cam.farClipPlane, 9000f);
             var root = new GameObject("Valley").transform;
             AddRiver(root);
-            PlaceValleyTrees(root);
+            PlantValley();
+            PlaceRocks();
+            PlaceLogs();
+            AddFalls(root);
+            Debug.Log($"[Nature] {TreeCount} trees, {RockCount} rocks");
             PlaceLandmarks(root);
             PlaceWinchPoints(root);
         }
@@ -68,6 +72,9 @@ namespace Offroad.World
         {
             var parent = new GameObject("River").transform;
             parent.SetParent(root, false);
+            Material river = NatureView.Mat("River"), pond = NatureView.Mat("Pond");
+            if (river != null) { river = new Material(river) { name = "River (flowing)" }; parent.gameObject.AddComponent<Flow>().Set(river, new Vector2(0.1f, 0f)); }
+            else river = pond = water;
             // One smooth ribbon per kilometre, so it bends without gaps and far stretches can be skipped when drawing.
             const float Step = 20f, Chunk = 1000f;
             for (float c = 0f; c < ValleyLayout.Length; c += Chunk)
@@ -88,7 +95,7 @@ namespace Offroad.World
                     v.Add(mid - Vector3.forward * half); v.Add(mid + Vector3.forward * half);
                     uv.Add(new Vector2(x / 50f, -half / 50f)); uv.Add(new Vector2(x / 50f, half / 50f));
                 }
-                WaterMesh(parent, "River", v, uv, t);
+                WaterMesh(parent, "River", v, uv, t, river);
             }
             for (int i = 0; i < ValleyLayout.Ponds.Length; i++)
             {
@@ -106,7 +113,7 @@ namespace Offroad.World
                     uv.Add(new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r / 50f);
                     t.Add(0); t.Add(1 + (k + 1) % N); t.Add(1 + k);
                 }
-                WaterMesh(parent, "Pond", v, uv, t);
+                WaterMesh(parent, "Pond", v, uv, t, pond);
             }
         }
 
@@ -118,9 +125,9 @@ namespace Offroad.World
             mid = new Vector3(x, ValleyLayout.RiverSurface(x), ValleyLayout.RiverZ(x));
         }
 
-        void WaterMesh(Transform parent, string name, List<Vector3> v, List<Vector2> uv, List<int> t)
+        void WaterMesh(Transform parent, string name, List<Vector3> v, List<Vector2> uv, List<int> t, Material mat)
         {
-            if (water == null) return;
+            if (mat == null) return;
             var m = new Mesh { name = name };
             m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0);
             m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
@@ -128,66 +135,11 @@ namespace Offroad.World
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = water;
+            r.sharedMaterial = mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         // ------------------------------------------------------------ trees
-
-        void PlaceValleyTrees(Transform root)
-        {
-            if (bark == null) return;
-            var rng = new System.Random(11);
-            var chunks = new Dictionary<int, Transform>();
-            int placed = 0;
-            for (int tries = 0; tries < 60000 && placed < 2200; tries++)
-            {
-                // Mostly the foothills forest (leg 3), some along the flats and wetlands, a few in the meadows.
-                double r = rng.NextDouble();
-                float x = r < 0.65 ? 3000f + (float)rng.NextDouble() * 1500f : r < 0.9 ? 1000f + (float)rng.NextDouble() * 2000f : 9000f + (float)rng.NextDouble() * 1500f;
-                float z = (float)rng.NextDouble() * 3000f;
-                if (ValleyLayout.InProvingGround(x + 60f, z + 60f) || ValleyLayout.InProvingGround(x - 60f, z - 60f)) continue;
-                float density = r < 0.65 ? 0.12f : 0.0f;
-                if (SandboxLayout.Noise(x / 140f, z / 140f, 43) < -density) continue;
-                if (ValleyLayout.TrackDistance(x, z, 10f) < 8f) continue;
-                if (Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 130f) continue;
-                if (NearCamp(x, z)) continue;
-                ValleyLayout.Sample(x, z, out float y, out var s);
-                if (s != SandboxLayout.S.Grass && s != SandboxLayout.S.FirmDirt && s != SandboxLayout.S.LooseDirt) continue;
-
-                int key = (int)(x / 1000f) * 16 + (int)(z / 1000f);
-                if (!chunks.TryGetValue(key, out var parent))
-                {
-                    parent = new GameObject($"Trees {key}").transform;
-                    parent.SetParent(root, false);
-                    chunks[key] = parent;
-                }
-                float height = 8f + (float)rng.NextDouble() * 7f;
-                float trunkR = 0.25f + (float)rng.NextDouble() * 0.15f;
-                var tree = new GameObject("Tree");
-                tree.transform.SetParent(parent);
-                tree.transform.position = new Vector3(x, y - 0.2f, z);
-                tree.transform.rotation = Quaternion.Euler(0, (float)rng.NextDouble() * 360f, 0);
-                var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                trunk.transform.SetParent(tree.transform, false);
-                trunk.transform.localPosition = new Vector3(0, height * 0.5f, 0);
-                trunk.transform.localScale = new Vector3(trunkR * 2f, height * 0.5f, trunkR * 2f);
-                trunk.GetComponent<MeshRenderer>().sharedMaterial = bark;
-                var leaf = rng.NextDouble() < 0.5 ? leavesA : leavesB;
-                for (int c = 0; c < 2; c++)
-                {
-                    var crown = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    Destroy(crown.GetComponent<Collider>());
-                    crown.transform.SetParent(tree.transform, false);
-                    float sc = (3.4f - c * 1.1f) * (height / 10f);
-                    crown.transform.localPosition = new Vector3(0f, height * (0.66f + c * 0.18f), 0f);
-                    crown.transform.localScale = new Vector3(sc * 1.05f, sc * 1.2f, sc * 1.05f);
-                    crown.GetComponent<MeshRenderer>().sharedMaterial = leaf;
-                }
-                placed++;
-            }
-            foreach (var c in chunks.Values) MergeMeshes(c);
-        }
 
         static bool NearCamp(float x, float z)
         {
@@ -301,6 +253,7 @@ namespace Offroad.World
         void PlaceWinchPoints(Transform root)
         {
             var parent = new GameObject("Winch points").transform;
+            var stump = NatureMeshes.Stump();
             parent.SetParent(root, false);
             foreach (var b in ValleyLayout.Barriers)
                 for (int side = 0; side < 2; side++)
@@ -321,8 +274,9 @@ namespace Offroad.World
                         float y = ValleyLayout.Height(x, z);
                         go.transform.position = new Vector3(x, y + (rock ? 0.3f : 0.35f), z);
                         go.transform.localScale = rock ? new Vector3(2.2f, 1.6f, 1.9f) : new Vector3(0.6f, 0.75f, 0.6f);
-                        var mat = rock ? (boulder != null ? boulder : post) : (bark != null ? bark : post);
+                        var mat = NatureView.Mat(rock ? "Stone" : "Trunk");
                         if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+                        go.GetComponent<MeshFilter>().sharedMesh = rock ? rockShapes[k % rockShapes.Length] : stump;
                         go.AddComponent<Offroad.Vehicle.WinchAnchor>().tiePoint = new Vector3(0f, rock ? 0.4f : 0.6f, 0f);
                     }
                 }

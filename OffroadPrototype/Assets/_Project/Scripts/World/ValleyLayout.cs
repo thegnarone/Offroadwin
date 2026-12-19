@@ -243,7 +243,10 @@ namespace Offroad.World
         public static Vector2 Camp(int i) => Camps[i];
 
         /// <summary>Wetland ponds (centre x, z, radius) and the dam pond up in the meadows.</summary>
-        public static readonly Vector3[] Ponds = { new Vector3(1950f, 640f, 70f), new Vector3(2650f, 700f, 45f), new Vector3(9700f, 1900f, 55f) };
+        public static readonly Vector3[] Ponds = { new Vector3(1950f, 640f, 70f), new Vector3(2650f, 700f, 45f), new Vector3(9700f, 1900f, 55f),
+            // Plunge pools under the waterfalls, tucked against the walls (from FirstPool on).
+            new Vector3(2250f, NorthEdge(2250f) - 22f, 20f), new Vector3(5200f, SouthEdge(5200f) + 22f, 20f), new Vector3(10850f, SouthEdge(10850f) + 18f, 16f) };
+        public const int FirstPool = 3;
         public const float PondDepth = 1.6f;
 
         public static readonly Vector2 QuarryPit = new Vector2(5250f, 2050f);
@@ -464,10 +467,22 @@ namespace Offroad.World
             float e = Mathf.Max(Mathf.Max(l.south - z, z - l.north), Mathf.Max(WestEnd - x, x - EastEnd));
             if (e > 0f)
             {
-                float side = z > rz ? 57f : 0f;
-                float height = 160f + 240f * (0.5f + SandboxLayout.Noise(x / 700f + side, z / 900f, 107));
-                float t = Mathf.Min(1f, e / 260f);
-                h += height * (1f - (1f - t) * (1f - t)) + SandboxLayout.Noise(x / 45f, z / 45f, 108) * 8f * Mathf.Min(1f, e / 30f);
+                float side = 0f;
+                float height = 160f + 240f * (0.5f + Mathf.Lerp(SandboxLayout.Noise(x / 700f, z / 900f, 107), SandboxLayout.Noise(x / 700f + 57f, z / 900f, 107), SandboxLayout.Smooth(-150f, 150f, z - rz)));
+                float t = Mathf.Min(1f, e / 260f), in30 = Mathf.Min(1f, e / 30f);
+                float rise = 1f - (1f - t) * (1f - t);
+                // Cliff bands with ledges between them, wandering up and down along the wall, and buttresses standing out.
+                float b5 = rise * 5f + SandboxLayout.Noise(x / 260f + side, z / 260f, 125) * 1.6f, fl = Mathf.Floor(b5);
+                float bands = (fl + SandboxLayout.Smooth(0.34f, 0.68f, b5 - fl) - SandboxLayout.Noise(x / 260f + side, z / 260f, 125) * 1.6f) / 5f;
+                rise = Mathf.Lerp(rise, bands, 0.75f * in30 * (1f - SandboxLayout.Smooth(0.85f, 1f, t)));
+                float rib = 1f - Mathf.Abs(SandboxLayout.Noise(x / 85f, z / 130f, 126)) * 4f;
+                h += height * rise + rib * 13f * in30 + SandboxLayout.Noise(x / 45f, z / 45f, 108) * 12f * in30 + SandboxLayout.Noise(x / 17f, z / 17f, 127) * 5f * in30;
+                // A notch where each waterfall comes down.
+                for (int i = FirstPool; i < Ponds.Length; i++)
+                {
+                    float dx = Mathf.Abs(x - Ponds[i].x);
+                    if (dx < 26f && (z > rz) == (Ponds[i].y > rz)) h -= 11f * (1f - SandboxLayout.Smooth(4f, 26f, dx)) * in30;
+                }
                 if (e > 4f) soil = h > 1350f ? S.Snow : S.Rock;
             }
         }
