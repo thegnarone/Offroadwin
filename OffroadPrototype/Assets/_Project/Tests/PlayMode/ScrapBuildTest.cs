@@ -39,24 +39,25 @@ namespace Offroad.Tests
             if (chase != null) chase.enabled = false;
 
             // ---- Scrap piles ----
-            var piles = Wreck.All.Where(w => w.index >= Wreck.Sites.Length).OrderBy(w => w.index).ToList();
-            Assert.That(piles.Count, Is.EqualTo(ScrapPiles.Piles.Length), "every scrap pile is on the map");
-            var p0 = piles[0];
+            Assert.That(ScrapPiles.Piles.All(p => GameObject.Find(p.name) != null), "every scrap pile is on the map");
+            var p0 = GameObject.Find(ScrapPiles.Piles[0].name);
             yield return Shot(cam, p0.transform.TransformPoint(new Vector3(3.5f, 2.6f, -4.5f)), p0.transform.position + Vector3.up * 0.4f, "scrap_pile");
-            float perPart = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut + 0.1f;
-            int taken = 0;
-            foreach (var w in piles.Take(3))
-                for (int i = 0; i < w.points.Count; i++)
-                {
-                    var lp = w.Work(i, -1, perPart, 1f);
-                    Assert.That(lp, Is.Not.Null, $"{w.name}: part {i} comes off");
-                    Assert.That(lp.Body.mass, Is.EqualTo(lp.Spec.massKg).Within(0.1f));
-                    taken++;
-                }
+            // Parts lie loose round the first three: pick each up, carry it clear and put it down.
+            var taken = LoosePart.All.Where(l => l.id >= ScrapPiles.PileIdBase && l.id < ScrapPiles.PileIdBase + 30).ToList();
+            Assert.That(taken.Count, Is.EqualTo(ScrapPiles.Piles.Take(3).Sum(p => p.parts.Length)));
+            foreach (var lp in taken)
+            {
+                Assert.That(lp.Untouched && !lp.Stuck, Is.True, "lies where the map put it");
+                lp.PickUp(0);
+                Vector3 to = lp.Centre + Vector3.up * 0.8f + Vector3.right;
+                for (float t = 0f; t < 0.6f; t += Time.fixedDeltaTime) { lp.Carry(to, Quaternion.identity, Time.fixedDeltaTime); yield return new WaitForFixedUpdate(); }
+                lp.Drop();
+                Assert.That(lp.Untouched, Is.False);
+            }
             yield return Fixed(1.5f);
             yield return Shot(cam, p0.transform.TransformPoint(new Vector3(3.5f, 2.6f, -4.5f)), p0.transform.position + Vector3.up * 0.4f, "scrap_pile_stripped");
-            var loose = LoosePart.All.Where(l => !l.Stuck && l.partId != null).ToList();
-            Debug.Log($"[Scrap] took {taken} parts: " + string.Join(", ", loose.Select(l => l.Spec.name)));
+            var loose = taken;
+            Debug.Log($"[Scrap] took {taken.Count} parts: " + string.Join(", ", loose.Select(l => l.Spec.name)));
             Assert.That(loose.All(l => l.transform.position.y > ScrapPiles.HeightAt(l.transform.position) - 0.5f), "nothing fell through the ground");
             foreach (var l in loose) l.Deliver();
 

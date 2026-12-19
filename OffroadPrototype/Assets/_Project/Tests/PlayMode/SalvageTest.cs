@@ -33,7 +33,7 @@ namespace Offroad.Tests
             foreach (var other in Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None)) other.hasDriver = false;
             Wreck.EnsureAll();
             Assert.That(Wreck.Pickup, Is.Not.Null, "the pickup wreck by the road");
-            Assert.That(Wreck.All.Count, Is.EqualTo(1 + ScrapPiles.Piles.Length), "and the scrap piles");
+            Assert.That(LoosePart.All.Count(l => l.id / 1000 == ScrapPiles.PileIdBase / 1000), Is.EqualTo(ScrapPiles.Piles.Sum(p => p.parts.Length)), "and loose parts round the scrap piles");
             var wreck = Wreck.Pickup;
             Assert.That(wreck.GetComponentsInChildren<PickupTruck>(true).Length, Is.EqualTo(0), "the wreck doesn't drive");
             Assert.That(wreck.GetComponentsInChildren<Rigidbody>(true).Length, Is.EqualTo(0));

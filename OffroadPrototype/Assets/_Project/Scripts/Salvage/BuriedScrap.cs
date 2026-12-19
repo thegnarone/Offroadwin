@@ -113,6 +113,10 @@ namespace Offroad.Salvage
             }
         }
 
+        /// <summary>Dug out far enough to lift out by hand.</summary>
+        public bool DugOut => Stuck && Burial < DugOutBelow;
+        public const float DugOutBelow = 0.2f;
+
         /// <summary>The line for the winch readout while a rope pulls on buried scrap, or null.</summary>
         public static string HudLine(Winch w)
         {
@@ -124,6 +128,6 @@ namespace Offroad.Salvage
 
         /// <summary>What to show on foot when you look at it.</summary>
         public string Describe()
-            => $"Stuck in the ground ({Burial * 100f:0}% buried). Needs about {Breakout / 1000f:0.0} kN of pull: hook a winch to it (R in a truck).\nDig around it (T) and it comes out easier.";
+            => DugOut ? "Dug out: press E to pull it free." : $"Stuck in the ground ({Burial * 100f:0}% buried). Needs about {Breakout / 1000f:0.0} kN of pull: hook a winch to it (R in a truck).\nOr dig round it (T): the more you uncover, the easier it comes, and under {DugOutBelow * 100f:0}% you can pull it out by hand.";
     }
 }

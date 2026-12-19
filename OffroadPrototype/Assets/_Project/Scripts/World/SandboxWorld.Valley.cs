@@ -7,7 +7,7 @@ namespace Offroad.World
     /// <summary>
     /// The valley map: the rough whole-game map built around the sandbox, which stays as the proving ground
     /// beside town. Ground comes from ValleyLayout; this adds the tiles, river water, trees, placeholder
-    /// landmarks and the F2 places. Legs 1 to 3 get 1 m ground, legs 4 to 8 a rough 4 m placeholder.
+    /// landmarks and the F2 places. Legs 1 to 3 get 1 m ground, the floor of legs 4 to 8 2 m.
     /// </summary>
     public partial class SandboxWorld
     {
@@ -21,14 +21,15 @@ namespace Offroad.World
                 var origin = new Vector2(ValleyLayout.TilesX0 + tx * ValleyLayout.TileSize, ValleyLayout.TilesZ0 + tz * ValleyLayout.TileSize);
                 if (origin.x == 0f && origin.y == 0f) continue;   // the sandbox's own four tiles are there
                 bool detail = origin.x >= 0f && origin.x < ValleyLayout.DetailEndX && origin.y >= 0f;
-                int res = detail ? ValleyLayout.DetailHeightRes : ValleyLayout.RoughHeightRes;
+                bool mid = !detail && origin.x >= ValleyLayout.DetailEndX && origin.x < 12000f && origin.y >= 0f && origin.y < 2000f;
+                int res = detail ? ValleyLayout.DetailHeightRes : mid ? ValleyLayout.MidHeightRes : ValleyLayout.RoughHeightRes;
                 HeightBand(origin, out float lo, out float hi);
                 MakeTile(parent, new TileSpec
                 {
                     name = $"Valley {origin.x / 1000f:0},{origin.y / 1000f:0}" + (detail ? "" : " (rough)"),
                     origin = origin, size = ValleyLayout.TileSize,
                     baseY = lo, sizeY = hi - lo,
-                    heightRes = res, alphaRes = detail ? ValleyLayout.DetailAlphaRes : ValleyLayout.RoughAlphaRes,
+                    heightRes = res, alphaRes = detail ? ValleyLayout.DetailAlphaRes : mid ? ValleyLayout.MidAlphaRes : ValleyLayout.RoughAlphaRes,
                     sample = ValleyLayout.Sample,
                 });
                 count++;
@@ -58,6 +59,7 @@ namespace Offroad.World
             AddRiver(root);
             PlaceValleyTrees(root);
             PlaceLandmarks(root);
+            PlaceWinchPoints(root);
         }
 
         // ------------------------------------------------------------ water
@@ -292,6 +294,40 @@ namespace Offroad.World
             }
         }
 
+        /// <summary>
+        /// Something to winch to wherever the land stops you: stumps up the side of each climb, and a rock on the far
+        /// side of each mud belt, wash and rock garden. On both banks, beside the faint tracks, a rope's length apart.
+        /// </summary>
+        void PlaceWinchPoints(Transform root)
+        {
+            var parent = new GameObject("Winch points").transform;
+            parent.SetParent(root, false);
+            foreach (var b in ValleyLayout.Barriers)
+                for (int side = 0; side < 2; side++)
+                {
+                    float tz = ValleyLayout.TrackZ(b.x, side == 1), start = ValleyLayout.BarrierX(b, tz), from, to;
+                    if (b.kind == ValleyLayout.BarrierKind.Climb) { from = 24f; to = ValleyLayout.FaceLength(b, tz, 0f) + 8f; }
+                    else if (b.kind == ValleyLayout.BarrierKind.Wash) { from = 16f; to = 17f; }
+                    else { from = -b.size * 0.5f + 8f; to = b.size + 14f; }
+                    int n = Mathf.Max(1, Mathf.CeilToInt((to - from) / 26f));
+                    for (int k = 0; k <= n; k++)
+                    {
+                        float x = start + Mathf.Lerp(from, to, (float)k / n);
+                        float z = ValleyLayout.TrackZ(x, side == 1) + (k % 2 == 0 ? 5.5f : -5.5f);
+                        bool rock = k == n && b.kind != ValleyLayout.BarrierKind.Climb;
+                        var go = GameObject.CreatePrimitive(rock ? PrimitiveType.Sphere : PrimitiveType.Cylinder);
+                        go.name = rock ? "Anchor: rock" : "Anchor: stump";
+                        go.transform.SetParent(parent, false);
+                        float y = ValleyLayout.Height(x, z);
+                        go.transform.position = new Vector3(x, y + (rock ? 0.3f : 0.35f), z);
+                        go.transform.localScale = rock ? new Vector3(2.2f, 1.6f, 1.9f) : new Vector3(0.6f, 0.75f, 0.6f);
+                        var mat = rock ? (boulder != null ? boulder : post) : (bark != null ? bark : post);
+                        if (mat != null) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+                        go.AddComponent<Offroad.Vehicle.WinchAnchor>().tiePoint = new Vector3(0f, rock ? 0.4f : 0.6f, 0f);
+                    }
+                }
+        }
+
         /// <summary>From the middle of the river to the top of its bank, at a crossing.</summary>
         static float BankReach(float x) { ValleyLayout.RiverShape(x, out float hw, out _, out _, out float run); return (hw + run) * ValleyLayout.RiverSkew(x); }
 
@@ -336,7 +372,7 @@ namespace Offroad.World
                     float x = x0 + 30f, z = NearestTrackZ(x);
                     MapPoints.AddTeleport(legs, $"Leg {i + 1}: {ValleyLayout.LegNames[i]}", x, z, E);
                 }
-                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Rough placeholder ground for now." : "Open ground: the faint tracks are only a suggestion.",
+                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Hard going. Rough placeholder looks for now." : "Open ground: the faint tracks are only a suggestion.",
                                   i == 0 ? ValleyLayout.ProvingSize : x0, -1000f, x1, 4000f, -1);
             }
 
@@ -378,6 +414,25 @@ namespace Offroad.World
                               ValleyLayout.QuarryPit.x + ValleyLayout.QuarryRadius, ValleyLayout.QuarryPit.y + ValleyLayout.QuarryRadius, 1);
             MapPoints.AddArea("River gorge", "The first choke point: everyone squeezes through here.", ValleyLayout.GorgeX0 + 1500f, -1000f, ValleyLayout.GorgeX1, 4000f, 0);
             MapPoints.AddArea("The goal", "End of the valley. What's here: to be decided.", ValleyLayout.Goal.x - 40f, ValleyLayout.Goal.y - 40f, ValleyLayout.Goal.x + 40f, ValleyLayout.Goal.y + 40f, 2);
+            // What stops you: start each one on the track just short of it.
+            for (int i = 0; i < ValleyLayout.Barriers.Length; i++)
+            {
+                var b = ValleyLayout.Barriers[i];
+                float x = b.x - 70f - (b.kind == ValleyLayout.BarrierKind.Climb ? 0f : b.size);
+                string what = b.kind switch
+                {
+                    ValleyLayout.BarrierKind.Mud => b.soil == SandboxLayout.S.Ice ? "ice belt" : $"mud belt, about {b.size * 2f:0} m",
+                    ValleyLayout.BarrierKind.Climb => $"{b.size:0} m climb, about {b.hard:0} degrees",
+                    ValleyLayout.BarrierKind.Wash => $"wash, {b.size:0} m deep",
+                    _ => $"rock garden, {b.size * 2f:0} m",
+                };
+                MapPoints.AddTeleport("Valley: what stops you", $"Leg {ValleyLayout.LegAt(b.x) + 1}: {what}", x, ValleyLayout.TrackZ(x, i % 2 == 1), E);
+            }
+            for (int i = 0; i < Offroad.Salvage.ValleySalvage.Spots.Count; i += 3)
+            {
+                var s = Offroad.Salvage.ValleySalvage.Spots[i];
+                MapPoints.AddTeleport("Valley: salvage", $"Leg {s.leg + 1}: {s.name}", s.x - 9f, s.z, E);
+            }
             MapPoints.AddTeleport("Proving ground", "Proving ground (the old sandbox, beside town)", 500f, 500f, S);
         }
 

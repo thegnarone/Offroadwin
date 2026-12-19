@@ -17,6 +17,9 @@ namespace Offroad.Vehicle
         [Tooltip("Where the rope ties on, in this object's own space.")]
         public Vector3 tiePoint;
 
+        /// <summary>Something that moves (salvage): only hooked when you point the truck at it, so it never steals a recovery hook.</summary>
+        [System.NonSerialized] public bool loose;
+
         public Vector3 TiePointWorld => transform.TransformPoint(tiePoint);
 
         void OnEnable() { if (!all.Contains(this)) all.Add(this); }
@@ -134,6 +137,9 @@ namespace Offroad.Vehicle
             foreach (var an in WinchAnchor.All)
             {
                 Vector3 b = an.TiePointWorld;
+                // Already pulled right up to this one: look for the next, so you can go from stump to stump up a climb.
+                if (!an.loose && Vector3.Distance(a, b) < minLength + 1.5f) continue;
+                if (an.loose && Vector3.Dot((b - a).normalized, fwd) < 0.8f) continue;
                 if (!Consider(a, fwd, b, ref best)) continue;
                 pick = an.transform; local = an.tiePoint; pickWinch = null; pickAnchor = an;
             }

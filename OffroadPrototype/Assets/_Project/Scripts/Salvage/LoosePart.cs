@@ -29,10 +29,12 @@ namespace Offroad.Salvage
         /// <summary>Stuck in the ground (BuriedScrap): can't be picked up or moved until it's pulled free.</summary>
         public bool Stuck;
         public bool IsBundle => Offroad.Garage.Scrap.IsBundle(partId);
+        /// <summary>A bundle with its own name ("Steel beam, 2 m").</summary>
+        public string label;
         PartSpec bundleSpec;
         /// <summary>What it is. A material bundle gets a made-up one (its name and weight) so carrying it works the same.</summary>
         public PartSpec Spec => IsBundle ? (bundleSpec ??= new PartSpec { id = partId, kind = PartKind.Material, massKg = amount,
-            name = $"{Offroad.Garage.MaterialStock.Name(Offroad.Garage.Scrap.BundleMat(partId) ?? Offroad.Garage.MatKind.Steel)} bundle, {amount:0} kg" }) : PartCatalog.Get(partId);
+            name = label ?? $"{Offroad.Garage.MaterialStock.Name(Offroad.Garage.Scrap.BundleMat(partId) ?? Offroad.Garage.MatKind.Steel)} bundle, {amount:0} kg" }) : PartCatalog.Get(partId);
         /// <summary>"like new", "worn"... for a part; "scrap" for a bundle.</summary>
         public string Describe => IsBundle ? "raw material" : VehiclePart.Describe(condition);
 
@@ -54,6 +56,10 @@ namespace Offroad.Salvage
         /// <summary>A report from the PC that moves it.</summary>
         public void SetNetPose(Vector3 pos, Quaternion rot) { netPos = pos; netRot = rot; hasNet = true; }
         public bool Delivered { get; private set; }
+
+        bool tied;
+        /// <summary>It has a tie point for a winch hook.</summary>
+        public void SetTied() => tied = true;
 
         FixedJoint strapJoint;
         GameObject straps;
@@ -82,6 +88,36 @@ namespace Offroad.Salvage
             lp.Body.angularDamping = 0.3f;
             lp.localBounds = LocalBounds(look);
             return lp;
+        }
+
+        /// <summary>Lies where it was put, costing nothing, until something touches it.</summary>
+        public void LieStill() { if (!Body.isKinematic) { Body.linearVelocity = Vector3.zero; Body.angularVelocity = Vector3.zero; Body.Sleep(); } spawnPos = transform.position; untouched = true; }
+        Vector3 spawnPos; bool untouched;
+        /// <summary>Still where the map put it: every PC knows where that is, so co-op has nothing to send.</summary>
+        public bool Untouched { get { if (untouched && (HeldBy >= 0 || StrappedTo != null || (transform.position - spawnPos).sqrMagnitude > 0.0025f)) untouched = false; return untouched; } }
+
+        /// <summary>This PC moves it from now on (its truck hit it, or its winch is pulling it).</summary>
+        void Claim()
+        {
+            owner = SalvageHands.LocalPlayer();
+            untouched = false;
+            Changed?.Invoke(this);
+        }
+
+        bool MayClaim => Remote && !Stuck && !Delivered && HeldBy < 0 && StrappedTo == null;
+
+        /// <summary>Another PC's part is a wall to our truck: take it over when we hit it, so it gets knocked away.</summary>
+        void OnCollisionEnter(Collision c)
+        {
+            if (!MayClaim || c.rigidbody == null || c.rigidbody.isKinematic) return;
+            if (c.rigidbody.GetComponent<PickupTruck>() != null) Claim();
+        }
+
+        bool MyWinchPulls()
+        {
+            foreach (var w in Winch.All)
+                if (w.Hooked && w.TargetAnchor != null && w.Tension > 50f && w.IsOwner() && w.TargetAnchor.transform.IsChildOf(transform)) return true;
+            return false;
         }
 
         void OnEnable() => All.Add(this);
@@ -293,6 +329,7 @@ namespace Offroad.Salvage
                 Body.MoveRotation(StrappedTo.transform.rotation * strapRot);
                 return;
             }
+            if (MayClaim && tied && MyWinchPulls()) Claim();
             // Someone else's: follow their reports.
             if (Remote)
             {
@@ -306,6 +343,13 @@ namespace Offroad.Salvage
             }
             if (Body.isKinematic) { Body.isKinematic = false; Body.linearVelocity = Vector3.zero; }
             if (StrappedTo != null && strapJoint == null) MakeStrapJoint();
+            if (Body.IsSleeping()) { if (HeldBy < 0 && StrappedTo == null && !InDropZone(Centre)) return; }
+            // Ended up under the ground (filled over, or squeezed through): back on top.
+            else if (HeldBy < 0 && StrappedTo == null && GetComponent<BuriedScrap>() == null)
+            {
+                float ground = ScrapPiles.HeightAt(Centre);
+                if (Centre.y < ground - 1f - localBounds.extents.magnitude) { Body.position += Vector3.up * (ground - Centre.y + 0.5f); Body.linearVelocity = Vector3.zero; }
+            }
             // Fell through the world: put it back on the ground.
             if (transform.position.y < -50f) { Body.position += Vector3.up * 80f; Body.linearVelocity = Vector3.zero; }
             if (HeldBy < 0 && StrappedTo == null && !Delivered && InDropZone(Centre) && Body.linearVelocity.sqrMagnitude < 0.09f)

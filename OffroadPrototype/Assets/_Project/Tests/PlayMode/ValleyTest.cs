@@ -102,7 +102,8 @@ namespace Offroad.Tests
                     Assert.That(ValleyLayout.Height(x, ValleyLayout.RiverZ(x) + side * (hw + run * 1.8f + 5f) * ValleyLayout.RiverSkew(x)), Is.GreaterThan(s), $"river spills at x {x}");
             }
             // Faint tracks stay drivable: no long steep pitch away from the crossings.
-            float worst = 0f;
+            // Gentle by town, steeper each leg (the climbs are meant to stop you, but a winch gets you up).
+            var worst = new float[8];
             foreach (var line in ValleyLayout.Tracks)
                 for (int i = 0; i < line.Length - 1; i++)
                 {
@@ -112,12 +113,12 @@ namespace Offroad.Tests
                         Vector2 a = Vector2.Lerp(line[i], line[i + 1], d / len), b = Vector2.Lerp(line[i], line[i + 1], (d + 20f) / len);
                         if (Mathf.Abs(a.y - ValleyLayout.RiverZ(a.x)) < 130f || ValleyLayout.InProvingGround(a.x, a.y)) continue;
                         float deg = Mathf.Atan(Mathf.Abs(ValleyLayout.Height(a.x, a.y) - ValleyLayout.Height(b.x, b.y)) / 20f) * Mathf.Rad2Deg;
-                        if (deg > 18f) Debug.Log($"[Valley] track pitch {deg:0} degrees at ({a.x:0}, {a.y:0})");
-                        worst = Mathf.Max(worst, deg);
+                        int leg = ValleyLayout.LegAt(a.x);
+                        worst[leg] = Mathf.Max(worst[leg], deg);
                     }
                 }
-            Debug.Log($"[Valley] steepest track pitch {worst:0} degrees");
-            Assert.That(worst, Is.LessThan(24f), "a track is too steep");
+            Debug.Log("[Valley] steepest track pitch by leg: " + string.Join(", ", worst.Select(w => $"{w:0}")));
+            for (int leg = 0; leg < 8; leg++) Assert.That(worst[leg], Is.LessThan(leg == 0 ? 14f : leg == 1 ? 20f : 38f), $"the track in leg {leg + 1} is too steep");
 
             // Water in the river by town and at the ford.
             float rz = ValleyLayout.RiverZ(1500f);

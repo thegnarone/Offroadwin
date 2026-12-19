@@ -15,16 +15,16 @@ namespace Offroad.World
     ///
     /// The spec measures across the valley from the other wall (its Z runs south); here z = 2700 - Z.
     /// </summary>
-    public static class ValleyLayout
+    public static partial class ValleyLayout
     {
         public const float Length = 12000f;
         public const float WestEnd = 0f, EastEnd = 12150f;
         /// <summary>Tiles cover x -1000..13000, z -1000..3000 in 1 km squares (the walls run past the floor).</summary>
         public const float TileSize = 1000f, TilesX0 = -1000f, TilesZ0 = -1000f;
         public const int TilesX = 14, TilesZ = 4;
-        /// <summary>The first region (legs 1 to 3 and the start of 4) gets 1 m ground; the rest is a rough 4 m placeholder.</summary>
+        /// <summary>The first region (legs 1 to 3 and the start of 4) gets 1 m ground; the valley floor past it 2 m; the walls 4 m.</summary>
         public const float DetailEndX = 5000f;
-        public const int DetailHeightRes = 1025, DetailAlphaRes = 512, RoughHeightRes = 257, RoughAlphaRes = 128;
+        public const int DetailHeightRes = 1025, DetailAlphaRes = 512, MidHeightRes = 513, MidAlphaRes = 256, RoughHeightRes = 257, RoughAlphaRes = 128;
         public const float DetailMaxHeight = 1000f, RoughMaxHeight = 2000f;
         /// <summary>The sandbox square, and how far outside it the ground blends into the valley.</summary>
         public const float ProvingSize = SandboxLayout.Size, Blend = 80f;
@@ -203,6 +203,16 @@ namespace Offroad.World
             return best;
         }
 
+        /// <summary>Where the faint track on this side of the river runs at x (the one nearest the river), or a line 200 m from the river if there is none.</summary>
+        public static float TrackZ(float x, bool north)
+        {
+            float rz = RiverZ(x), side = north ? 1f : -1f, edge = Mathf.Abs((north ? NorthEdge(x) : SouthEdge(x)) - rz);
+            RiverShape(x, out float hw, out _, out _, out float run);
+            for (float d = hw + run; d < edge; d += 2f)
+                if (TrackDistance(x, rz + side * d, 12f) < 3f) return rz + side * d;
+            return rz + side * Mathf.Min(200f, edge * 0.6f);
+        }
+
         struct Segment { public float ax, az, dx, dz, invLen2, minX, maxX, minZ, maxZ; }
         static readonly Segment[] Segments = MakeSegments();
 
@@ -264,10 +274,12 @@ namespace Offroad.World
 
         // Metres of relief by leg: river flats, wetlands, foothills, quarry, gorge, bench, meadows, pass.
         static readonly float[] HillHeight = { 46f, 38f, 46f, 46f, 26f, 40f, 48f, 42f };
-        static readonly float[] RidgeHeight = { 38f, 36f, 40f, 42f, 24f, 36f, 40f, 36f };
+        static readonly float[] RidgeHeight = { 22f, 30f, 40f, 46f, 30f, 42f, 46f, 46f };
         static readonly float[] BenchHeight = { 28f, 26f, 60f, 60f, 12f, 36f, 42f, 36f };
-        static readonly float[] GullyDepth = { 6f, 5f, 8f, 7f, 5f, 9f, 5f, 4f };
-        static readonly float[] BumpHeight = { 0.9f, 0.7f, 1.8f, 2.2f, 2.2f, 1.4f, 1.6f, 1.6f };
+        static readonly float[] GullyDepth = { 4f, 5f, 8f, 8f, 6f, 10f, 7f, 6f };
+        static readonly float[] BumpHeight = { 0.5f, 0.7f, 1.8f, 2.6f, 2.8f, 2.4f, 2.6f, 3.0f };
+        /// <summary>How much of the land's roughness is left on a faint track: smooth by town, hardly smoothed at the top.</summary>
+        static readonly float[] TrackRough = { 0.1f, 0.12f, 0.2f, 0.28f, 0.32f, 0.36f, 0.4f, 0.45f };
 
         static float ByLeg(float[] t, float x)
         {
@@ -301,7 +313,7 @@ namespace Offroad.World
         static float Relief(float x, float z, in Line l, float riverD, float trackD, out float crest, out float gully)
         {
             float ease = SandboxLayout.Smooth(5f, 125f, trackD);         // 0 on a track
-            float rough = Mathf.Lerp(0.12f, 1f, ease);
+            float rough = Mathf.Lerp(ByLeg(TrackRough, x), 1f, ease);
             float hills = (SandboxLayout.Noise(x / 430f, z / 430f, 101) + SandboxLayout.Noise(x / 190f, z / 190f, 102) * 0.45f * rough) * ByLeg(HillHeight, x);
 
             // Ridges: the line where bent noise crosses zero becomes a crest.
@@ -340,7 +352,7 @@ namespace Offroad.World
             float away = 0.35f + 0.65f * SandboxLayout.Smooth(0f, 280f, outside);
             crest *= ease * near;
             gully *= rough;
-            return (hills + ridges * rough + benches) * near * away + bumps * Mathf.Lerp(0.25f, 1f, ease) * away - gully * ByLeg(GullyDepth, x) * away;
+            return BarrierHeight(x, z, ease) + (hills + ridges * rough + benches) * near * away + bumps * Mathf.Lerp(0.15f + ByLeg(TrackRough, x), 1f, ease) * away - gully * ByLeg(GullyDepth, x) * away;
         }
 
         static float RiverDistance(float z, in Line l) => Mathf.Abs(z - l.riverZ) / Mathf.Sqrt(1f + l.riverSlope * l.riverSlope);
@@ -376,7 +388,7 @@ namespace Offroad.World
             // Soil: each leg's ground, with patches, and a little jitter at the borders between legs.
             soil = LegSoil(x + SandboxLayout.Noise(x / 150f, z / 150f, 105) * 160f, x, z, relief);
             if (crest > 0.8f && leg >= 2 && SandboxLayout.Noise(x / 30f, z / 30f, 120) > -0.1f) soil = S.Rock;          // bare rock along the crests
-            else if (gully > 0.6f) soil = leg <= 1 ? S.Mud : leg == 5 ? S.Sand : leg == 7 ? S.Ice : S.Gravel;             // washed-out gully floors
+            else if (gully > 0.6f) soil = leg == 0 ? S.FirmDirt : leg == 1 ? S.Mud : leg == 5 ? S.Sand : leg == 7 ? S.Ice : S.Gravel;             // washed-out gully floors
 
             // Ponds in the wetlands and above the dam.
             for (int i = 0; i < Ponds.Length; i++)
@@ -404,7 +416,8 @@ namespace Offroad.World
             }
 
             // The faint tracks: firmer ground.
-            if (trackD < TrackHalf) soil = TrackSoil(leg);
+            if (trackD < TrackHalf) soil = TrackSoil(leg, x, z, soil);
+            BarrierSoil(x, z, SandboxLayout.Smooth(5f, 125f, trackD), relief - BarrierHeight(x, z, SandboxLayout.Smooth(5f, 125f, trackD)), ref soil);
 
             // Camps: flat firm pads.
             for (int i = 0; i < Camps.Length; i++)
@@ -479,10 +492,22 @@ namespace Offroad.World
             }
         }
 
-        static S TrackSoil(int leg) => leg switch
+        /// <summary>Firm by town; further up the track is patchier and looser, and in places it is gone.</summary>
+        static S TrackSoil(int leg, float x, float z, S land)
         {
-            0 => S.Hardpack, 1 => S.Hardpack, 2 => S.Gravel, 3 => S.Gravel, 4 => S.Gravel, 5 => S.Hardpack, 6 => S.FirmDirt, _ => S.Snow,
-        };
+            float n = SandboxLayout.Noise(x / 45f, z / 45f, 124);
+            if (leg >= 3 && n > 0.34f - 0.07f * leg) return land;      // washed away here
+            switch (leg)
+            {
+                case 0: return S.Hardpack;
+                case 1: return n > 0.2f ? S.FirmDirt : S.Hardpack;
+                case 2: return n > 0f ? S.LooseDirt : S.Gravel;
+                case 3: case 4: return S.Gravel;
+                case 5: return S.Hardpack;
+                case 6: return S.FirmDirt;
+                default: return S.Snow;
+            }
+        }
 
         // ------------------------------------------------------------ helpers
 

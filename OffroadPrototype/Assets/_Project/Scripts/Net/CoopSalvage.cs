@@ -201,10 +201,10 @@ namespace Offroad.Net
             bool slow = partTick % 100 == 0;
             foreach (var lp in LoosePart.All)
             {
-                if (lp == null || lp.Remote || lp.Delivered || lp.Stuck || lp.StrappedTo != null) continue;
+                if (lp == null || lp.Remote || lp.Delivered || lp.Stuck || lp.Untouched || lp.StrappedTo != null) continue;
                 bool moved = !lastSent.TryGetValue(lp.id, out var last) || (last.Pos - lp.transform.position).sqrMagnitude > 0.0004f
                              || Quaternion.Angle(last.Rot, lp.transform.rotation) > 1f;
-                if (moved || slow) SendPart(lp, reliable: false);
+                if (moved || (slow && !lp.Body.IsSleeping())) SendPart(lp, reliable: false);
             }
         }
 

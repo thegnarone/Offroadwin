@@ -9,7 +9,7 @@ namespace Offroad.Salvage
 {
     /// <summary>
     /// Junk all over the map. Scrap piles are heaps of rusty sheet, old tyres and drums with useful parts
-    /// in them that you unbolt on foot, like the pickup wreck (they are wrecks to the code). Buried scrap is
+    /// lying loose round them: pick them up and carry them off. Buried scrap is
     /// stuck half in the ground: hook a winch or a rope to it and pull, and it only comes free with enough
     /// pull (BuriedScrap). Between them they hold everything a first home-made buggy needs.
     ///
@@ -63,7 +63,7 @@ namespace Offroad.Salvage
         };
 
         /// <summary>Loose-part ids of the buried scrap (fixed, so every PC agrees).</summary>
-        public const int BuriedIdBase = 950001;
+        public const int BuriedIdBase = 950001, PileIdBase = 955000;
 
         static Material rust, sheet, drum, tyre;
 
@@ -84,11 +84,13 @@ namespace Offroad.Salvage
                 if (have) continue;
                 Vector3 p = Ground(BuriedScrap[i].at);
                 if (float.IsNaN(p.y)) return;
-                MakeBuried(i, p);
+                var bs = BuriedScrap[i];
+                MakeBuried(bs.partId, p, bs.yaw, bs.tilt, bs.depth, bs.grip, 0.4f + 0.1f * i, id);
             }
+            ValleySalvage.EnsureAll();
         }
 
-        static Vector3 Ground(Vector2 at)
+        public static Vector3 Ground(Vector2 at)
         {
             var p = new Vector3(at.x, 0f, at.y);
             p.y = DeformableTerrain.At(p) != null ? DeformableTerrain.HeightAt(p) : float.NaN;
@@ -106,86 +108,121 @@ namespace Offroad.Salvage
 
         static void MakePile(int i, Vector3 ground)
         {
-            Materials();
             var pile = Piles[i];
-            var g = new GameObject(pile.name);
-            g.SetActive(false);
-            g.transform.SetPositionAndRotation(ground, Quaternion.Euler(0f, pile.yaw, 0f));
             uint h = Hash((uint)(i * 7919 + 17));
             float R() { h = Hash(h + 1u); return (h % 10000) / 10000f; }
-
-            // The heap: leaning sheets, tyres, a drum and some rusty lumps.
-            for (int k = 0; k < 5; k++)
-            {
-                float a = k * 72f + R() * 30f, d = 0.4f + R() * 0.8f;
-                var s = Prim(g.transform, PrimitiveType.Cube, "Sheet", Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0.35f, d),
-                             new Vector3(1.2f + R() * 0.6f, 0.04f, 0.8f + R() * 0.5f), sheet, true);
-                s.localRotation = Quaternion.Euler(-30f - R() * 40f, a, R() * 20f);
-            }
-            for (int k = 0; k < 3; k++)
-            {
-                var t = Prim(g.transform, PrimitiveType.Cylinder, "Old tyre", new Vector3(-1.6f + k * 0.15f, 0.12f + k * 0.22f, -0.8f + R() * 0.2f),
-                             new Vector3(0.75f, 0.11f, 0.75f), tyre, true);
-                t.localRotation = Quaternion.Euler(R() * 10f, 0f, R() * 10f);
-            }
-            var dr = Prim(g.transform, PrimitiveType.Cylinder, "Drum", new Vector3(1.7f, 0.42f, -0.6f), new Vector3(0.58f, 0.43f, 0.58f), drum, true);
-            dr.localRotation = Quaternion.Euler(0f, 0f, R() > 0.5f ? 90f : 8f);
-            for (int k = 0; k < 4; k++)
-                Prim(g.transform, PrimitiveType.Cube, "Lump", new Vector3(R() * 2f - 1f, 0.12f, R() * 2f - 1f), new Vector3(0.3f + R() * 0.3f, 0.25f, 0.3f + R() * 0.3f), rust, true)
-                    .localRotation = Quaternion.Euler(R() * 30f, R() * 360f, R() * 30f);
-
-            // The useful parts, round the edge of the heap where you can get at them.
-            var w = g.AddComponent<Wreck>();
-            w.index = Wreck.Sites.Length + i;
+            Heap(null, pile.name, ground, pile.yaw, (uint)(i * 7919 + 17), small: false);
+            // The useful parts lie loose round the edge of the heap: pick them up.
             for (int k = 0; k < pile.parts.Length; k++)
             {
-                float a = (k + 0.5f) * 360f / pile.parts.Length;
-                Vector3 spot = Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0f, 1.7f);
-                var look = PartLooks.Make(pile.parts[k], 0.5f);
-                look.name = "Pile part";
-                look.transform.SetParent(g.transform, false);
-                spot.y = HeightAt(g.transform.TransformPoint(spot)) - ground.y;
-                look.transform.localPosition = spot;
-                look.transform.localRotation = Quaternion.Euler(R() * 14f - 7f, a + 90f, R() * 14f - 7f);
-                var b = PartLooks.Bounds(look);
-                w.points.Add(new Wreck.Point
-                {
-                    partId = pile.parts[k],
-                    condition = 0.35f + R() * 0.45f,
-                    local = spot + Vector3.up * Mathf.Max(0.15f, b.size.y * 0.6f),
-                    look = look.transform,
-                    freshLook = true,
-                });
+                float a = pile.yaw + (k + 0.5f) * 360f / pile.parts.Length;
+                Vector3 off = Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0f, 2.7f);
+                LayDown(pile.parts[k], Ground(pile.at + new Vector2(off.x, off.z)), a + 90f + R() * 40f, 0.35f + R() * 0.45f, PileIdBase + i * 10 + k);
             }
-            g.SetActive(true);
         }
 
-        static void MakeBuried(int i, Vector3 ground)
+        /// <summary>The junk itself: leaning sheets, old tyres, a drum and rusty lumps. Only for looks; it doesn't move.</summary>
+        public static void Heap(Transform parent, string name, Vector3 ground, float yaw, uint seed, bool small)
         {
-            var bs = BuriedScrap[i];
-            var spec = PartCatalog.Get(bs.partId);
-            var look = bs.partId == PartIds.EnginePickup ? PartLooks.Make(PartIds.EngineRattler, 0.4f) : PartLooks.Make(bs.partId, 0.4f);
+            Materials();
+            var g = new GameObject(name).transform;
+            g.SetParent(parent, false);
+            g.SetPositionAndRotation(ground, Quaternion.FromToRotation(Vector3.up, Normal(ground)) * Quaternion.Euler(0f, yaw, 0f));
+            uint h = Hash(seed);
+            float R() { h = Hash(h + 1u); return (h % 10000) / 10000f; }
+            float s0 = small ? 0.75f : 1f;
+            for (int k = 0; k < (small ? 3 : 5); k++)
+            {
+                float a = k * (small ? 120f : 72f) + R() * 30f, d = (0.4f + R() * 0.8f) * s0;
+                var s = Prim(g, PrimitiveType.Cube, "Sheet", Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0.35f * s0, d),
+                             new Vector3(1.2f + R() * 0.6f, 0.04f, 0.8f + R() * 0.5f) * s0, sheet, true);
+                s.localRotation = Quaternion.Euler(-30f - R() * 40f, a, R() * 20f);
+            }
+            for (int k = 0; k < (small ? 1 : 3); k++)
+                Prim(g, PrimitiveType.Cylinder, "Old tyre", new Vector3(-1.5f * s0 + k * 0.15f, 0.12f + k * 0.22f, -0.8f + R() * 0.2f), new Vector3(0.75f, 0.11f, 0.75f), tyre, true)
+                    .localRotation = Quaternion.Euler(R() * 10f, 0f, R() * 10f);
+            if (!small || R() > 0.5f)
+                Prim(g, PrimitiveType.Cylinder, "Drum", new Vector3(1.5f * s0, 0.42f, -0.6f), new Vector3(0.58f, 0.43f, 0.58f), drum, true)
+                    .localRotation = Quaternion.Euler(0f, 0f, R() > 0.5f ? 90f : 8f);
+            for (int k = 0; k < (small ? 2 : 4); k++)
+                Prim(g, PrimitiveType.Cube, "Lump", new Vector3(R() * 2f - 1f, 0.12f, R() * 2f - 1f) * s0, new Vector3(0.3f + R() * 0.3f, 0.25f, 0.3f + R() * 0.3f), rust, true)
+                    .localRotation = Quaternion.Euler(R() * 30f, R() * 360f, R() * 30f);
+        }
+
+        static Vector3 Normal(Vector3 p)
+        {
+            const float d = 0.6f;
+            return new Vector3(HeightAt(p - Vector3.right * d) - HeightAt(p + Vector3.right * d), 2f * d, HeightAt(p - Vector3.forward * d) - HeightAt(p + Vector3.forward * d)).normalized;
+        }
+
+        /// <summary>What a part looks like lying about, and for a length of steel its weight and name.</summary>
+        static GameObject LookOf(string partId, float condition, out float steelKg, out string steelName)
+        {
+            steelKg = 0f; steelName = null;
+            return ValleySalvage.IsSteel(partId) ? ValleySalvage.SteelLook(partId, out steelKg, out steelName) : PartLooks.Make(partId, condition);
+        }
+
+        static LoosePart SpawnLook(string partId, float condition, GameObject look, float steelKg, string steelName, Vector3 pos, Quaternion rot, int id)
+        {
+            bool steel = steelName != null;
+            var lp = LoosePart.Spawn(steel ? Offroad.Garage.Scrap.BundleId(Offroad.Garage.MatKind.Steel) : partId, condition, look, pos, rot, id);
+            lp.owner = 0;   // the host's until someone takes it
+            if (steel) { lp.amount = steelKg; lp.label = steelName; lp.Body.mass = steelKg; }
+            return lp;
+        }
+
+        /// <summary>A part lying on the ground, asleep until something touches it. Same place on every PC.</summary>
+        public static LoosePart LayDown(string partId, Vector3 ground, float yaw, float condition, int id)
+        {
+            var look = LookOf(partId, condition, out float kg, out string steel);
+            var spec = steel == null ? PartCatalog.Get(partId) : null;
+            // Wheels lie on their side.
+            Quaternion lie = spec != null && spec.kind == PartKind.Wheel ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
+            Quaternion rot = Quaternion.FromToRotation(Vector3.up, Normal(ground)) * Quaternion.Euler(0f, yaw, 0f) * lie;
+            // Its lowest corner just touches the ground.
+            var b = PartLooks.Bounds(look);
+            float lift = float.MinValue;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 c = rot * (b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+                lift = Mathf.Max(lift, HeightAt(ground + new Vector3(c.x, 0f, c.z)) - (ground.y + c.y));
+            }
+            var lp = SpawnLook(partId, condition, look, kg, steel, ground + Vector3.up * (lift + 0.01f), rot, id);
+            AddTie(lp, b);
+            lp.LieStill();
+            return lp;
+        }
+
+        public static void MakeBuried(string partId, Vector3 ground, float yaw, float tilt, float depth, float grip, float condition, int id)
+        {
+            var look = LookOf(partId, condition, out float kg, out string steel);
             var bounds = PartLooks.Bounds(look);
-            float hgt = Mathf.Max(0.2f, bounds.size.y);
-            Quaternion rot = Quaternion.Euler(bs.tilt, bs.yaw, 0f);
-            Vector3 pos = ground - Vector3.up * (hgt * bs.depth);
-            var lp = LoosePart.Spawn(bs.partId, 0.4f + 0.1f * i, look, pos, rot, BuriedIdBase + i);
-            lp.owner = 0;   // the host's until someone pulls it free
+            float hgt = Mathf.Max(0.12f, bounds.size.y);
+            Quaternion rot = Quaternion.FromToRotation(Vector3.up, Normal(ground)) * Quaternion.Euler(tilt, yaw, 0f);
+            var lp = SpawnLook(partId, condition, look, kg, steel, ground - Vector3.up * (hgt * depth), rot, id);
             var b = lp.gameObject.AddComponent<Offroad.Salvage.BuriedScrap>();
-            b.grip = bs.grip;
+            b.grip = grip;
             b.height = hgt;
             lp.Stuck = true;
             lp.Body.isKinematic = true;
-            // A tie point on its top for a winch hook.
-            var tie = new GameObject("Anchor: " + (spec != null ? spec.name.ToLowerInvariant() : "scrap"));
+            AddTie(lp, bounds, always: true);
+        }
+
+        /// <summary>A tie point on its top for a winch hook, if it is buried or too heavy to carry far.</summary>
+        static void AddTie(LoosePart lp, Bounds bounds, bool always = false)
+        {
+            if (!always && lp.Body.mass < 35f) return;
+            var tie = new GameObject("Anchor: " + (lp.Spec != null ? lp.Spec.name.ToLowerInvariant() : "scrap"));
             tie.transform.SetParent(lp.transform, false);
             var an = tie.AddComponent<WinchAnchor>();
             an.tiePoint = new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
+            an.loose = true;
+            lp.SetTied();
         }
 
         public static float HeightAt(Vector3 p) => DeformableTerrain.At(p) != null ? DeformableTerrain.HeightAt(p) : p.y;
 
-        static Transform Prim(Transform parent, PrimitiveType type, string name, Vector3 pos, Vector3 scale, Material m, bool collide)
+        public static Transform Prim(Transform parent, PrimitiveType type, string name, Vector3 pos, Vector3 scale, Material m, bool collide)
         {
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
@@ -197,6 +234,6 @@ namespace Offroad.Salvage
             return go.transform;
         }
 
-        static uint Hash(uint h) { h ^= h >> 16; h *= 0x7feb352d; h ^= h >> 15; h *= 0x846ca68b; h ^= h >> 16; return h; }
+        public static uint Hash(uint h) { h ^= h >> 16; h *= 0x7feb352d; h ^= h >> 15; h *= 0x846ca68b; h ^= h >> 16; return h; }
     }
 }

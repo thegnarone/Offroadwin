@@ -173,6 +173,7 @@ namespace Offroad.Salvage
             if (Carrying != null) { PutDown(); return true; }
             if (aimPart == null) return false;
             var buried = aimPart.GetComponent<BuriedScrap>();
+            if (buried != null && buried.DugOut) { buried.Free(LocalPlayer()); return true; }
             if (buried != null && buried.Stuck) { Notice.Show($"It's stuck in the ground: needs about {buried.Breakout / 1000f:0.0} kN of pull. Hook a winch to it, or dig round it (T)"); return true; }
             if (aimPart.StrappedTo != null) { Notice.Show($"It's strapped down: hold {Hold} to undo the straps"); return true; }
             if (aimPart.Remote && aimPart.HeldBy >= 0) return true;

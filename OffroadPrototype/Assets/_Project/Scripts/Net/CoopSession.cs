@@ -869,9 +869,25 @@ namespace Offroad.Net
                 for (float t = 0f; t < 2f; t += Time.fixedDeltaTime) { wheel.Carry(to, Quaternion.identity, Time.fixedDeltaTime); yield return new WaitForFixedUpdate(); }
                 wheel.Drop();
             }
-            else yield return new WaitForSeconds(3.2f);
+            else
+            {
+                // The joiner takes a loose part lying in the valley and frees a buried one: the host should see both move.
+                var found = PartById(Salvage.ValleySalvage.IdBase);
+                var sunk = Salvage.LoosePart.All.Find(p => p.Stuck && p.id > Salvage.ValleySalvage.IdBase);
+                if (role == "join" && found != null && sunk != null)
+                {
+                    sunk.GetComponent<Salvage.BuriedScrap>().Free(myId);
+                    found.PickUp(myId);
+                    Vector3 to = found.Centre + Vector3.right * 3f + Vector3.up * 0.6f;
+                    for (float t = 0f; t < 2f; t += Time.fixedDeltaTime) { found.Carry(to, Quaternion.identity, Time.fixedDeltaTime); yield return new WaitForFixedUpdate(); }
+                    found.Drop();
+                    yield return new WaitForSeconds(1.2f);
+                }
+                else yield return new WaitForSeconds(3.2f);
+            }
             yield return new WaitForSeconds(1.5f);
-            foreach (var lp in Salvage.LoosePart.All)
+            Debug.Log($"[NetTest] {role}: {Salvage.LoosePart.All.Count} loose parts, {Salvage.LoosePart.All.FindAll(p => p.Stuck).Count} stuck, {Salvage.LoosePart.All.FindAll(p => p.Untouched).Count} untouched");
+            foreach (var lp in Salvage.LoosePart.All.FindAll(p => !p.Untouched && !p.Stuck))
                 Debug.Log($"[NetTest] {role}: loose part {lp.id} {lp.Spec?.name} at ({lp.Centre.x:0.0}, {lp.Centre.y:0.0}, {lp.Centre.z:0.0}) owner {lp.owner} {(lp.Remote ? "shown" : "simulated")}");
             if (wreck != null) Debug.Log($"[NetTest] {role}: wreck wheel 0 {(wreck.points[0].Removed ? "is off" : "still on")}");
             if (role == "host" && wheel != null)
