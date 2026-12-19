@@ -384,6 +384,9 @@ namespace Offroad.World
                 var s = Offroad.Salvage.ValleySalvage.Spots[i];
                 MapPoints.AddTeleport("Valley: salvage", $"Leg {s.leg + 1}: {s.name}", s.x - 9f, s.z, E);
             }
+            foreach (var s in Offroad.Salvage.ScrapSites.All)
+                if (s.kind != Offroad.Salvage.ScrapSites.Kind.Crate)
+                    MapPoints.AddTeleport("Salvage: wrecks and dumps", s.at.x < 1000f ? $"Near town: {s.name.Replace("Wreck: ", "")}" : $"Leg {ValleyLayout.LegAt(s.at.x) + 1}: {s.name.Replace("Wreck: ", "")}", s.at.x - 8f, s.at.y, E);
             MapPoints.AddTeleport("Proving ground", "Proving ground (the old sandbox, beside town)", 500f, 500f, S);
         }
 

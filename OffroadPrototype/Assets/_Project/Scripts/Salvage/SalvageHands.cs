@@ -85,8 +85,10 @@ namespace Offroad.Salvage
             if (aimWreck != null && aimPoint >= 0)
             {
                 working = true;
+                var wrecked = aimWreck.points[aimPoint];
                 var lp = aimWreck.Work(aimPoint, -1, dt, BoltTuning.Speed(HandTool.Wrench));
-                if (lp != null) Notice.Show($"{lp.Spec?.name} is off ({VehiclePart.Describe(lp.condition)}). E to pick it up.");
+                if (lp != null && wrecked.title != null) Notice.Show(wrecked.after < 0 ? $"It's open: {lp.Spec?.name} ({VehiclePart.Describe(lp.condition)})" : $"{lp.Spec?.name}: E to pick it up.");
+                else if (lp != null) Notice.Show($"{lp.Spec?.name} is off ({VehiclePart.Describe(lp.condition)}). E to pick it up.");
             }
             else if (aimPart != null && aimPart.HeldBy < 0)
             {
@@ -154,7 +156,7 @@ namespace Offroad.Salvage
             foreach (var w in Wreck.All)
                 for (int i = 0; i < w.points.Count; i++)
                 {
-                    if (w.points[i].Removed) continue;
+                    if (!w.Ready(i)) continue;
                     float s = Score(w.WorldPoint(i));
                     if (s < best) { best = s; aimWreck = w; aimPoint = i; }
                 }
@@ -246,7 +248,7 @@ namespace Offroad.Salvage
             {
                 var pt = aimWreck.points[aimPoint];
                 var spec = PartCatalog.Get(pt.partId);
-                text = $"{spec?.name}  ({VehiclePart.Describe(pt.condition)})\nHold {Hold}: unbolt it";
+                text = pt.title != null ? $"{pt.title}\nHold {Hold}: {pt.verb}" : $"{spec?.name}  ({VehiclePart.Describe(pt.condition)})\nHold {Hold}: unbolt it";
                 bar = pt.progress;
                 if (cam != null) Nuts(cam, aimWreck.WorldPoint(aimPoint), pt.progress);
             }
@@ -257,6 +259,7 @@ namespace Offroad.Salvage
                 string what = aimPart.StrappedTo != null ? $"Strapped down.   Hold {Hold}: undo the straps"
                             : under != null ? $"{Use}  pick it up.   Hold {Hold}: strap it down to the {under.displayName}"
                             : aimPart.IsBundle ? $"{Use}  pick it up.   Take it to the PARTS IN pad to add it to your stock"
+                            : Junk.Is(aimPart.partId) ? $"{Use}  pick it up.   Grinder: {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition)}.   PARTS IN pad: broken up by hand for less"
                             : $"{Use}  pick it up.   PARTS IN pad: into your bin.   Grinder: break it down for materials";
                 text = $"{spec?.name}  ({aimPart.Describe})\n{what}";
                 var stuck = aimPart.GetComponent<BuriedScrap>();

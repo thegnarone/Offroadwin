@@ -714,7 +714,7 @@ namespace Offroad.Garage
             {
                 Vector3 at = dTool == DrawTool.Axle ? new Vector3(0f, 0f, hoverPt.z) : hoverPt;
                 drawLook.transform.SetPositionAndRotation(ToWorld(at), onLift.transform.rotation);
-                foreach (var rr in drawLook.GetComponentsInChildren<Renderer>()) { rr.sharedMaterial = mat; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
+                foreach (var rr in drawLook.GetComponentsInChildren<Renderer>()) { var all = rr.sharedMaterials; System.Array.Fill(all, mat); rr.sharedMaterials = all; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
             }
         }
 

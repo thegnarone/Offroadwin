@@ -175,7 +175,10 @@ namespace Offroad.Vehicle.Parts
 
         // ------------------------------------------------------------------ helpers
 
-        void LateUpdate()
+        void LateUpdate() => Pose();
+
+        /// <summary>Put every piece where the wheels are now.</summary>
+        public void Pose()
         {
             for (int i = 0; i < steps.Count; i++) steps[i]();
         }

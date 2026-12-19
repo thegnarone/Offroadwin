@@ -55,6 +55,7 @@ namespace Offroad.Garage
         public static (MatKind mat, float share)[] MadeOf(PartSpec s)
         {
             if (s == null) return new (MatKind, float)[0];
+            if (s.made != null) return s.made;
             if (s.id == PartIds.Counterweight) return new[] { (MatKind.Rock, 0.9f), (MatKind.Steel, 0.1f) };
             switch (s.kind)
             {
@@ -82,6 +83,9 @@ namespace Offroad.Garage
                 if (total * share >= 0.5f) list.Add((m, total * share));
             return list;
         }
+
+        /// <summary>"12 kg steel, 3 kg copper": what grinding it gives.</summary>
+        public static string YieldText(PartSpec s, float condition) => string.Join(", ", Yield(s, condition).Select(y => $"{y.kg:0} kg {MaterialStock.Name(y.mat).ToLowerInvariant()}"));
 
         /// <summary>Splits an amount into bundles of at most MaxBundleKg, as even as possible.</summary>
         public static List<float> Bundles(float kg)

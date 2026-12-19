@@ -89,7 +89,7 @@ namespace Offroad.Salvage
                 if (float.IsNaN(at.y)) continue;
                 uint h = ScrapPiles.Hash((uint)(i * 6151 + 91));
                 float R() { h = ScrapPiles.Hash(h + 1u); return (h % 10000) / 10000f; }
-                ScrapPiles.Heap(root, s.name, at, R() * 360f, (uint)(i * 7919 + 4001), small: true);
+                Heaps.Make(s.name, at, R() * 360f, 10 + i, Junk.Themes[(i + s.leg) % Junk.Themes.Length], 6 + i % 3).SetParent(root, true);
                 Marker(at + new Vector3(1.2f, 0f, 1.2f), R() * 360f);
 
                 int pool = Mathf.Min(s.leg, Pools.Length - 1), count = 3 + (i % 2);

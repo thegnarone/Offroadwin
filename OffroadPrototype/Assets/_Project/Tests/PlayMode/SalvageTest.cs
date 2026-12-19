@@ -37,7 +37,9 @@ namespace Offroad.Tests
             var wreck = Wreck.Pickup;
             Assert.That(wreck.GetComponentsInChildren<PickupTruck>(true).Length, Is.EqualTo(0), "the wreck doesn't drive");
             Assert.That(wreck.GetComponentsInChildren<Rigidbody>(true).Length, Is.EqualTo(0));
-            Assert.That(wreck.points.Count, Is.EqualTo(5), "four wheels and an engine to take");
+            Assert.That(wreck.points.Take(4).All(p => p.partId == PartIds.WheelPickup), Is.True, "four wheels to take");
+            Assert.That(wreck.points[4].partId, Is.EqualTo(PartIds.EnginePickup), "and an engine");
+            Assert.That(wreck.points.Count, Is.GreaterThan(5), "and its hood and doors");
             var cam = Camera.main;
             var chase = cam.GetComponent<ChaseCamera>();
             if (chase != null) chase.enabled = false;

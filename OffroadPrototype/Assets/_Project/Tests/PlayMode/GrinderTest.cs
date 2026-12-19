@@ -39,6 +39,8 @@ namespace Offroad.Tests
             yield return ShotFrom(cam, "grinder", view, gr.Hopper);
 
             Wreck.EnsureAll();
+            // Steel beams lie in the heaps already: only what the grinder makes counts here.
+            var already = new System.Collections.Generic.HashSet<LoosePart>(LoosePart.All);
             var wreck = Wreck.Pickup;
             float perPart = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut;
             var wheel = wreck.Work(0, -1, perPart + 0.1f, 1f);
@@ -51,7 +53,7 @@ namespace Offroad.Tests
             Assert.That(gr.Grinding, Is.EqualTo(wheel), "the grinder takes the wheel");
             yield return Fixed(Grinder.GrindSeconds + 0.5f);
             Assert.That(wheel == null, Is.True, "the wheel is gone");
-            var bundles = LoosePart.All.Where(p => p.IsBundle).ToList();
+            var bundles = LoosePart.All.Where(p => p.IsBundle && !already.Contains(p)).ToList();
             Debug.Log("[Grinder] wheel gave: " + string.Join(", ", bundles.Select(b => b.Spec.name)));
             Assert.That(bundles.Any(b => b.partId == Scrap.BundleId(MatKind.Rubber)), "rubber");
             Assert.That(bundles.Any(b => b.partId == Scrap.BundleId(MatKind.Steel)), "steel");
@@ -65,7 +67,7 @@ namespace Offroad.Tests
             yield return ShotFrom(cam, "grinder_grinding", view, gr.Hopper, settle: 3);
             yield return Fixed(Grinder.GrindSeconds);
             Assert.That(engine == null, Is.True, "the engine is gone");
-            bundles = LoosePart.All.Where(p => p.IsBundle).ToList();
+            bundles = LoosePart.All.Where(p => p.IsBundle && !already.Contains(p)).ToList();
             Debug.Log("[Grinder] all bundles: " + string.Join(", ", bundles.Select(b => b.Spec.name)) + "   stock: " + MaterialStock.Summary());
             Assert.That(bundles.Any(b => b.partId == Scrap.BundleId(MatKind.Copper)), "copper from the engine");
             Assert.That(MaterialStock.Kg(MatKind.Aluminium), Is.EqualTo(engineKg * 0.2f * Scrap.Recovery(cond)).Within(0.5f), "aluminium straight to stock");
@@ -83,7 +85,7 @@ namespace Offroad.Tests
             float after = MaterialStock.Kg(MatKind.Steel) + MaterialStock.Kg(MatKind.Rubber) + MaterialStock.Kg(MatKind.Copper);
             Debug.Log($"[Grinder] stock after the pad: {MaterialStock.Summary()}");
             Assert.That(after - before, Is.EqualTo(bundled).Within(0.5f), "every bundle went into stock");
-            Assert.That(LoosePart.All.Count(p => p.IsBundle), Is.EqualTo(0));
+            Assert.That(LoosePart.All.Count(p => p.IsBundle && !already.Contains(p)), Is.EqualTo(0));
         }
 
         static void Put(LoosePart lp, Vector3 at)

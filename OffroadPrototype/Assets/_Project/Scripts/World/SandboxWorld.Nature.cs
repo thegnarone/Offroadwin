@@ -122,6 +122,7 @@ namespace Offroad.World
                 if (Mathf.Abs(x - cx) < (cx == ValleyLayout.Ford1X ? 100f : 45f) && Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 160f) return false;
             foreach (var s in Offroad.Salvage.ValleySalvage.Spots)
                 if (Mathf.Abs(s.x - x) < 9f + room && Mathf.Abs(s.z - z) < 9f + room) return false;
+            if (Offroad.Salvage.ScrapSites.Near(x, z, room)) return false;
             bool By(Vector2 p, float d) => (x - p.x) * (x - p.x) + (z - p.y) * (z - p.y) < (d + room) * (d + room);
             if (By(ValleyLayout.QuarryPit, 45f) || By(ValleyLayout.Plane, 45f) || By(ValleyLayout.Lookout, 34f) || By(ValleyLayout.Goal, 65f)) return false;
             return !By(new Vector2(ValleyLayout.Gap2X + 45f, ValleyLayout.RiverZ(ValleyLayout.Gap2X) - 75f), 25f);

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Offroad.Vehicle.Parts
 {
-    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material, Tube }
+    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material, Tube, Junk }
 
     public static class PartIds
     {
@@ -122,6 +122,8 @@ namespace Offroad.Vehicle.Parts
         public SpringStats springs;
         /// <summary>Short words for the parts bin: the trade-off at a glance.</summary>
         public string blurb = "";
+        /// <summary>What it is made of, as shares of its weight (scrap items; parts go by their kind, see Garage.Scrap).</summary>
+        public (Offroad.Garage.MatKind mat, float share)[] made;
         public Action<PartBuild> build;
     }
 
@@ -250,6 +252,7 @@ namespace Offroad.Vehicle.Parts
             FillSwaps();
             FillTrailer();
             FillScrapBuild();
+            foreach (var junk in Offroad.Salvage.Junk.Specs()) Add(junk);
         }
 
         /// <summary>Parts that swap into the micro truck's slots in the garage. Each one trades something away.</summary>

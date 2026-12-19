@@ -145,13 +145,19 @@ namespace Offroad.Vehicle.Parts
             b.Box("FuelTank", new Vector3(-0.15f, y - 0.06f, -0.95f), new Vector3(0.5f, 0.2f, 0.4f), PartMaterials.Metal);
         }
 
+        /// <summary>The same engine you carried home, sitting in the vehicle.</summary>
+        static void EngineLook(PartBuild b, Vector3 at)
+        {
+            var g = Offroad.Salvage.PartLooks.Make(b.spec.id);
+            foreach (var c in g.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
+            g.transform.SetParent(b.part, false);
+            g.transform.localPosition = at;
+        }
+
         public static void MicroEngine(PartBuild b)
         {
             // Engine and gearbox sit low under the seat, behind the front wheels.
-            b.Box("Block", new Vector3(0f, 0f, 0f), new Vector3(0.42f, 0.34f, 0.42f), PartMaterials.Metal);
-            b.Box("Head", new Vector3(0f, 0.16f, 0f), new Vector3(0.36f, 0.08f, 0.38f), PartMaterials.Black);
-            b.Box("Gearbox", new Vector3(0f, -0.05f, -0.36f), new Vector3(0.26f, 0.22f, 0.34f), PartMaterials.Metal);
-            b.Box("TransferCase", new Vector3(0.05f, -0.09f, -0.6f), new Vector3(0.2f, 0.16f, 0.16f), PartMaterials.Metal);
+            EngineLook(b, new Vector3(0f, -0.2f, 0.12f));
             // Exhaust runs back along the right rail to a muffler under the bed.
             b.Box("Exhaust", new Vector3(0.3f, -0.08f, -0.7f), new Vector3(0.05f, 0.05f, 1.0f), PartMaterials.Rust);
             b.Cylinder("Muffler", new Vector3(0.3f, -0.04f, -1.35f), new Vector3(0.18f, 0.2f, 0.18f), PartMaterials.Rust, new Vector3(90f, 0f, 0f));
@@ -239,10 +245,9 @@ namespace Offroad.Vehicle.Parts
 
         public static void RattlerEngine(PartBuild b)
         {
-            MicroEngine(b);
-            // Bigger block with a fat air cleaner on top: you can tell it's not the stock 660.
-            b.Box("Block4", new Vector3(0f, 0.02f, 0.03f), new Vector3(0.46f, 0.36f, 0.48f), PartMaterials.Rust);
-            b.Cylinder("AirCleaner", new Vector3(0f, 0.27f, 0.02f), new Vector3(0.3f, 0.08f, 0.3f), PartMaterials.Steel);
+            EngineLook(b, new Vector3(0f, -0.22f, 0.08f));
+            b.Box("Exhaust", new Vector3(0.3f, -0.08f, -0.7f), new Vector3(0.05f, 0.05f, 1.0f), PartMaterials.Rust);
+            b.Cylinder("Muffler", new Vector3(0.3f, -0.04f, -1.35f), new Vector3(0.18f, 0.2f, 0.18f), PartMaterials.Rust, new Vector3(90f, 0f, 0f));
         }
 
         public static void Counterweight(PartBuild b)

@@ -16,7 +16,7 @@ namespace Offroad.Salvage
     /// Every PC builds the same wreck in the same place with the same part wear, so co-op only has to say
     /// which parts are gone.
     /// </summary>
-    public class Wreck : MonoBehaviour
+    public partial class Wreck : MonoBehaviour
     {
         public static readonly List<Wreck> All = new List<Wreck>();
         /// <summary>A part came off here (co-op tells the others).</summary>
@@ -36,9 +36,17 @@ namespace Offroad.Salvage
             /// <summary>Its loose look is made fresh from the part (scrap piles), not copied from `look`.</summary>
             public bool freshLook;
             public bool Removed => progress <= 0f;
+            /// <summary>What to call it and what you do to it, when it isn't a bolted-on part (a crate's lid).</summary>
+            public string title, verb;
+            /// <summary>Only once this other point is off (-1 = any time).</summary>
+            public int after = -1;
+            /// <summary>It comes out of the top, not off the side.</summary>
+            public bool above;
         }
 
         public readonly List<Point> points = new List<Point>();
+        /// <summary>It can come off now.</summary>
+        public bool Ready(int i) => !points[i].Removed && (points[i].after < 0 || points[points[i].after].Removed);
         public int index;
         Transform hood;
 
@@ -61,8 +69,10 @@ namespace Offroad.Salvage
                     if (GameObject.Find(Sites[i].name) != null) continue;
                     Make(src, i);
                 }
+            if (DeformableTerrain.At(new Vector3(500f, 0f, 500f)) != null) EnsureSites(src != null && src.GetComponent<PickupTruck>() != null ? src : null);
             // Scrap piles and buried junk all over the map (after the pickup, so it stays wreck 0).
             ScrapPiles.EnsureAll();
+            if (DeformableTerrain.At(new Vector3(500f, 0f, 500f)) != null) ScrapSites.EnsureLoose();
         }
 
         /// <summary>The full-size pickup wreck by the east road (not a scrap pile).</summary>
@@ -71,12 +81,26 @@ namespace Offroad.Salvage
         static Wreck Make(GameObject src, int i)
         {
             var site = Sites[i];
+            var w = CopyPickup(src, i, 0);
+            var g = w.gameObject;
+            g.name = site.name;
+            // Sit it in the ditch: tipped nose-down and leaning, low on the ground.
+            Vector3 p = site.spot;
+            p.y = DeformableTerrain.At(p) != null ? DeformableTerrain.HeightAt(p) : 10f;
+            g.transform.SetPositionAndRotation(p + Vector3.up * 0.04f, Quaternion.Euler(site.pitch, site.yaw, site.roll));
+            g.SetActive(true);
+            return w;
+        }
+
+        /// <summary>A dead copy of the scene's pickup, switched off and not yet put anywhere.</summary>
+        static Wreck CopyPickup(GameObject src, int i, int variant)
+        {
             // Copy while the original is switched off, so none of the copy's driving scripts ever wake up.
             bool was = src.activeSelf;
             src.SetActive(false);
             var g = Instantiate(src);
             src.SetActive(was);
-            g.name = site.name;
+            g.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
 
             // The wheels' looks, before the scripts that know them go.
             var wheels = new List<(Transform look, RaycastWheel rw)>();
@@ -89,19 +113,11 @@ namespace Offroad.Salvage
                 wheelInfo.Add((look, hub, Mathf.Sign(hub.x == 0f ? 1f : hub.x), rw.radius));
             }
 
-            foreach (var mb in g.GetComponentsInChildren<MonoBehaviour>(true)) DestroyImmediate(mb);
-            foreach (var j in g.GetComponentsInChildren<Joint>(true)) DestroyImmediate(j);
-            foreach (var rb in g.GetComponentsInChildren<Rigidbody>(true)) DestroyImmediate(rb);
-            foreach (var lr in g.GetComponentsInChildren<LineRenderer>(true)) DestroyImmediate(lr);
+            Strip(g);
 
             var w = g.AddComponent<Wreck>();
             w.index = i;
-            w.Rust(g);
-
-            // Sit it in the ditch: tipped nose-down and leaning, low on the ground.
-            Vector3 p = site.spot;
-            p.y = DeformableTerrain.At(p) != null ? DeformableTerrain.HeightAt(p) : 10f;
-            g.transform.SetPositionAndRotation(p + Vector3.up * 0.04f, Quaternion.Euler(site.pitch, site.yaw, site.roll));
+            w.Rust(g, variant);
 
             // What comes off: four wheels and the engine.
             int k = 0;
@@ -125,7 +141,15 @@ namespace Offroad.Salvage
                 local = new Vector3(0f, Mathf.Max(engineAt.y, 0.9f) + 0.25f, engineAt.z),
                 look = null,
             });
-            g.SetActive(true);
+            // The hood and doors are sheet steel: worth having too. (The hood once the engine's out from under it.)
+            if (w.hood != null) w.points.Add(new Point { partId = Junk.Hood, condition = Wear(i, k++), local = new Vector3(0f, 1.15f, 1.6f), look = w.hood, freshLook = true, after = 4 });
+            foreach (var name in new[] { "DoorFL", "DoorFR", "DoorRL", "DoorRR" })
+            {
+                var d = Find(g.transform, name);
+                if (d == null) continue;
+                var b = PartLooks.Bounds(d.gameObject);
+                w.points.Add(new Point { partId = Junk.Door, condition = Wear(i, k++), local = g.transform.InverseTransformPoint(d.TransformPoint(b.center)), look = d, freshLook = true });
+            }
             return w;
         }
 
@@ -145,11 +169,11 @@ namespace Offroad.Salvage
         }
 
         /// <summary>Paint goes to rust and faded primer; glass goes grimy.</summary>
-        void Rust(GameObject g)
+        void Rust(GameObject g, int variant)
         {
             var sh = Shader.Find("HDRP/Lit"); if (sh == null) sh = Shader.Find("Standard");
             var rust = new Material(sh) { name = "Rust" };
-            rust.SetColor("_BaseColor", new Color(0.42f, 0.24f, 0.14f));
+            rust.SetColor("_BaseColor", variant == 0 ? new Color(0.42f, 0.24f, 0.14f) : Color.Lerp(new Color(0.42f, 0.24f, 0.14f), Offroad.Salvage.Junk.Painted(variant).GetColor("_BaseColor"), 0.65f));
             rust.SetFloat("_Smoothness", 0.12f);
             rust.SetFloat("_Metallic", 0.2f);
             var grime = new Material(sh) { name = "Grimy glass" };
@@ -178,7 +202,7 @@ namespace Offroad.Salvage
         public LoosePart Work(int i, int direction, float seconds, float speed)
         {
             var pt = points[i];
-            if (pt.Removed) return null;
+            if (!Ready(i)) return null;
             if (pt.partId == PartIds.EnginePickup && hood != null) hood.localRotation = Quaternion.Euler(-55f, 0f, 0f);
             float rate = speed / Mathf.Max(0.01f, Offroad.Garage.BoltTuning.NutsPerPart * Offroad.Garage.BoltTuning.SecondsPerNut);
             pt.progress = Mathf.Clamp01(pt.progress + direction * rate * seconds);
@@ -198,10 +222,11 @@ namespace Offroad.Salvage
             Quaternion rot;
             if (pt.freshLook)
             {
-                look = PartLooks.Make(pt.partId, pt.condition);
+                look = PartLooks.Make(pt.partId, pt.condition, index);
                 Vector3 from = pt.look != null ? pt.look.position : WorldPoint(i);
                 Vector3 side = WorldPoint(i) - transform.position; side.y = 0f;
                 at = from + (side.sqrMagnitude > 0.01f ? side.normalized : transform.right) * 0.6f + Vector3.up * 0.25f;
+                if (pt.above) { var b = PartLooks.Bounds(look); at = transform.position + Vector3.up * (pt.after < 0 ? 0.95f : 0.1f) - new Vector3(b.center.x, 0f, b.center.z); }
                 rot = Quaternion.Euler(0f, transform.eulerAngles.y + 30f * i, 0f);
                 if (pt.look != null) pt.look.gameObject.SetActive(false);
             }

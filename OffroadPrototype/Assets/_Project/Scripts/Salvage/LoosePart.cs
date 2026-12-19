@@ -86,7 +86,9 @@ namespace Offroad.Salvage
             lp.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             lp.Body.linearDamping = 0.05f;
             lp.Body.angularDamping = 0.3f;
+            lp.Body.maxDepenetrationVelocity = 1.2f;   // things packed together ease apart instead of springing
             lp.localBounds = LocalBounds(look);
+            ItemMesh.HideFarAway(look, 0.006f);
             return lp;
         }
 
@@ -319,7 +321,9 @@ namespace Offroad.Salvage
         {
             if (Body == null) return;
             // Half buried: it doesn't move until something pulls it free (BuriedScrap).
-            if (Stuck) { Body.isKinematic = true; return; }
+            if (Stuck) { if (!Body.isKinematic) Body.isKinematic = true; return; }
+            // Lying where the map put it, asleep: nothing to do. (There are hundreds of these.)
+            if (untouched && !hasNet && HeldBy < 0 && StrappedTo == null && Body.IsSleeping()) return;
             // Strapped to a truck another PC moves (or one up on the lift): ride along exactly.
             if (StrappedTo != null && (StrappedTo.Remote || StrappedTo.Body.isKinematic))
             {
@@ -370,6 +374,17 @@ namespace Offroad.Salvage
             {
                 Offroad.Garage.MaterialStock.Add(mat.Value, amount);
                 Notice.Show($"+{amount:0} kg {Offroad.Garage.MaterialStock.Name(mat.Value).ToLowerInvariant()} in your stock ({Offroad.Garage.MaterialStock.Kg(mat.Value):0} kg)");
+            }
+            else if (Junk.Is(partId))
+            {
+                // Broken up by hand: some of it is wasted (the grinder gets it all).
+                var got = new List<string>();
+                foreach (var (m, kg) in Offroad.Garage.Scrap.Yield(Spec, condition))
+                {
+                    Offroad.Garage.MaterialStock.Add(m, kg * Junk.ByHand);
+                    got.Add($"+{kg * Junk.ByHand:0.#} kg {Offroad.Garage.MaterialStock.Name(m).ToLowerInvariant()}");
+                }
+                Notice.Show($"{Spec?.name} broken up by hand: {string.Join(", ", got)}. (The grinder gets more out of it.)");
             }
             else
             {

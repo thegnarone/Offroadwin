@@ -8,8 +8,8 @@ using UnityEngine;
 namespace Offroad.Salvage
 {
     /// <summary>
-    /// Junk all over the map. Scrap piles are heaps of rusty sheet, old tyres and drums with useful parts
-    /// lying loose round them: pick them up and carry them off. Buried scrap is
+    /// Junk all over the map. Scrap piles are heaps of real things (sheet steel, tyres,
+    /// drums, car doors, farm junk: Heaps) with useful parts lying round them: pick any of it up and carry it off. Buried scrap is
     /// stuck half in the ground: hook a winch or a rope to it and pull, and it only comes free with enough
     /// pull (BuriedScrap). Between them they hold everything a first home-made buggy needs.
     ///
@@ -23,21 +23,23 @@ namespace Offroad.Salvage
             public Vector2 at;
             public float yaw;
             public string[] parts;
+            /// <summary>Which sort of scrap the heap is (Junk.Themes).</summary>
+            public int theme;
         }
 
         public static readonly Pile[] Piles =
         {
-            new Pile { name = "Scrap pile: by the town road", at = new Vector2(603f, 468f), yaw = 20f,
+            new Pile { name = "Scrap pile: by the town road", at = new Vector2(603f, 468f), yaw = 20f, theme = 0,
                        parts = new[] { PartIds.MicroRearAxle, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.BucketSeat, PartIds.Driveshaft } },
-            new Pile { name = "Scrap pile: north of the hub", at = new Vector2(482f, 622f), yaw = -35f,
+            new Pile { name = "Scrap pile: north of the hub", at = new Vector2(482f, 622f), yaw = -35f, theme = 1,
                        parts = new[] { PartIds.MicroFrontAxle, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.SpringsStock } },
-            new Pile { name = "Scrap pile: east road", at = new Vector2(778f, 468f), yaw = 70f,
+            new Pile { name = "Scrap pile: east road", at = new Vector2(778f, 468f), yaw = 70f, theme = 0,
                        parts = new[] { PartIds.MicroRearAxle, PartIds.MicroEngine, PartIds.SpringsStock } },
-            new Pile { name = "Scrap pile: by the jump park", at = new Vector2(520f, 862f), yaw = 5f,
+            new Pile { name = "Scrap pile: by the jump park", at = new Vector2(520f, 862f), yaw = 5f, theme = 2,
                        parts = new[] { PartIds.WheelAllTerrain, PartIds.WheelAllTerrain, PartIds.BucketSeat } },
-            new Pile { name = "Scrap pile: south of the hub", at = new Vector2(472f, 300f), yaw = 140f,
+            new Pile { name = "Scrap pile: south of the hub", at = new Vector2(472f, 300f), yaw = 140f, theme = 3,
                        parts = new[] { PartIds.Driveshaft, PartIds.MicroFrontAxle, PartIds.SpringsHeavy } },
-            new Pile { name = "Scrap pile: under the hill", at = new Vector2(150f, 862f), yaw = -80f,
+            new Pile { name = "Scrap pile: under the hill", at = new Vector2(150f, 862f), yaw = -80f, theme = 1,
                        parts = new[] { PartIds.WheelMud, PartIds.WheelMud, PartIds.MicroRearAxle } },
         };
 
@@ -64,8 +66,6 @@ namespace Offroad.Salvage
 
         /// <summary>Loose-part ids of the buried scrap (fixed, so every PC agrees).</summary>
         public const int BuriedIdBase = 950001, PileIdBase = 955000;
-
-        static Material rust, sheet, drum, tyre;
 
         public static void EnsureAll()
         {
@@ -97,21 +97,12 @@ namespace Offroad.Salvage
             return p;
         }
 
-        static void Materials()
-        {
-            if (rust != null) return;
-            rust = PartMaterials.Rust;
-            sheet = Offroad.World.Surfaces.Worn("Scrap sheet", new Color(0.45f, 0.3f, 0.2f), 0.15f, 0.3f, Offroad.World.Surfaces.Bump.Grime, 1f);
-            drum = Offroad.World.Surfaces.Worn("Scrap drum", new Color(0.2f, 0.32f, 0.42f), 0.25f, 0.3f, Offroad.World.Surfaces.Bump.Grime, 0.8f);
-            tyre = PartMaterials.Rubber;
-        }
-
         static void MakePile(int i, Vector3 ground)
         {
             var pile = Piles[i];
             uint h = Hash((uint)(i * 7919 + 17));
             float R() { h = Hash(h + 1u); return (h % 10000) / 10000f; }
-            Heap(null, pile.name, ground, pile.yaw, (uint)(i * 7919 + 17), small: false);
+            Heaps.Make(pile.name, ground, pile.yaw, i, Junk.Themes[pile.theme], 12);
             // The useful parts lie loose round the edge of the heap: pick them up.
             for (int k = 0; k < pile.parts.Length; k++)
             {
@@ -121,48 +112,13 @@ namespace Offroad.Salvage
             }
         }
 
-        /// <summary>The junk itself: leaning sheets, old tyres, a drum and rusty lumps. Only for looks; it doesn't move.</summary>
-        public static void Heap(Transform parent, string name, Vector3 ground, float yaw, uint seed, bool small)
-        {
-            Materials();
-            var g = new GameObject(name).transform;
-            g.SetParent(parent, false);
-            g.SetPositionAndRotation(ground, Quaternion.FromToRotation(Vector3.up, Normal(ground)) * Quaternion.Euler(0f, yaw, 0f));
-            uint h = Hash(seed);
-            float R() { h = Hash(h + 1u); return (h % 10000) / 10000f; }
-            float s0 = small ? 0.75f : 1f;
-            for (int k = 0; k < (small ? 3 : 5); k++)
-            {
-                float a = k * (small ? 120f : 72f) + R() * 30f, d = (0.4f + R() * 0.8f) * s0;
-                var s = Prim(g, PrimitiveType.Cube, "Sheet", Quaternion.Euler(0f, a, 0f) * new Vector3(0f, 0.35f * s0, d),
-                             new Vector3(1.2f + R() * 0.6f, 0.04f, 0.8f + R() * 0.5f) * s0, sheet, true);
-                s.localRotation = Quaternion.Euler(-30f - R() * 40f, a, R() * 20f);
-            }
-            for (int k = 0; k < (small ? 1 : 3); k++)
-                Prim(g, PrimitiveType.Cylinder, "Old tyre", new Vector3(-1.5f * s0 + k * 0.15f, 0.12f + k * 0.22f, -0.8f + R() * 0.2f), new Vector3(0.75f, 0.11f, 0.75f), tyre, true)
-                    .localRotation = Quaternion.Euler(R() * 10f, 0f, R() * 10f);
-            if (!small || R() > 0.5f)
-                Prim(g, PrimitiveType.Cylinder, "Drum", new Vector3(1.5f * s0, 0.42f, -0.6f), new Vector3(0.58f, 0.43f, 0.58f), drum, true)
-                    .localRotation = Quaternion.Euler(0f, 0f, R() > 0.5f ? 90f : 8f);
-            for (int k = 0; k < (small ? 2 : 4); k++)
-                Prim(g, PrimitiveType.Cube, "Lump", new Vector3(R() * 2f - 1f, 0.12f, R() * 2f - 1f) * s0, new Vector3(0.3f + R() * 0.3f, 0.25f, 0.3f + R() * 0.3f), rust, true)
-                    .localRotation = Quaternion.Euler(R() * 30f, R() * 360f, R() * 30f);
-        }
-
-        static Vector3 Normal(Vector3 p)
+        public static Vector3 Normal(Vector3 p)
         {
             const float d = 0.6f;
             return new Vector3(HeightAt(p - Vector3.right * d) - HeightAt(p + Vector3.right * d), 2f * d, HeightAt(p - Vector3.forward * d) - HeightAt(p + Vector3.forward * d)).normalized;
         }
 
-        /// <summary>What a part looks like lying about, and for a length of steel its weight and name.</summary>
-        static GameObject LookOf(string partId, float condition, out float steelKg, out string steelName)
-        {
-            steelKg = 0f; steelName = null;
-            return ValleySalvage.IsSteel(partId) ? ValleySalvage.SteelLook(partId, out steelKg, out steelName) : PartLooks.Make(partId, condition);
-        }
-
-        static LoosePart SpawnLook(string partId, float condition, GameObject look, float steelKg, string steelName, Vector3 pos, Quaternion rot, int id)
+        internal static LoosePart SpawnLook(string partId, float condition, GameObject look, float steelKg, string steelName, Vector3 pos, Quaternion rot, int id)
         {
             bool steel = steelName != null;
             var lp = LoosePart.Spawn(steel ? Offroad.Garage.Scrap.BundleId(Offroad.Garage.MatKind.Steel) : partId, condition, look, pos, rot, id);
@@ -174,7 +130,7 @@ namespace Offroad.Salvage
         /// <summary>A part lying on the ground, asleep until something touches it. Same place on every PC.</summary>
         public static LoosePart LayDown(string partId, Vector3 ground, float yaw, float condition, int id)
         {
-            var look = LookOf(partId, condition, out float kg, out string steel);
+            var look = Heaps.Look(partId, id, out float kg, out string steel);
             var spec = steel == null ? PartCatalog.Get(partId) : null;
             // Wheels lie on their side.
             Quaternion lie = spec != null && spec.kind == PartKind.Wheel ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
@@ -195,7 +151,7 @@ namespace Offroad.Salvage
 
         public static void MakeBuried(string partId, Vector3 ground, float yaw, float tilt, float depth, float grip, float condition, int id)
         {
-            var look = LookOf(partId, condition, out float kg, out string steel);
+            var look = Heaps.Look(partId, id, out float kg, out string steel);
             var bounds = PartLooks.Bounds(look);
             float hgt = Mathf.Max(0.12f, bounds.size.y);
             Quaternion rot = Quaternion.FromToRotation(Vector3.up, Normal(ground)) * Quaternion.Euler(tilt, yaw, 0f);
@@ -209,7 +165,7 @@ namespace Offroad.Salvage
         }
 
         /// <summary>A tie point on its top for a winch hook, if it is buried or too heavy to carry far.</summary>
-        static void AddTie(LoosePart lp, Bounds bounds, bool always = false)
+        internal static void AddTie(LoosePart lp, Bounds bounds, bool always = false)
         {
             if (!always && lp.Body.mass < 35f) return;
             var tie = new GameObject("Anchor: " + (lp.Spec != null ? lp.Spec.name.ToLowerInvariant() : "scrap"));
