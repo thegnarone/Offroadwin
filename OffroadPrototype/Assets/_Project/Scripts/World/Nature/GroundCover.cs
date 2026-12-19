@@ -91,6 +91,10 @@ namespace Offroad.World
             dirty.Enqueue(q);
         }
 
+        /// <summary>Which squares are pressed flat (for saving), and pressing them again.</summary>
+        public long[] PressedFlat() { var a = new long[flattened.Count]; flattened.CopyTo(a); return a; }
+        public void PressFlat(long[] halves) { foreach (long l in halves) flattened.Add(l); foreach (var q in squares.Values) Redo(q); }
+
         /// <summary>The ground was put back as it was: the plants stand up again.</summary>
         public void Regrow()
         {

@@ -95,7 +95,7 @@ namespace Offroad.Tools
         {
             PartIcons.Warm(Camera.main, 1);
             var me = Me;
-            bool show = me != null && Current != Tool.Hands && !Offroad.Salvage.SalvageHands.HoldingSomething && !GarageBuilder.Open;
+            bool show = me != null && Current != Tool.Hands && !Offroad.Salvage.SalvageHands.HoldingSomething && !GarageBuilder.Open && !Offroad.Crafting.Workbench.IsOpen;
             if (held != null && (!show || heldIs != Current)) { Destroy(held); held = null; }
             if (!show) return;
             if (held == null)
@@ -123,7 +123,7 @@ namespace Offroad.Tools
 
         void OnGUI()
         {
-            if (Me == null || GarageBuilder.Open) return;
+            if (Me == null || GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen) return;
             Ui.Begin();
             if (name == null)
             {

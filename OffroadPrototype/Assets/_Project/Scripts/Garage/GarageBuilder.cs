@@ -380,7 +380,7 @@ namespace Offroad.Garage
             var spec = PartCatalog.Get(p.part);
             if (spec == null || FindSlot(p) == null) return false;
             float before = Progress(p);
-            float rate = BoltTuning.Speed(tool) / Mathf.Max(0.01f, BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut);
+            float rate = BoltTuning.Speed(Tool) / Mathf.Max(0.01f, BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut);
             float now = Mathf.Clamp01(before + direction * rate * seconds);
             if (Mathf.Approximately(now, before)) return false;
             buildVersion++;
@@ -476,7 +476,8 @@ namespace Offroad.Garage
         }
 
         public PickupTruck OnLift => onLift;
-        public HandTool Tool { get => tool; set => tool = value; }
+        /// <summary>The bolting tool in hand. In the scratch game that's the best one you've made at the workbench.</summary>
+        public HandTool Tool { get => Offroad.Crafting.Workbench.Free ? tool : Offroad.Crafting.Workbench.BestTool; set => tool = value; }
         /// <summary>Pick a bin part as if clicked (null puts it back).</summary>
         public void Pick(string id) { picked = id; selPart = null; selSlot = null; }
         /// <summary>Show a fitted part on the card as if clicked.</summary>
@@ -915,7 +916,7 @@ namespace Offroad.Garage
             x += 48f;
             foreach (HandTool t in Enum.GetValues(typeof(HandTool)))
             {
-                if (GUI.Button(new Rect(x, y, 116, 26), BoltTuning.Name(t), t == tool ? chosen : button)) tool = t;
+                if (GUI.Button(new Rect(x, y, 116, 26), BoltTuning.Name(t), t == Tool ? chosen : button)) { if (Offroad.Crafting.Workbench.Has(t)) tool = t; else Notice.Show($"{BoltTuning.Name(t)}: make one at the workbench"); }
                 x += 120f;
             }
         }
@@ -1077,10 +1078,10 @@ namespace Offroad.Garage
                 Bar(new Rect(x + 70, y + 75, 220, 14), focus.condition, Color.Lerp(new Color(0.9f, 0.3f, 0.2f), new Color(0.4f, 0.9f, 0.4f), focus.condition));
                 GUI.Label(new Rect(x + 300, y + 72, 160, 20), VehiclePart.Describe(focus.condition), small);
                 if (spec?.job != null) GUI.Label(new Rect(x, y + 96, w, 36), spec.job, rowSmall);
-                float secs = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut / BoltTuning.Speed(tool);
+                float secs = BoltTuning.NutsPerPart * BoltTuning.SecondsPerNut / BoltTuning.Speed(Tool);
                 string what = b <= 0f && spec != null && spec.kind == PartKind.Wheel
                     ? "Off its hub. Once all four are off, pick a set of wheels in the bin."
-                    : $"Hold LEFT click: unbolt ({secs * b:0.0} s)      Hold RIGHT click: bolt on ({secs * (1f - b):0.0} s)      {BoltTuning.Name(tool)}";
+                    : $"Hold LEFT click: unbolt ({secs * b:0.0} s)      Hold RIGHT click: bolt on ({secs * (1f - b):0.0} s)      {BoltTuning.Name(Tool)}";
                 GUI.Label(new Rect(x, r.yMax - 30, w, 22), what, hint);
                 return;
             }

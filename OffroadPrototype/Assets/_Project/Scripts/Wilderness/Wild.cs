@@ -23,6 +23,7 @@ namespace Offroad.Wilderness
     }
 
     /// <summary>One thing that happened. Number is which tree or rock; V and W are the throw and the tumble (V is which way it falls when felled).</summary>
+    [Serializable]
     public struct WildEvent
     {
         public int Number;

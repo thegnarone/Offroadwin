@@ -128,6 +128,7 @@ namespace Offroad.Vehicle
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             rb.solverIterations = 12;
+            rb.maxDepenetrationVelocity = 2f;   // a belly touching a ramp slides off it instead of being shot away
             rb.linearDamping = 0f;
             rb.angularDamping = 0.05f;
             Treads = new TyreTread[TyreCatalog.Treads.Length];
@@ -495,6 +496,16 @@ namespace Offroad.Vehicle
             foreach (var w in wheels) if (w != null) { w.Omega = 0f; w.Prime(); }
             Physics.SyncTransforms();
             Settle();
+        }
+
+        /// <summary>Exactly where it was when the game was saved, at rest.</summary>
+        public void PutExactly(Vector3 pos, Quaternion rot)
+        {
+            SetDown(pos, rot);
+            rb.position = pos;
+            transform.position = pos;
+            foreach (var w in wheels) if (w != null) w.Prime();
+            Physics.SyncTransforms();
         }
 
         /// <summary>The body height at (x, z) where every tyre touches and the springs carry the truck's weight.</summary>

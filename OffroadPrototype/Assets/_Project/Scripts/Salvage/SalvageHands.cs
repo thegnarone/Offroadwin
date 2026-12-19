@@ -30,6 +30,9 @@ namespace Offroad.Salvage
         /// <summary>True while this PC's player carries a part (the scroll wheel lifts it instead of zooming the camera).</summary>
         public static bool HoldingSomething;
         float lift;
+        /// <summary>The cart you have by the handles, and the one you'd put this on if you let go now.</summary>
+        Offroad.Crafting.Handcart pushing, aimCart;
+        static bool Closed => GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen;
         float MaxLift() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return m > 80f ? 0.7f : 0.9f; }
         // What you're looking at: a wreck point, or a loose part.
         Wreck aimWreck; int aimPoint = -1;
@@ -62,20 +65,23 @@ namespace Offroad.Salvage
         void Update()
         {
             var me = Me;
-            if (me == null || GarageBuilder.Open)
+            if (me == null || Closed)
             {
+                aimCart = null;
                 if (Carrying != null) PutDown();
                 aimWreck = null; aimPart = null; working = false; HoldingSomething = false;
                 return;
             }
             if (Carrying != null && (Carrying == null || Carrying.Delivered || Carrying.HeldBy != LocalPlayer())) Carrying = null;
+            pushing = Carrying != null && Carrying.TryGetComponent(out Offroad.Crafting.Handcart c) ? c : null;
             Aim(me);
             AimTools(me);
+            AimCart(me);
             // Scroll wheel or d-pad up and down: lift what you carry higher (onto a bed or deck) or lower it.
             var liftInput = InputReader.Instance;
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
             HoldingSomething = Carrying != null;
-            if (Carrying != null && !Carrying.DragOnly) PlaceUpdate(me, liftInput); else HideMarker();
+            if (Carrying != null && !Carrying.DragOnly && pushing == null) PlaceUpdate(me, liftInput); else { HasSpot = false; HideMarker(); }
 
             var input = InputReader.Instance;
             var tool = FindTool();
@@ -89,7 +95,7 @@ namespace Offroad.Salvage
                 working = true;
                 if (Offroad.Tools.Hotbar.Instance != null && Offroad.Tools.Hotbar.Instance.Current != Offroad.Tools.Tool.Wrench && Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) Offroad.Tools.Hotbar.Instance.Pick(Offroad.Tools.Tool.Wrench);
                 var wrecked = aimWreck.points[aimPoint];
-                var lp = aimWreck.Work(aimPoint, -1, dt, BoltTuning.Speed(HandTool.Wrench));
+                var lp = aimWreck.Work(aimPoint, -1, dt, BoltTuning.Speed(Offroad.Crafting.Workbench.BestTool));
                 if (lp != null && wrecked.title != null) Notice.Show(wrecked.after < 0 ? $"It's open: {lp.Spec?.name} ({VehiclePart.Describe(lp.condition)})" : $"{lp.Spec?.name}: E to pick it up.");
                 else if (lp != null) Notice.Show($"{lp.Spec?.name} is off ({VehiclePart.Describe(lp.condition)}). E to pick it up.");
             }
@@ -116,7 +122,7 @@ namespace Offroad.Salvage
             var input = InputReader.Instance;
             var tool = FindTool();
             bool digging = tool != null && tool.Active && input != null && (input.Primary || input.Secondary);
-            me.Look.action = Carrying != null ? PlayerLook.Action.Carry : working || digging ? PlayerLook.Action.Work : PlayerLook.Action.None;
+            me.Look.action = Carrying != null ? PlayerLook.Action.Carry : working || digging || Offroad.Crafting.Workbench.IsMaking ? PlayerLook.Action.Work : PlayerLook.Action.None;
         }
 
         static TerrainTool FindTool() => toolCache != null ? toolCache : toolCache = FindAnyObjectByType<TerrainTool>();
@@ -125,7 +131,13 @@ namespace Offroad.Salvage
         void FixedUpdate()
         {
             var me = Me;
+            OnFootPlayer.Face = Vector3.zero;
             if (Carrying == null || me == null) { OnFootPlayer.SpeedScale = 1f; return; }
+            if (pushing != null && pushing.Part == Carrying)
+            {
+                if (!pushing.Push(me, me.Wish, Time.fixedDeltaTime)) { PutDown(); Notice.Show("The cart caught on something"); }
+                return;
+            }
             var spec = Carrying.Spec;
             float mass = spec != null ? spec.massKg : 30f;
             OnFootPlayer.SpeedScale = Mathf.Clamp(1f - mass / 220f, 0.3f, 1f);
@@ -175,7 +187,7 @@ namespace Offroad.Salvage
             foreach (var lp in LoosePart.All)
             {
                 if (lp == Carrying || lp.Delivered || (lp.HeldBy >= 0 && lp.HeldBy != LocalPlayer())) continue;
-                float s = Score(lp.Centre) - lp.Size * 0.3f;
+                float s = Score(lp.AimPoint) - lp.Size * 0.3f;
                 if (s < best) { best = s; aimWreck = null; aimPoint = -1; aimPart = lp; }
             }
         }
@@ -184,11 +196,16 @@ namespace Offroad.Salvage
         bool Interact()
         {
             if (Me == null) return false;
-            if (Carrying != null) { PutDown(); return true; }
+            if (Carrying != null) { LoadOrPutDown(); return true; }
             if (aimTool != null) { aimTool.Take(); aimTool = null; return true; }
             if (aimThing != null) return true;
             if (aimWild != null && aimWild.piece == Offroad.Wilderness.WildPart.Piece.Trunk) { Notice.Show("Far too big to carry: cut it up with an axe, or drag it off with a winch"); return true; }
-            if (aimPart == null) return false;
+            if (aimPart == null)
+            {
+                if (aimWreck != null || VehicleSwitcher.Instance.InReach != null || !Offroad.Crafting.Workbench.Near(Me.transform.position)) return false;
+                Offroad.Crafting.Workbench.Open();
+                return true;
+            }
             var buried = aimPart.GetComponent<BuriedScrap>();
             if (buried != null && buried.DugOut) { buried.Free(LocalPlayer()); return true; }
             if (buried != null && buried.Stuck) { Notice.Show($"It's stuck in the ground: needs about {buried.Breakout / 1000f:0.0} kN of pull. Hook a winch to it, or dig round it (T)"); return true; }
@@ -196,6 +213,36 @@ namespace Offroad.Salvage
             if (aimPart.Remote && aimPart.HeldBy >= 0) return true;
             PickUp(aimPart);
             return true;
+        }
+
+        /// <summary>The cart you look at while carrying something, if it's close enough to lift it onto.</summary>
+        void AimCart(OnFootPlayer me)
+        {
+            aimCart = null;
+            var cam = Camera.main;
+            if (cam == null || Carrying == null || pushing != null) return;
+            float best = 0.95f;
+            foreach (var c in Offroad.Crafting.Handcart.All)
+            {
+                if (c.Part == null || !c.Parked) continue;
+                if (Vector3.Distance(c.TrayPoint, me.transform.position + Vector3.up * 0.7f) > 2.4f + Carrying.Size * 0.5f) continue;
+                Vector3 to = c.TrayPoint - cam.transform.position;
+                if (Vector3.Dot(to, cam.transform.forward) < 0f) continue;
+                float off = Vector3.Cross(cam.transform.forward, to).magnitude;
+                if (off < best) { best = off; aimCart = c; }
+            }
+        }
+
+        /// <summary>Let go of what you carry: onto the cart you're looking at, or down where it is.</summary>
+        void LoadOrPutDown()
+        {
+            var lp = Carrying; var cart = aimCart;
+            if (cart == null || lp == null) { PutDown(); return; }
+            string no = cart.WhyNot(lp);
+            if (no != null) { Notice.Show(no); if (!grabbed) return; }
+            HasSpot = false;
+            PutDown();
+            if (no == null && cart.Put(lp)) Notice.Show($"{lp.Spec?.name} is on the cart ({cart.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg)");
         }
 
         public void PickUp(LoosePart lp)
@@ -206,6 +253,7 @@ namespace Offroad.Salvage
             lp.PickUp(LocalPlayer());
             Ignore(lp, true);
             float mass = lp.Spec != null ? lp.Spec.massKg : 30f;
+            if (lp.TryGetComponent(out Offroad.Crafting.Handcart hc)) { Notice.Show($"Handcart: {hc.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg. {Use} to let go"); return; }
             if (lp.DragOnly) { if (mass > 350f) Notice.Show($"{mass:0} kg. It isn't keen on moving. Try a winch"); return; }
             Notice.Show(mass > 80f ? $"Heavy: you can just about drag the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down." : $"Carrying the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down.");
         }
@@ -240,7 +288,7 @@ namespace Offroad.Salvage
 
         void OnGUI()
         {
-            if (Me == null || GarageBuilder.Open) return;
+            if (Me == null || Closed) return;
             Ui.Begin();
             if (box == null)
             {
@@ -254,6 +302,12 @@ namespace Offroad.Salvage
             float bar = -1f;
             string job = Carrying == null ? ToolText(out bar) : null;
             if (job != null) { text = job; if (aimThing != null && aimThing.kind == Offroad.Wilderness.WildKind.Rock && cam != null) Dot(cam, aimThing.pos); }
+            else if (pushing != null && Carrying != null) text = $"Handcart: {pushing.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg\n{Use}  let go" + (LoosePart.InDropZone(pushing.transform.position) && pushing.Cargo.Count > 0 ? " and it unloads here" : "");
+            else if (Carrying != null && aimCart != null)
+            {
+                string no = aimCart.WhyNot(Carrying);
+                text = $"{Carrying.Spec?.name}, {Carrying.Kg:0} kg\n" + (no ?? (grabbed ? "Let go" : $"{Use}") + $"  put it on the cart ({aimCart.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg)");
+            }
             else if (Carrying != null && Carrying.DragOnly) text = $"Dragging: {Carrying.Spec?.name}, {Carrying.Spec?.massKg:0} kg\nLet go to leave it here";
             else if (Carrying != null)
             {
@@ -280,12 +334,16 @@ namespace Offroad.Salvage
                             : aimPart.IsBundle ? $"{Use}  pick it up.   Take it to the PARTS IN pad to add it to your stock"
                             : Junk.Is(aimPart.partId) ? $"{Use}  pick it up.   Grinder: {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition)}.   PARTS IN pad: broken up by hand for less"
                             : $"{Use}  pick it up.   PARTS IN pad: into your bin.   Grinder: break it down for materials";
+                if (aimPart.TryGetComponent(out Offroad.Crafting.Handcart cart)) what = $"{cart.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg aboard.   {Use}  take the handles" + (under != null ? $".   Hold {Hold}: strap it down" : "") + (cart.Cargo.Count == 0 ? "\nCarry something to it to load it" : "");
+                else if (aimPart.Keep) what = $"{Use}  pick it up.   Lay it under a stuck wheel";
+                else if (aimPart.Cart != null) what = $"{Use}  take it off the cart";
                 text = $"{spec?.name}  ({aimPart.Describe})\n{what}";
                 var stuck = aimPart.GetComponent<BuriedScrap>();
                 if (stuck != null && stuck.Stuck) text = $"{spec?.name}  ({aimPart.Describe})\n{stuck.Describe()}";
                 if (aimPart.strapProgress > 0f) bar = aimPart.strapProgress;
-                if (cam != null) Dot(cam, aimPart.Centre);
+                if (cam != null) Dot(cam, aimPart.AimPoint);
             }
+            if (text == null && Carrying == null && Offroad.Crafting.Workbench.Near(Me.transform.position)) text = $"Workbench\n{Use}  make something";
             if (text == null) return;
             float w = 600f, h = Carrying != null ? 70f : 52f, x = (Ui.W - w) * 0.5f, y = Ui.H * 0.62f;
             GUI.Box(new Rect(x, y, w, h), text, box);

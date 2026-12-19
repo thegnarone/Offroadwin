@@ -89,7 +89,7 @@ namespace Offroad.Salvage
             // Holding on to something you grabbed: let go of the button and it drops.
             if (Carrying != null)
             {
-                if (grabbed && !input.Primary) { grabbed = false; PutDown(); }
+                if (grabbed && !input.Primary) { LoadOrPutDown(); grabbed = false; }
                 return true;
             }
             grabbed = false;

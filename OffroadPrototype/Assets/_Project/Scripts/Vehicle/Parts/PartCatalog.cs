@@ -36,6 +36,8 @@ namespace Offroad.Vehicle.Parts
         public const string TrailerFrame = "frame.trailer_small";
         public const string TrailerAxle = "axle.trailer";
         public const string TrailerDeck = "plate.trailer_deck";
+        /// <summary>Made at the workbench: a load bed for your own builds.</summary>
+        public const string LogBed = "plate.log_bed";
 
         // Salvaged from the dead full-size pickup in the field.
         public const string WheelPickup = "wheel.pickup_31";
@@ -439,6 +441,14 @@ namespace Offroad.Vehicle.Parts
                     brakeTorque = 500f, handbrake = true, antiRoll = 0f,
                 },
                 build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.LogBed, name = "Log bed", kind = PartKind.Plate,
+                job = "Carries loads: set things on it and strap them down.", blurb = "Heavy, simple, carries anything",
+                massKg = 48f, massCenter = new Vector3(0f, 0.08f, 0f), massSize = new Vector3(1.1f, 0.15f, 1.2f),
+                made = new[] { (Offroad.Garage.MatKind.Logs, 0.92f), (Offroad.Garage.MatKind.Steel, 0.08f) },
+                build = PartShapes.LogBed,
             });
             Add(new PartSpec
             {

@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+using Offroad.Wilderness;
+using UnityEngine;
+
+namespace Offroad.Saving
+{
+    /// <summary>
+    /// Everything about your game except the ground itself (that's packed separately, see GroundSave). The map builds
+    /// itself the same way every time, so this only lists what's different from a fresh one.
+    /// </summary>
+    [Serializable]
+    public class SaveData
+    {
+        /// <summary>The layout of this file.</summary>
+        public int version = 1;
+        /// <summary>Which map it was played on (SaveGame.World). A newer map keeps your garage but not your holes.</summary>
+        public int world;
+        public string savedAt;
+        public float hours;
+
+        // ---- you and your garage
+        public Vector3 you;
+        public float facing;
+        public string driving;
+        public int tools, hands;
+        public List<Stock> stock = new List<Stock>();
+        public List<Bin> bin = new List<Bin>();
+        public List<Car> cars = new List<Car>();
+
+        // ---- the world
+        /// <summary>Tools still lying where they were left.</summary>
+        public List<int> lying = new List<int>();
+        public List<Strip> stripped = new List<Strip>();
+        /// <summary>Buried scrap that's been pulled free.</summary>
+        public List<int> freed = new List<int>();
+        public List<WildEvent> wild = new List<WildEvent>();
+        /// <summary>Loose things that are gone for good: delivered, ground up.</summary>
+        public List<int> gone = new List<int>();
+        public List<Piece> pieces = new List<Piece>();
+        public int nextId;
+
+        [Serializable] public class Stock { public string what; public float kg; }
+        [Serializable] public class Bin { public string part; public List<float> worn; }
+        [Serializable] public class Car { public string name, blueprint; public int seed; public Vector3 pos; public Quaternion rot; }
+        [Serializable] public class Strip { public int wreck, point, id; }
+
+        /// <summary>A loose thing that has been moved or made.</summary>
+        [Serializable]
+        public class Piece
+        {
+            public int id;
+            public string part, label;
+            public float condition, amount;
+            public Vector3 pos;
+            public Quaternion rot;
+            /// <summary>Strapped to this vehicle, or riding on this cart, at `onPos` and `onRot`.</summary>
+            public string strap;
+            public int cart;
+            public Vector3 onPos;
+            public Quaternion onRot;
+        }
+    }
+}

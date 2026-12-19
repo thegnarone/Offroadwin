@@ -127,7 +127,7 @@ namespace Offroad.Salvage
                     if (Grindable(lp)) { Grinding = lp; grindTime = 0f; Notice.Show($"Grinding the {lp.Spec?.name}..."); break; }
         }
 
-        bool Grindable(LoosePart lp) => lp != null && !lp.Delivered && !lp.IsBundle && !lp.Stuck && !lp.Remote && lp.HeldBy < 0 && lp.StrappedTo == null && InHopper(lp);
+        bool Grindable(LoosePart lp) => lp != null && !lp.Delivered && !lp.IsBundle && !lp.Stuck && lp.Cart == null && lp.partId != Offroad.Crafting.Crafted.Cart && !lp.Remote && lp.HeldBy < 0 && lp.StrappedTo == null && InHopper(lp);
 
         void Update()
         {

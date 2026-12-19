@@ -33,6 +33,8 @@ namespace Offroad.Salvage
             public Transform look;
             /// <summary>1 = bolted, 0 = off.</summary>
             public float progress = 1f;
+            /// <summary>The loose part it became, once it's off.</summary>
+            public int looseId;
             /// <summary>Its loose look is made fresh from the part (scrap piles), not copied from `look`.</summary>
             public bool freshLook;
             public bool Removed => progress <= 0f;
@@ -252,7 +254,9 @@ namespace Offroad.Salvage
                 at = WorldPoint(i) + transform.right * 1.6f + Vector3.up * 0.2f;
                 rot = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
             }
-            return LoosePart.Spawn(pt.partId, pt.condition, look, at, rot, id);
+            var lp = LoosePart.Spawn(pt.partId, pt.condition, look, at, rot, id);
+            pt.looseId = lp.id;
+            return lp;
         }
 
         /// <summary>A rough engine and gearbox, from boxes: block, head, cover, pulley, gearbox.</summary>

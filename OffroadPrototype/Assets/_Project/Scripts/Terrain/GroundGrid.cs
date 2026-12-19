@@ -36,6 +36,12 @@ namespace Offroad.Terrain
         public RectInt DirtyHeights, DirtyAlpha;
         public bool HeightsDirty, AlphaDirty;
 
+        /// <summary>Squares of this many samples a side: what a saved game writes when anything in them has changed.</summary>
+        public const int Block = 32;
+        public readonly bool[] TouchedHeights, TouchedPaint;
+        readonly int hBlocks, pBlocks;
+        public bool AnyTouched { get; private set; }
+
         public GroundGrid(int res, float size, Vector2 origin, int alphaRes, int layers)
         {
             Res = res; Cell = size / (res - 1); Origin = origin;
@@ -44,6 +50,8 @@ namespace Offroad.Terrain
             Alpha = new byte[alphaRes * alphaRes * layers];
             Soil = new byte[alphaRes * alphaRes];
             RutRepaint = new int[layers];
+            hBlocks = (res + Block - 1) / Block; pBlocks = (alphaRes + Block - 1) / Block;
+            TouchedHeights = new bool[hBlocks * hBlocks]; TouchedPaint = new bool[pBlocks * pBlocks];
             for (int i = 0; i < layers; i++) RutRepaint[i] = -1;
         }
 
@@ -246,7 +254,9 @@ namespace Offroad.Terrain
             for (int x = x0; x <= x1; x++)
             {
                 Vector2 p = new Vector2(Origin.x + (x + 0.5f) * AlphaCell, Origin.y + (z + 0.5f) * AlphaCell);
-                if (Vector2.Distance(p, c) < radius) Soil[z * AlphaRes + x] = (byte)soil;
+                if (Vector2.Distance(p, c) >= radius) continue;
+                Soil[z * AlphaRes + x] = (byte)soil;
+                AnyTouched = TouchedPaint[z / Block * pBlocks + x / Block] = true;
             }
         }
 
@@ -324,8 +334,21 @@ namespace Offroad.Terrain
             return x0 <= x1 && z0 <= z1;
         }
 
-        void MarkHeight(int x, int z) => Grow(ref DirtyHeights, ref HeightsDirty, x, z);
-        void MarkAlpha(int x, int z) => Grow(ref DirtyAlpha, ref AlphaDirty, x, z);
+        void MarkHeight(int x, int z) { AnyTouched = TouchedHeights[z / Block * hBlocks + x / Block] = true; Grow(ref DirtyHeights, ref HeightsDirty, x, z); }
+        void MarkAlpha(int x, int z) { AnyTouched = TouchedPaint[z / Block * pBlocks + x / Block] = true; Grow(ref DirtyAlpha, ref AlphaDirty, x, z); }
+
+        /// <summary>The samples in a square: from x0, z0 up to but not including x1, z1.</summary>
+        public void HeightBlock(int b, out int x0, out int z0, out int x1, out int z1) => Square(b, hBlocks, Res, out x0, out z0, out x1, out z1);
+        public void PaintBlock(int b, out int x0, out int z0, out int x1, out int z1) => Square(b, pBlocks, AlphaRes, out x0, out z0, out x1, out z1);
+        static void Square(int b, int across, int res, out int x0, out int z0, out int x1, out int z1)
+        {
+            x0 = b % across * Block; z0 = b / across * Block;
+            x1 = Mathf.Min(res, x0 + Block); z1 = Mathf.Min(res, z0 + Block);
+        }
+
+        /// <summary>The whole square was just written (a loaded game).</summary>
+        public void TouchHeights(int b) { HeightBlock(b, out int x0, out int z0, out int x1, out int z1); MarkHeight(x0, z0); MarkHeight(x1 - 1, z1 - 1); }
+        public void TouchPaint(int b) { PaintBlock(b, out int x0, out int z0, out int x1, out int z1); MarkAlpha(x0, z0); MarkAlpha(x1 - 1, z1 - 1); }
 
         static void Grow(ref RectInt rect, ref bool dirty, int x, int z)
         {
@@ -335,6 +358,10 @@ namespace Offroad.Terrain
             rect = new RectInt(xMin, zMin, xMax - xMin, zMax - zMin);
         }
 
-        public void ClearDirty() { HeightsDirty = false; AlphaDirty = false; }
+        public void ClearDirty()
+        {
+            HeightsDirty = false; AlphaDirty = false; AnyTouched = false;
+            System.Array.Clear(TouchedHeights, 0, TouchedHeights.Length); System.Array.Clear(TouchedPaint, 0, TouchedPaint.Length);
+        }
     }
 }

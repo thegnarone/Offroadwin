@@ -20,7 +20,9 @@ namespace Offroad.Player
         public bool FreeCursor { get; set; }
         /// <summary>Set by the dev menu: frees the mouse and stops the camera reacting to it.</summary>
         public bool MenuOpen { get; set; }
-        bool Free => FreeCursor || MenuOpen;
+        /// <summary>A full-screen card is up (the workbench, the start question): the same.</summary>
+        public bool PanelOpen { get; set; }
+        bool Free => FreeCursor || MenuOpen || PanelOpen;
 
         [Header("On foot")]
         public Vector3 onFootPivot = new Vector3(0f, 1.5f, 0f);

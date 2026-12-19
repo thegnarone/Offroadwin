@@ -47,10 +47,13 @@ namespace Offroad.Audio
             s.spread = 30f;
         }
 
+        /// <summary>No sounds, sparks, chips or notices just now (a saved game is being put back).</summary>
+        public static bool Muted;
+
         /// <summary>Play the named sound at a point. Volume 0..1, pitch around 1 (varied a little each time).</summary>
         public static void At(string name, Vector3 position, float volume = 1f, float pitch = 1f, float near = 2f)
         {
-            if (volume <= 0.01f) return;
+            if (Muted || volume <= 0.01f) return;
             EnsurePool();
             // Use a free source, or steal the quietest one.
             AudioSource s = null;

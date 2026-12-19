@@ -304,6 +304,27 @@ namespace Offroad.Vehicle.Parts
             b.Coupler = b.ToVehicle(coupler);
         }
 
+        static Material bark;
+        /// <summary>Split logs side by side on two bearers, a stake at each corner and a log along each side to keep the load on.</summary>
+        public static void LogBed(PartBuild b)
+        {
+            wood ??= Offroad.World.Surfaces.Worn("Part planks", new Color(0.42f, 0.3f, 0.19f), 0.1f, 0f, Offroad.World.Surfaces.Bump.Grime, 1f);
+            bark ??= Offroad.World.Surfaces.Worn("Part bark", new Color(0.23f, 0.16f, 0.1f), 0.06f, 0f, Offroad.World.Surfaces.Bump.Grime, 1f);
+            for (int s = -1; s <= 1; s += 2) b.Cylinder("Bearer", new Vector3(0f, 0.035f, s * 0.4f), new Vector3(0.07f, 0.54f, 0.07f), bark, new Vector3(0f, 0f, 90f));
+            for (int i = 0; i < 8; i++)
+            {
+                float x = -0.455f + i * 0.13f;
+                b.Cylinder("Log", new Vector3(x, 0.1f, 0f), new Vector3(0.125f, 0.6f + (i * 37 % 5) * 0.008f, 0.07f), i % 3 == 1 ? bark : wood, new Vector3(90f, 0f, 0f));
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                b.Cylinder("Side log", new Vector3(s * 0.52f, 0.2f, 0f), new Vector3(0.1f, 0.6f, 0.1f), bark, new Vector3(90f, 0f, 0f));
+                for (int e = -1; e <= 1; e += 2) b.Cylinder("Stake", new Vector3(s * 0.46f, 0.24f, e * 0.52f), new Vector3(0.055f, 0.2f, 0.055f), wood);
+                b.Solid("Side", new Vector3(s * 0.52f, 0.2f, 0f), new Vector3(0.1f, 0.12f, 1.2f));
+            }
+            b.Solid("Bed", new Vector3(0f, 0.085f, 0f), new Vector3(1.06f, 0.11f, 1.2f));
+        }
+
         public static void TrailerDeck(PartBuild b)
         {
             wood ??= Offroad.World.Surfaces.Worn("Part planks", new Color(0.42f, 0.3f, 0.19f), 0.1f, 0f, Offroad.World.Surfaces.Bump.Grime, 1f);

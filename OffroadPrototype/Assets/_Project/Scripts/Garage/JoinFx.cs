@@ -33,6 +33,7 @@ namespace Offroad.Garage
         /// <summary>Sparks at `at`, thrown mostly along `up`. `count` 12-20 for a join, fewer for a small tick.</summary>
         public static void Sparks(Vector3 at, Vector3 up, int count = 16, int seed = 0)
         {
+            if (Offroad.Audio.Sfx.Muted) return;
             var go = new GameObject("Sparks");
             go.transform.position = at;
             var fx = go.AddComponent<JoinFx>();

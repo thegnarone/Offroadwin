@@ -34,6 +34,11 @@ namespace Offroad.Player
             body = GetComponent<CharacterController>();
         }
 
+        /// <summary>Hands on something you push: you face it, not the way you walk. Zero when you're free.</summary>
+        public static Vector3 Face;
+        /// <summary>The way you're asking to walk, flat, length 0 to 1.</summary>
+        public Vector3 Wish { get; private set; }
+
         /// <summary>Put the player somewhere (used when climbing out of a vehicle).</summary>
         public void Teleport(Vector3 position, float yaw)
         {
@@ -54,6 +59,7 @@ namespace Offroad.Player
             Vector2 stick = input.Move;
             Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized : transform.forward;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            Wish = fwd * stick.y + right * stick.x;
             Vector3 wish = (fwd * stick.y + right * stick.x) * (input.Sprint ? sprintSpeed : walkSpeed) * SpeedScale;
 
             Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
@@ -70,7 +76,8 @@ namespace Offroad.Player
             body.Move(velocity * dt);
             if (Look != null) Look.grounded = body.isGrounded;
 
-            if (wish.sqrMagnitude > 0.01f)
+            if (Face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(new Vector3(Face.x, 0f, Face.z), Vector3.up), turnSpeed * dt);
+            else if (wish.sqrMagnitude > 0.01f)
             {
                 Quaternion face = Quaternion.LookRotation(new Vector3(wish.x, 0f, wish.z), Vector3.up);
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, face, turnSpeed * dt);

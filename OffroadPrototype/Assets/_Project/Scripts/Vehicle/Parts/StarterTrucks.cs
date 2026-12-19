@@ -39,16 +39,20 @@ namespace Offroad.Vehicle.Parts
                 if (t != null) t.hasDriver = false;
             }
             // The garage dolly stand a scratch build starts on, inside the garage by the closed bay.
-            if (GameObject.Find("Stand 1") == null)
-            {
-                Vector3 sp = new Vector3(668f, 0f, 525f);
-                if (DeformableTerrain.At(sp) != null)
-                {
-                    sp.y = DeformableTerrain.HeightAt(sp) + 0.3f;
-                    var s = VehicleFactory.Build(Blueprints.Stand(), sp, Quaternion.Euler(0f, 180f, 0f), seed: 201);
-                    if (s != null) s.hasDriver = false;
-                }
-            }
+            if (GameObject.Find("Stand 1") == null) MakeStand("Stand 1");
+        }
+
+        /// <summary>Where the garage dolly stand goes.</summary>
+        public static readonly Vector3 StandSpot = new Vector3(668f, 0f, 525f);
+
+        public static PickupTruck MakeStand(string name)
+        {
+            Vector3 sp = StandSpot;
+            if (DeformableTerrain.At(sp) == null) return null;
+            sp.y = DeformableTerrain.HeightAt(sp) + 0.3f;
+            var s = VehicleFactory.Build(Blueprints.Stand(name), sp, Quaternion.Euler(0f, 180f, 0f), seed: 201);
+            if (s != null) s.hasDriver = false;
+            return s;
         }
 
         public static bool IsStarter(PickupTruck t) => t != null && t.name.StartsWith("Micro ");

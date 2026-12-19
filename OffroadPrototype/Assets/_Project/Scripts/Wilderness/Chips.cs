@@ -18,7 +18,7 @@ namespace Offroad.Wilderness
 
         public static void Burst(Vector3 at, Color colour, int count, float speed)
         {
-            if (alive > 12) return;   // plenty in the air already
+            if (alive > 12 || Offroad.Audio.Sfx.Muted) return;   // plenty in the air already
             if (cube == null)
             {
                 var p = GameObject.CreatePrimitive(PrimitiveType.Cube);

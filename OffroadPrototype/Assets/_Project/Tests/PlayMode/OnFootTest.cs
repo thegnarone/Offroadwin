@@ -70,6 +70,7 @@ namespace Offroad.Tests
             Assert.That(sw.Current, Is.EqualTo(second));
             Vector3 p0 = second.transform.position;
             input.ScriptThrottle = 1f;
+            input.ScriptSteer = -0.5f;   // the micro truck is parked just ahead: go round it
             var srb = second.GetComponent<Rigidbody>();
             float lastV = Vector3.Dot(srb.linearVelocity, second.transform.forward), lastT = Time.time;
             for (int i = 0; i < 6; i++)
@@ -82,7 +83,7 @@ namespace Offroad.Tests
                 lastV = vNow; lastT = Time.time;
                 Debug.Log($"[Foot] mud build t={i * 0.5f + 0.5f}: {second.SpeedKmh:0.0} km/h gear {second.Gear} rpm {second.EngineRpm:0} wheelTq {second.WheelTorqueOut:0} RL {w[2].Surface} slip {w[2].SlipRatio * 100f:0}% cap {w[2].GripLimit:0} push {w[2].Traction:0} drag {w[2].Resistance:0} | FL drag {w[0].Resistance:0} slip {w[0].SlipRatio * 100f:0}%");
             }
-            input.ScriptThrottle = 0f;
+            input.ScriptThrottle = 0f; input.ScriptSteer = 0f;
             float driven = Vector3.Distance(p0, second.transform.position);
             Debug.Log($"[Foot] drove the {second.displayName} {driven:0.0} m in 3 s; the parked truck moved {Vector3.Distance(parkedAt, first.transform.position):0.00} m, now {first.SpeedKmh:0.0} km/h");
             Assert.That(driven, Is.GreaterThan(3f));

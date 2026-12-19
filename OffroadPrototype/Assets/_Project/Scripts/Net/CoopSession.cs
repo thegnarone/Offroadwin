@@ -103,7 +103,9 @@ namespace Offroad.Net
                 else if (a == "-nettest") argTest = true;
                 else if (a == "-onfoot") VehicleSwitcher.ScratchStart = true;
                 else if (a == "-buildshot") Offroad.Garage.BuildShot.Requested = true;
+                else if (a == "-benchshot") Offroad.Crafting.BenchShot.Requested = true;
             }
+            if (!string.IsNullOrEmpty(argMode) || argTest || Offroad.Crafting.BenchShot.Requested || Offroad.Garage.BuildShot.Requested) Offroad.Saving.SaveGame.Off = true;
             if (argMode == "join") VehicleSwitcher.StartOnFoot = true;
         }
 

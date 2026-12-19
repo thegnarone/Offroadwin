@@ -263,7 +263,7 @@ namespace Offroad.Tests
                 input.ScriptReel = 1; input.ScriptBrake = 1f;
                 float t0 = Time.time;
                 string hud = null;
-                for (float t = 0f; t < 25f && !stump.gone; t += Time.fixedDeltaTime) { peak = Mathf.Max(peak, winch.Tension); hud = Wild.HudLine(winch) ?? hud; yield return new WaitForFixedUpdate(); }
+                for (float t = 0f; t < 25f && !stump.gone; t += Time.fixedDeltaTime) { peak = Mathf.Max(peak, winch.Tension); if (Mathf.Repeat(t, t < 1f ? 0.1f : 2f) < Time.fixedDeltaTime) Debug.Log($"[Wild] t {t:0.0}: {winch.Tension / 1000f:0.0} kN, brake {input.Brake:0.0}, speed {truck.Body.linearVelocity.magnitude:0.00}, rope {winch.Distance:0.0} of {winch.Length:0.0}, driver {truck.hasDriver}, {truck.Wheels[0].Surface}"); hud = Wild.HudLine(winch) ?? hud; yield return new WaitForFixedUpdate(); }
                 Debug.Log($"[Wild] stump ({stump.size:0.0} m tree) held {hold / 1000f:0} kN; peak pull {peak / 1000f:0} kN; out: {stump.gone} after {Time.time - t0:0.0} s, truck moved {Vector3.Distance(parked, truck.transform.position):0.0} m. {hud}");
                 Assert.That(stump.gone, Is.True, "the winch beats a small stump");
                 var loose = LoosePart.All.Single(l => l.id == Wild.Id(stump, Wild.StumpId));

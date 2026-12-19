@@ -21,6 +21,7 @@ namespace Offroad.UI
 
         public static void Draw(Mode mode, Device d, bool winchHooked, bool toolOn)
         {
+            if (Offroad.Crafting.Workbench.IsOpen) return;   // the bench has its own buttons
             rows.Clear();
             if (mode == Mode.Driving)
             {
@@ -48,7 +49,7 @@ namespace Offroad.UI
             }
             Row(K(d, "Mouse", "Right stick", "Right stick"), "look around");
             Row(K(d, "Scroll", "D-pad up / down", "D-pad up / down"), "zoom (hold)");
-            if (Offroad.Player.VehicleSwitcher.ScratchStart) { if (mode == Mode.OnFoot) Row(K(d, "T", "Right stick click", "Right stick click"), "shovel"); }
+            if (Offroad.Player.VehicleSwitcher.ScratchStart) { if (mode == Mode.OnFoot) Row(K(d, "E at the bench", "B at the bench", "A at the bench"), "make things (in the garage)"); if (mode == Mode.OnFoot) Row(K(d, "T", "Right stick click", "Right stick click"), "shovel"); }
             else Row(K(d, "T", "Right stick click", "Right stick click"), toolOn ? "put the dig tool away" : "dig / fill tool");
             if (toolOn)
             {
@@ -63,13 +64,14 @@ namespace Offroad.UI
             {
                 box = new GUIStyle(GUI.skin.box);
                 key = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
-                act = new GUIStyle(GUI.skin.label) { fontSize = 12 };
-                title = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold };
+                act = new GUIStyle(GUI.skin.label) { fontSize = 12, clipping = TextClipping.Overflow, wordWrap = false };
+                title = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+                key.clipping = TextClipping.Overflow;
                 key.normal.textColor = new Color(1f, 0.85f, 0.4f);
                 act.normal.textColor = Color.white;
                 title.normal.textColor = new Color(0.8f, 0.8f, 0.8f);
             }
-            const float rowH = 16f, keyW = 128f, actW = 230f, pad = 8f;
+            const float rowH = 16f, keyW = 128f, actW = 300f, pad = 8f;
             float w = keyW + actW + pad * 3f, h = rows.Count * rowH + 26f + pad;
             float x = Ui.W - w - 10f, y = Ui.H - h - 10f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, box);

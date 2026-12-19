@@ -88,6 +88,9 @@ namespace Offroad.Vehicle
         public static float DampingScale = 1f;
         /// <summary>Extra damping the truck asks for this step (settling after a reset, or stopped). 1 = none.</summary>
         [System.NonSerialized] public float dampingBoost = 1f;
+        /// <summary>F2 dial: how much of a hard hit (a ramp, a lip, a landing) the suspension soaks up. 0 = throws it all back, 1 = tame.</summary>
+        public static float SoakUp = 1f;
+        float hardHit;   // 0..1, how nearly the suspension bottomed out a moment ago
         bool primed;
         /// <summary>The truck was just put somewhere: treat the next spring position as where it already was.</summary>
         public void Prime() => primed = true;
@@ -229,8 +232,23 @@ namespace Offroad.Vehicle
             // Bump stops are rubber: they soak up a hit rather than throw it back. Without this, hitting
             // a kicker or a step fast bottomed the suspension and the stop launched the truck like a trampoline.
             if (v < 0f) stop *= bumpStopReturn;
+            // A bottomed wheel may stop the truck falling and ease it out of the ground, but never throw it: the
+            // push is limited to what cancels the speed it came in with. (As a plain stiff spring it added metres
+            // per second in one step, which made every ramp a trampoline.)
+            if (stop > 0f && SoakUp > 0f)
+            {
+                Vector3 vel = rb.GetPointVelocity(ContactPoint);
+                if (groundBody != null) vel -= groundBody.GetPointVelocity(ContactPoint);
+                float closing = -Vector3.Dot(vel, n), over = Mathf.Max(0f, x - stopStart) + penetration;
+                float ease = Mathf.Min(over * 7f, 0.3f + 0.3f * Mathf.Abs(Vector3.Dot(vel, steeredForward)));
+                float most = Mathf.Max(0f, closing + ease) * 0.6f * MassAt(ContactPoint, n) / dt + rb.mass * 5f * Mathf.Clamp01(1f + closing / 0.5f);
+                stop = Mathf.Lerp(stop, Mathf.Min(stop, most), SoakUp);
+            }
             spring += stop;
-            float damper = (v > 0f ? bumpDamping * v : reboundDamping * v) * DampingScale * dampingBoost;
+            // Shocks firm up near the end of their travel and stay firm while a hard hit unwinds. Small bumps keep their bounce.
+            hardHit = Mathf.Max(Ease(0.6f, 1f, x / travel), hardHit - dt / 0.5f);
+            float firm = 1f + SoakUp * hardHit * (v > 0f ? 0.6f : 1.4f);
+            float damper = (v > 0f ? bumpDamping : reboundDamping) * Mathf.Clamp(v, -4f, 4f) * DampingScale * dampingBoost * firm;
 
             float f = Mathf.Max(0f, spring + damper);
             float upDot = Mathf.Max(Vector3.Dot(n, up), 0.4f);
@@ -238,6 +256,16 @@ namespace Offroad.Vehicle
             Vector3 force = n * Load;
             rb.AddForceAtPosition(force, ContactPoint);
             if (groundBody != null) groundBody.AddForceAtPosition(-force, ContactPoint);
+        }
+
+        static float Ease(float a, float b, float t) { t = Mathf.Clamp01((t - a) / (b - a)); return t * t * (3f - 2f * t); }
+
+        /// <summary>How heavy the truck feels to a push at this point along n (less at the corners, where a push also tips it).</summary>
+        float MassAt(Vector3 point, Vector3 n)
+        {
+            Vector3 arm = point - rb.worldCenterOfMass;
+            Vector3 turn = rb.transform.InverseTransformDirection(Vector3.Cross(arm, n)), i = rb.inertiaTensor;
+            return 1f / (1f / rb.mass + turn.x * turn.x / i.x + turn.y * turn.y / i.y + turn.z * turn.z / i.z);
         }
 
         /// <summary>Step 2: spin the wheel with drive and brake torque, and get grip and drag from the ground.</summary>

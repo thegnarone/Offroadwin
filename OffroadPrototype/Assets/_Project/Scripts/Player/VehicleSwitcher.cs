@@ -68,6 +68,7 @@ namespace Offroad.Player
             Offroad.Salvage.SalvageHands.EnsureExists();
             Offroad.Tools.Hotbar.EnsureExists();
             Offroad.Tools.ToolPickup.EnsureAll();
+            Offroad.Crafting.Workbench.EnsureExists();
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
@@ -95,11 +96,13 @@ namespace Offroad.Player
             }
             else if (first != null) EnterVehicle(first);
             else GetOut();
+            Offroad.Saving.SaveGame.EnsureExists();
         }
 
         void Update()
         {
             UpdateGhosted();
+            if (ScratchStart && Time.time > standCheck) { standCheck = Time.time + 2f; NextStand(); }
             var input = InputReader.Instance;
             InReach = OnFoot ? NearestInReach() : null;
             if (input == null || Busy) return;
@@ -119,6 +122,31 @@ namespace Offroad.Player
             }
             else if (InReach != null && !MayDrive(InReach)) Offroad.UI.Notice.Show($"The {InReach.displayName} isn't yours: build your own on the stand in the garage");
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
+        }
+
+        float standCheck = 4f;
+        public const int MostBuilds = 6;
+
+        /// <summary>Once what you built has driven out of the garage, there's an empty stand for the next one.</summary>
+        void NextStand()
+        {
+            int builds = 0;
+            foreach (var v in vehicles)
+            {
+                if (!Offroad.Garage.GarageBuilder.IsStand(v)) continue;
+                builds++;
+                Vector3 gap = v.transform.position - Offroad.Vehicle.Parts.StarterTrucks.StandSpot;
+                if (new Vector2(gap.x, gap.z).magnitude < 7f) return;
+            }
+            if (builds == 0 || builds >= MostBuilds) return;
+            for (int n = 2; n <= MostBuilds; n++)
+            {
+                string name = "Stand " + n;
+                if (vehicles.Exists(v => v != null && v.name == name)) continue;
+                var s = Offroad.Vehicle.Parts.StarterTrucks.MakeStand(name);
+                if (s != null) Register(s);
+                return;
+            }
         }
 
         /// <summary>Asked first when E is pressed on foot (carrying parts); true means it used the press.</summary>

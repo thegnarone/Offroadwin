@@ -25,6 +25,8 @@ namespace Offroad.Net
         /// <summary>Truck number it's strapped to, -1 = none.</summary>
         public sbyte Strap;
         public bool Gone;
+        /// <summary>The handcart it's riding on (a loose-part id), 0 = none. Its place there is StrapPos and StrapRot.</summary>
+        public int Cart;
         public Vector3 Pos;
         public Quaternion Rot;
         /// <summary>Its place on the truck while strapped (the truck's own space).</summary>
@@ -79,6 +81,7 @@ namespace Offroad.Net
             BuriedScrap.Freed -= OnFreed;
             BuriedScrap.Freed += OnFreed;
             SetUpWildSync(server, client);
+            SetUpMadeSync(server, client);
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;
@@ -90,6 +93,7 @@ namespace Offroad.Net
         {
             Wreck.PartRemoved -= OnWreckPart;
             Wilderness.Wild.Happened -= OnWild;
+            Crafting.Crafted.Made -= OnMade;
             BuriedScrap.Freed -= OnFreed;
             Grinder.BundleSpawned -= OnBundle;
             LoosePart.Changed -= OnPartChanged;
@@ -179,6 +183,7 @@ namespace Offroad.Net
             HeldBy = (sbyte)lp.HeldBy,
             Strap = (sbyte)(lp.StrappedTo != null ? trucks.IndexOf(lp.StrappedTo) : -1),
             Gone = gone || lp.Delivered,
+            Cart = lp.Cart != null ? lp.Cart.Part.id : 0,
             Pos = lp.transform.position,
             Rot = lp.transform.rotation,
             StrapPos = lp.strapPos,
@@ -203,7 +208,7 @@ namespace Offroad.Net
             bool slow = partTick % 100 == 0;
             foreach (var lp in LoosePart.All)
             {
-                if (lp == null || lp.Remote || lp.Delivered || lp.Stuck || lp.Untouched || lp.StrappedTo != null) continue;
+                if (lp == null || lp.Remote || lp.Delivered || lp.Stuck || lp.Untouched || lp.StrappedTo != null || lp.Cart != null) continue;
                 bool moved = !lastSent.TryGetValue(lp.id, out var last) || (last.Pos - lp.transform.position).sqrMagnitude > 0.0004f
                              || Quaternion.Angle(last.Rot, lp.transform.rotation) > 1f;
                 if (moved || (slow && !lp.Body.IsSleeping())) SendPart(lp, reliable: false);
@@ -229,6 +234,9 @@ namespace Offroad.Net
                 // Someone else took it over (picked it up): theirs now, unless we're holding it.
                 lp.owner = msg.Owner;   // the latest report wins
                 if (msg.HeldBy >= 0) lp.PickUp(msg.HeldBy, fromNetwork: true); else if (lp.HeldBy >= 0 && lp.HeldBy != myId) lp.Drop(fromNetwork: true);
+                var cart = msg.Cart != 0 ? PartById(msg.Cart) : null;
+                if (cart != null && cart.TryGetComponent(out Offroad.Crafting.Handcart hc)) { lp.Board(hc, msg.StrapPos, msg.StrapRot, fromNetwork: true); return; }
+                lp.Unboard(fromNetwork: true);
                 if (msg.Strap >= 0 && msg.Strap < trucks.Count)
                 {
                     lp.strapPos = msg.StrapPos; lp.strapRot = msg.StrapRot;
@@ -248,6 +256,7 @@ namespace Offroad.Net
             foreach (var m in serverBundles) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverFreed) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverWild) net.ServerManager.Broadcast(conn, m);
+            foreach (var m in serverMade) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);
         }
     }

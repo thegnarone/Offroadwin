@@ -10,6 +10,7 @@ namespace Offroad.UI
 
         public static void Show(string text)
         {
+            if (Offroad.Audio.Sfx.Muted) return;
             Text = text;
             shownAt = Time.unscaledTime;
             Debug.Log("[Notice] " + text);

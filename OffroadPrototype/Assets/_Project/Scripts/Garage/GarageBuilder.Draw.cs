@@ -21,7 +21,7 @@ namespace Offroad.Garage
     /// </summary>
     public partial class GarageBuilder
     {
-        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch }
+        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch, Winch, Bed }
         public enum DrawView { Free, Top, Side }
 
         /// <summary>The stand (or a machine started on it) is up: the draw builder is in charge, not the slot panel.</summary>
@@ -552,12 +552,14 @@ namespace Offroad.Garage
                 }
                 case DrawTool.Seat:
                 case DrawTool.Engine:
+                case DrawTool.Winch:
+                case DrawTool.Bed:
                 {
                     if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
-                    var kind = dTool == DrawTool.Seat ? PartKind.Seat : PartKind.Engine;
+                    var kind = dTool == DrawTool.Seat ? PartKind.Seat : dTool == DrawTool.Winch ? PartKind.Winch : dTool == DrawTool.Bed ? PartKind.Plate : PartKind.Engine;
                     hoverValid = dPart != null && !Own(kind).Any();
                     if (dPart == null) hoverWhy = "Pick one from the bin";
-                    else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : "an engine")} already (right-click it to take it off)";
+                    else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : kind == PartKind.Winch ? "a winch" : kind == PartKind.Plate ? "a bed" : "an engine")} already (right-click it to take it off)";
                     break;
                 }
                 case DrawTool.Stretch:
@@ -701,7 +703,7 @@ namespace Offroad.Garage
             SetTubeGhost(ref ghostA, tube, startPt, hoverPt, mat);
             SetTubeGhost(ref ghostB, tube && mirror && MirrorDiffers(startPt, hoverPt), Mirror(startPt), Mirror(hoverPt), mat);
 
-            string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine ? dPart : null;
+            string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine || dTool == DrawTool.Winch || dTool == DrawTool.Bed ? dPart : null;
             bool showLook = lookId != null && (hoverValid || hoverWhy != null) && !orbiting && hoverPt != Vector3.zero || lookId != null && dTool == DrawTool.Wheel && hoverValid;
             if (drawLook != null && (drawLookId != lookId || !showLook)) { Destroy(drawLook); drawLook = null; }
             if (showLook && drawLook == null)
@@ -963,6 +965,8 @@ namespace Offroad.Garage
                 ("springs and shocks (optional)", PartKind.Springs, DrawTool.Springs),
                 ("DRIVER AND POWER  ·  seats", PartKind.Seat, DrawTool.Seat),
                 ("engines", PartKind.Engine, DrawTool.Engine),
+                ("EXTRAS  ·  winches (optional)", PartKind.Winch, DrawTool.Winch),
+                ("beds for loads (optional)", PartKind.Plate, DrawTool.Bed),
             };
             float contentH = 0f;
             foreach (var g in groups) contentH += 22f + Mathf.Max(1, PartsBin.Ids().Count(id => PartCatalog.Get(id)?.kind == g.kind)) * 54f;
@@ -972,7 +976,7 @@ namespace Offroad.Garage
             {
                 GUI.Label(new Rect(6f, cy, view.width - 24f, 20f), g.title.ToUpperInvariant(), head); cy += 22f;
                 var ids = PartsBin.Ids().Where(id => PartCatalog.Get(id)?.kind == g.kind).ToList();
-                if (ids.Count == 0) { GUI.Label(new Rect(10f, cy, view.width - 30f, 40f), "None in the bin: salvage some", dim); cy += 54f; continue; }
+                if (ids.Count == 0) { GUI.Label(new Rect(10f, cy, view.width - 30f, 40f), (g.kind == PartKind.Winch || g.kind == PartKind.Plate ? "None yet: make one at the workbench" : "None in the bin: salvage some"), dim); cy += 54f; continue; }
                 foreach (var id in ids)
                 {
                     var spec = PartCatalog.Get(id);
