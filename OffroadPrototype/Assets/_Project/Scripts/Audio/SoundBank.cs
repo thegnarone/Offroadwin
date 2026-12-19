@@ -170,18 +170,27 @@ namespace Offroad.Audio
                         f2.Run(rnd.Next(), 300f, 1f, Rate);
                         return f1.Band * Env(t, 0.12f) * 0.7f + f2.Low * Env(t, 0.05f);
                     });
-                case "bird":   // a little two-note chirp
+                case "bird":   // a short slurred call
                 {
-                    float baseF = 2800f + 1600f * rnd.Unit();
-                    int notes = 2 + (int)(rnd.Unit() * 3f);
-                    float phase = 0f;
-                    return Clip(name, 0.12f * notes, (i, t) =>
+                    // Slurred whistles with a breath of overtone and echo off the trees.
+                    float baseF = 1900f + 1300f * rnd.Unit(), slur = 0.12f + 0.3f * rnd.Unit(), gap = 0.13f + 0.09f * rnd.Unit();
+                    int notes = 2 + (int)(rnd.Unit() * 3.9f);
+                    float down = rnd.Unit() < 0.5f ? -1f : 1f, trill = rnd.Unit() < 0.4f ? 0.05f : 0.012f, phase = 0f;
+                    var echo = new float[(int)(Rate * 0.16f)];
+                    return Clip(name, gap * notes + 0.45f, (i, t) =>
                     {
-                        float local = t % 0.12f;
-                        float f = baseF * (1f + 0.35f * Mathf.Sin(local / 0.12f * Mathf.PI)) * ((int)(t / 0.12f) % 2 == 0 ? 1f : 1.12f);
-                        phase += 2f * Mathf.PI * f / Rate;
-                        float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(local / 0.09f));
-                        return Mathf.Sin(phase) * env * (local < 0.09f ? 1f : 0f);
+                        int k = (int)(t / gap);
+                        float x = (t - k * gap) / (gap * 0.72f), s = 0f;
+                        if (k < notes && x < 1f)
+                        {
+                            float f = baseF * (1f + 0.07f * (k % 3)) * (1f + down * slur * (x - 0.5f)) * (1f + trill * Mathf.Sin(t * 260f));
+                            phase += 2f * Mathf.PI * f / Rate;
+                            float env = Mathf.Sin(Mathf.PI * x);
+                            s = (Mathf.Sin(phase) + 0.12f * Mathf.Sin(phase * 2f)) * env * env * (1f - 0.12f * k);
+                        }
+                        float e = echo[i % echo.Length];
+                        echo[i % echo.Length] = lp.Run(s * 0.35f + e * 0.45f, 3000f, Rate);
+                        return s + e;
                     });
                 }
                 default:

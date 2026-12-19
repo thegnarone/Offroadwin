@@ -18,7 +18,8 @@ namespace Offroad.Audio
         float[] clunkWait;
         float lastImpact;
         int cylinders = 3;
-        float partsCheck;
+        float partsCheck, slowGas, slowRpm, steady;
+        bool wasShifting;
 
         public static TruckAudio Attach(PickupTruck t)
         {
@@ -54,10 +55,23 @@ namespace Offroad.Audio
             bool running = truck.hasDriver || truck.Remote;
             engine.cylinders = cylinders;
             engine.rpm = truck.EngineRpm;
-            engine.throttle = truck.ThrottleOut;
+            // The gas comes off for a gear change, which is most of what makes one sound like one.
+            bool shifting = truck.Shifting && !truck.Remote;
+            float gas = shifting ? truck.ThrottleOut * 0.12f : truck.ThrottleOut;
+            if (shifting && !wasShifting && running) Sfx.At("clunk", transform.position, 0.12f, 1.25f);
+            wasShifting = shifting;
+            engine.throttle = gas;
+            engine.redline = truck.redlineRpm;
             engine.running = running;
             float rpmShare = Mathf.Clamp01(truck.EngineRpm / Mathf.Max(truck.redlineRpm, 1000f));
-            engine.gain = running ? Mathf.Clamp01(0.35f + 0.35f * truck.ThrottleOut + 0.3f * rpmShare) : 0f;
+            // Ears tire of a held note. If nothing has changed for a few seconds, ease the engine and tyres back; any change brings them up again.
+            float frame = Mathf.Max(Time.deltaTime, 0.0001f);
+            bool same = Mathf.Abs(gas - slowGas) < 0.12f && Mathf.Abs(rpmShare - slowRpm) < 0.07f;
+            slowGas = Mathf.Lerp(slowGas, gas, 1f - Mathf.Exp(-frame * 1.2f));
+            slowRpm = Mathf.Lerp(slowRpm, rpmShare, 1f - Mathf.Exp(-frame * 1.2f));
+            steady = Mathf.Clamp(steady + (same ? frame : -frame * 8f), 0f, 8f);
+            float ease = Mathf.Lerp(1f, 0.6f, Mathf.SmoothStep(0f, 1f, (steady - 2f) / 5f));
+            engine.gain = running ? Mathf.Clamp01(0.26f + 0.46f * gas + 0.16f * rpmShare) * ease : 0f;
 
             // Tyres: add up each wheel's rolling and slipping per ground type.
             var wheels = truck.Wheels;
@@ -65,7 +79,7 @@ namespace Offroad.Audio
             for (int g = 0; g < tyres.roll.Length; g++) { tyres.roll[g] = 0f; tyres.skid[g] = 0f; }
             float speed = truck.SpeedKmh / 3.6f;
             if (lastCompression == null || lastCompression.Length != wheels.Length) { lastCompression = new float[wheels.Length]; clunkWait = new float[wheels.Length]; }
-            float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+            float dt = frame, worstSlip = 0f, tread = 0f;
             for (int i = 0; i < wheels.Length; i++)
             {
                 var w = wheels[i];
@@ -79,6 +93,7 @@ namespace Offroad.Audio
                     tyres.roll[g] += Mathf.Clamp01(rollSpeed / 18f) * 0.3f + (rollSpeed > 0.3f ? 0.04f : 0f);
                     // Slip: how much faster the tyre turns than the ground goes by (or sideways scrub).
                     float slip = Mathf.Abs(rollSpeed - speed);
+                    if (slip > worstSlip) { worstSlip = slip; tread = rollSpeed; }
                     float side = truck.Remote ? 0f : Mathf.Abs(w.SlipAngleDeg) > 10f ? speed * Mathf.Clamp01((Mathf.Abs(w.SlipAngleDeg) - 10f) / 25f) : 0f;
                     tyres.skid[g] += Mathf.Clamp01((slip + side - 1.5f) / 8f) * 0.35f;
                 }
@@ -99,9 +114,12 @@ namespace Offroad.Audio
                 }
             }
             tyres.speed = speed;
+            tyres.slip = worstSlip;
+            tyres.tread = Mathf.Max(tread, speed);
+            engine.spin = Mathf.Clamp01((worstSlip - 1.5f) / 5f);
             float total = 0f;
             for (int g = 0; g < tyres.roll.Length; g++) total += tyres.roll[g] + tyres.skid[g];
-            tyres.gain = Mathf.Clamp01(total * 1.5f);
+            tyres.gain = Mathf.Clamp01(total * 1.5f) * ease;
         }
 
         /// <summary>Other players' wheels don't sample the ground, so look it up for the sound.</summary>

@@ -151,11 +151,11 @@ namespace Offroad.Audio
             float v = (p - last).magnitude / dt;
             last = p;
             wind.moving = v > 60f ? 0f : v;
-            wind.gain = 0.22f;
+            wind.gain = 0.17f;
             birdWait -= dt;
             if (birdWait <= 0f)
             {
-                birdWait = Random.Range(3f, 11f);
+                birdWait = Random.Range(7f, 24f);
                 Vector2 r = Random.insideUnitCircle.normalized * Random.Range(15f, 45f);
                 Sfx.At("bird", p + new Vector3(r.x, Random.Range(4f, 12f), r.y), Random.Range(0.12f, 0.3f), Random.Range(0.9f, 1.2f), 6f);
             }

@@ -31,20 +31,23 @@ namespace Offroad.Audio
         /// <summary>0..1 how fast the drum turns; 0..1 how hard it is pulling.</summary>
         public float spin, load;
         Noise noise = new Noise(99);
-        Svf gear;
+        Svf gear, growl;
+        OnePole sag;
         float ph1, ph2, spinNow, loadNow;
 
         protected override float Sample()
         {
             spinNow += (spin - spinNow) * 0.001f;
             loadNow += (load - loadNow) * 0.001f;
-            float f = (110f + 700f * spinNow) * (1f - 0.35f * loadNow);
-            ph1 += 2f * Mathf.PI * f / rate;
-            ph2 += 2f * Mathf.PI * f * 3.02f / rate;
-            if (ph1 > 6283f) ph1 -= 6283.1853f;
-            if (ph2 > 6283f) ph2 -= 6283.1853f;
-            gear.Run(noise.Next(), f * 2f, 4f, rate);
-            float s = Mathf.Sin(ph1) * 0.35f + Mathf.Sin(ph2) * 0.15f + gear.Band * (0.4f + loadNow);
+            // It labours: the speed sags and recovers as the load comes and goes.
+            float lurch = Mathf.Clamp(sag.Run(noise.Next(), 3f, rate) * 110f, -1.5f, 1.5f);
+            float f = (70f + 330f * spinNow) * (1f - 0.4f * loadNow) * (1f + lurch * (0.015f + 0.05f * loadNow));
+            ph1 += f / rate; if (ph1 >= 1f) ph1 -= 1f;
+            ph2 += f * 0.117f / rate; if (ph2 >= 1f) ph2 -= 1f;      // drum gear turning over
+            float teeth = 0.55f + 0.45f * (1f - ph2) * (1f - ph2);
+            gear.Run((ph1 * 2f - 1f) * 0.5f + noise.Next() * 0.35f, 700f + 600f * spinNow, 1.4f, rate);
+            growl.Run((ph1 * 2f - 1f) + noise.Next() * 0.6f, 170f, 1.2f, rate);
+            float s = gear.Band * 0.45f * teeth + growl.Band * (0.2f + 0.7f * loadNow) * teeth;
             return s * spinNow;
         }
     }

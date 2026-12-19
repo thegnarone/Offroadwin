@@ -53,6 +53,7 @@ namespace Offroad.Tests
             var go = new GameObject("voices");
             go.AddComponent<AudioSource>();
             var engine = go.AddComponent<EngineVoice>();
+            var loud = new System.Collections.Generic.Dictionary<(float, float), float>();
             foreach (var (rpm, thr) in new[] { (800f, 0f), (2500f, 0.3f), (4500f, 1f), (6200f, 1f), (1500f, 1f) })
             {
                 engine.rpm = rpm; engine.throttle = thr;
@@ -63,8 +64,22 @@ namespace Offroad.Tests
                 // The loudest repeating period should be the firing rate (3 cylinders: rpm / 40 Hz) or a multiple.
                 float hz = Period(d, 15f, 400f);
                 Debug.Log($"[Sound] engine {rpm} rpm, throttle {thr:0.0}: rms {rms:0.000}, peak {Peak(d):0.00}, strongest pitch {hz:0} Hz (firing {rpm / 40f:0} Hz)");
+                Debug.Log($"[Sound]   brightness {Bright(d):0} Hz, liveliness {Liveliness(d):0.00}");
+                loud[(rpm, thr)] = rms;
+                Assert.Less(Peak(d), 1f, $"engine {rpm} clips");
                 Wav($"engine_{rpm:0}_{thr:0.0}", d, 44100);
             }
+            Assert.Greater(loud[(4500f, 1f)], loud[(800f, 0f)] * 2f, "foot down should be much louder than idling");
+            // Flat out with the wheels spinning: on the limiter it stutters rather than holding one note.
+            engine.rpm = 6500f; engine.throttle = 1f; engine.spin = 1f;
+            engine.Render(44100);
+            var limit = engine.Render(44100 * 3);
+            Debug.Log($"[Sound] engine on the limiter: rms {Rms(limit):0.000}, peak {Peak(limit):0.00}, brightness {Bright(limit):0} Hz, liveliness {Liveliness(limit):0.00}");
+            Assert.Greater(Liveliness(limit), 0.1f, "the limiter should stutter");
+            Wav("engine_limiter", limit, 44100);
+            engine.spin = 0f;
+            engine.running = false; engine.Render(100); engine.running = true; engine.rpm = 900f; engine.throttle = 0f;
+            Wav("engine_start", engine.Render(44100 * 3), 44100);
             // A rev up and down, to hear the pitch follow.
             var sweep = new float[44100 * 5];
             for (int i = 0; i < sweep.Length; i += 441)
@@ -77,6 +92,7 @@ namespace Offroad.Tests
             Wav("engine_rev", sweep, 44100);
 
             var tyres = go.AddComponent<TyreVoice>();
+            var steady = new System.Collections.Generic.List<string>();
             for (int g = 0; g < (int)Ground.Count; g++)
             {
                 for (int k = 0; k < tyres.roll.Length; k++) { tyres.roll[k] = 0f; tyres.skid[k] = 0f; }
@@ -86,13 +102,16 @@ namespace Offroad.Tests
                 Debug.Log($"[Sound] tyres on {(Ground)g}: rms {Rms(d):0.000}, peak {Peak(d):0.00}");
                 Assert.Greater(Rms(d), 0.002f, $"tyres on {(Ground)g} silent");
                 Wav("tyres_" + (Ground)g, d, 44100);
-                tyres.roll[g] = 0.3f; tyres.skid[g] = 1f;
+                tyres.roll[g] = 0.3f; tyres.skid[g] = 1f; tyres.slip = 8f; tyres.tread = 11f; tyres.speed = 3f;
                 tyres.Render(22050);
                 d = tyres.Render(44100 * 2);
-                Debug.Log($"[Sound] skid on {(Ground)g}: rms {Rms(d):0.000}");
+                Debug.Log($"[Sound] skid on {(Ground)g}: rms {Rms(d):0.000}, peak {Peak(d):0.00}, brightness {Bright(d):0} Hz, liveliness {Liveliness(d):0.00}");
+                Assert.Less(Peak(d), 1.0001f);
+                if (g != (int)Ground.Ice && Liveliness(d) < 0.15f) steady.Add(((Ground)g).ToString());
                 Wav("skid_" + (Ground)g, d, 44100);
             }
             Object.DestroyImmediate(go);
+            Assert.IsEmpty(steady, "spinning should never be one steady noise");
         }
 
         [UnityTest, Timeout(120000)]
@@ -122,6 +141,31 @@ namespace Offroad.Tests
             Assert.AreEqual(3f, engine.cylinders);
             Assert.Greater(tyres.roll[(int)Ground.Hard], 0.05f, "pavement should sound like a road");
             input.Scripted = false;
+        }
+
+        /// <summary>How much the loudness moves about: spread of 50 ms loudness over its average. Near 0 is a held drone.</summary>
+        static float Liveliness(float[] d)
+        {
+            const int W = 2205;
+            int n = d.Length / W;
+            double sum = 0, sq = 0;
+            for (int k = 0; k < n; k++)
+            {
+                double e = 0;
+                for (int i = 0; i < W; i++) e += d[k * W + i] * d[k * W + i];
+                double r = System.Math.Sqrt(e / W);
+                sum += r; sq += r * r;
+            }
+            double mean = sum / n;
+            return (float)(System.Math.Sqrt(System.Math.Max(0, sq / n - mean * mean)) / System.Math.Max(mean, 1e-9));
+        }
+
+        /// <summary>Rough brightness in Hz, from how fast the wave moves compared with its size.</summary>
+        static float Bright(float[] d)
+        {
+            double a = 0, b = 0;
+            for (int i = 1; i < d.Length; i++) { double x = d[i] - d[i - 1]; a += x * x; b += d[i] * d[i]; }
+            return (float)(System.Math.Sqrt(a / System.Math.Max(b, 1e-12)) * 44100 / (2 * System.Math.PI));
         }
 
         static float Rms(float[] d) { double e = 0; foreach (var s in d) e += s * s; return (float)System.Math.Sqrt(e / d.Length); }
