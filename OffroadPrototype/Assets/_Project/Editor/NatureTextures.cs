@@ -414,6 +414,8 @@ namespace Offroad.EditorTools
                 AssetDatabase.AddObjectToAsset(clouds, profile);
             }
             clouds.opacity.Override(0.75f);
+            // Named outright: the editor fills in this default by itself, but a built game gets a blank and paints the whole sky grey.
+            clouds.layerA.cloudMap.Override(AssetDatabase.LoadAssetAtPath<Texture2D>("Packages/com.unity.render-pipelines.high-definition/Runtime/RenderPipelineResources/Texture/DefaultCloudMap.png"));
             EditorUtility.SetDirty(clouds);
             EditorUtility.SetDirty(profile);
         }

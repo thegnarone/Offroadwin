@@ -28,8 +28,11 @@ namespace Offroad.Dev
             var spots = new System.Collections.Generic.List<MapPoints.Teleport>(MapPoints.Teleports);
             bool edgesOnly = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-edges") >= 0;
             if (edgesOnly) spots.Clear();
+            // -valley: only the valley's places, for a quick look.
+            bool valleyOnly = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-valley") >= 0;
+            if (valleyOnly) spots.RemoveAll(s => !s.group.StartsWith("Valley"));
             // Spots near the map edges, which the teleports don't cover.
-            foreach (var e in new[] { (60f, 500f, 270f), (500f, 940f, 0f), (940f, 500f, 90f), (500f, 60f, 180f), (80f, 80f, 225f), (920f, 920f, 45f), (80f, 920f, 315f), (920f, 80f, 135f), (150f, 500f, 270f), (500f, 850f, 0f) })
+            if (!valleyOnly) foreach (var e in new[] { (60f, 500f, 270f), (500f, 940f, 0f), (940f, 500f, 90f), (500f, 60f, 180f), (80f, 80f, 225f), (920f, 920f, 45f), (80f, 920f, 315f), (920f, 80f, 135f), (150f, 500f, 270f), (500f, 850f, 0f) })
                 spots.Add(new MapPoints.Teleport { group = "Edge", name = $"{e.Item1:0}_{e.Item2:0}", position = new Vector3(e.Item1, Offroad.Terrain.DeformableTerrain.HeightAt(new Vector3(e.Item1, 0f, e.Item2)), e.Item2), yaw = e.Item3 });
             foreach (var p in spots)
             {
