@@ -40,14 +40,14 @@ namespace Offroad.World
         static void HeightBand(Vector2 origin, out float lo, out float hi)
         {
             lo = float.MaxValue; hi = float.MinValue;
-            const int N = 64;
+            const int N = 100;
             for (int j = 0; j <= N; j++)
             for (int i = 0; i <= N; i++)
             {
                 float h = ValleyLayout.Height(origin.x + i * ValleyLayout.TileSize / N, origin.y + j * ValleyLayout.TileSize / N);
                 lo = Mathf.Min(lo, h); hi = Mathf.Max(hi, h);
             }
-            lo = Mathf.Floor(lo - 20f);
+            lo = Mathf.Floor(lo - 25f);
             hi = Mathf.Max(lo + 60f, Mathf.Ceil(hi + 30f));
         }
 
@@ -66,42 +66,66 @@ namespace Offroad.World
         {
             var parent = new GameObject("River").transform;
             parent.SetParent(root, false);
-            float x = 0f;
-            while (x < ValleyLayout.Length)
+            // One smooth ribbon per kilometre, so it bends without gaps and far stretches can be skipped when drawing.
+            const float Step = 20f, Chunk = 1000f;
+            for (float c = 0f; c < ValleyLayout.Length; c += Chunk)
             {
-                float step = x < ValleyLayout.DetailEndX ? 40f : 100f;
-                float x1 = Mathf.Min(ValleyLayout.Length, x + step);
-                ValleyLayout.RiverShape((x + x1) * 0.5f, out float hw, out _, out _, out _);
-                float za = ValleyLayout.RiverZ(x), zb = ValleyLayout.RiverZ(x1);
-                float sa = ValleyLayout.RiverSurface(x), sb = ValleyLayout.RiverSurface(x1);
-                float w = hw + 2f;
-                Water.Add(x, Mathf.Min(za, zb) - w, x1, Mathf.Max(za, zb) + w, Mathf.Max(sa, sb));
-                WaterQuad(parent, "River", new Vector3(x, sa, za), new Vector3(x1, sb, zb), w * 2f);
-                x = x1;
+                var v = new List<Vector3>();
+                var uv = new List<Vector2>();
+                var t = new List<int>();
+                for (float x = c; x <= c + Chunk + 0.01f; x += Step)
+                {
+                    RiverLine(x, out Vector3 mid, out float half);
+                    if (v.Count > 0)
+                    {
+                        int i = v.Count;
+                        t.Add(i - 2); t.Add(i - 1); t.Add(i + 1); t.Add(i - 2); t.Add(i + 1); t.Add(i);
+                        RiverLine(x - Step, out Vector3 before, out float halfBefore);
+                        Water.AddStretch(before, mid, halfBefore, half);
+                    }
+                    v.Add(mid - Vector3.forward * half); v.Add(mid + Vector3.forward * half);
+                    uv.Add(new Vector2(x / 50f, -half / 50f)); uv.Add(new Vector2(x / 50f, half / 50f));
+                }
+                WaterMesh(parent, "River", v, uv, t);
             }
-            foreach (var p in ValleyLayout.Ponds)
+            for (int i = 0; i < ValleyLayout.Ponds.Length; i++)
             {
-                float s = ValleyLayout.PondSurface(p);
-                Water.Add(p.x - p.z, p.y - p.z, p.x + p.z, p.y + p.z, s);
-                WaterQuad(parent, "Pond", new Vector3(p.x - p.z, s, p.y), new Vector3(p.x + p.z, s, p.y), p.z * 2f);
+                var p = ValleyLayout.Ponds[i];
+                float s = ValleyLayout.PondSurface(i), r = p.z + 1.5f;
+                Water.AddDisc(p.x, p.y, r, s);
+                const int N = 48;
+                var v = new List<Vector3> { new Vector3(p.x, s, p.y) };
+                var uv = new List<Vector2> { Vector2.zero };
+                var t = new List<int>();
+                for (int k = 0; k < N; k++)
+                {
+                    float a = k * Mathf.PI * 2f / N;
+                    v.Add(new Vector3(p.x + Mathf.Cos(a) * r, s, p.y + Mathf.Sin(a) * r));
+                    uv.Add(new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r / 50f);
+                    t.Add(0); t.Add(1 + (k + 1) % N); t.Add(1 + k);
+                }
+                WaterMesh(parent, "Pond", v, uv, t);
             }
         }
 
-        /// <summary>A flat strip of water from a to b (its centre line), this wide.</summary>
-        void WaterQuad(Transform parent, string name, Vector3 a, Vector3 b, float width)
+        /// <summary>The river's middle at its surface, and half its width measured straight across z.</summary>
+        static void RiverLine(float x, out Vector3 mid, out float half)
+        {
+            ValleyLayout.RiverShape(x, out float hw, out _, out _, out _);
+            half = (hw + 1f) * ValleyLayout.RiverSkew(x);
+            mid = new Vector3(x, ValleyLayout.RiverSurface(x), ValleyLayout.RiverZ(x));
+        }
+
+        void WaterMesh(Transform parent, string name, List<Vector3> v, List<Vector2> uv, List<int> t)
         {
             if (water == null) return;
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            go.name = name;
-            Destroy(go.GetComponent<Collider>());
+            var m = new Mesh { name = name };
+            m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+            m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+            var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            Vector3 along = b - a;
-            go.transform.position = (a + b) * 0.5f;
-            // A quad faces -z; lay it flat (facing up) and turn it along the river, tilted with its fall.
-            go.transform.rotation = Quaternion.LookRotation(Vector3.Cross(along, Vector3.Cross(Vector3.up, along)).normalized * -1f, along.normalized);
-            if (Vector3.Dot(go.transform.forward, Vector3.down) < 0f) go.transform.rotation = Quaternion.LookRotation(-go.transform.forward, along.normalized);
-            go.transform.localScale = new Vector3(width, along.magnitude + 1f, 1f);
-            var r = go.GetComponent<MeshRenderer>();
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = water;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
@@ -124,7 +148,7 @@ namespace Offroad.World
                 float density = r < 0.65 ? 0.12f : 0.0f;
                 if (SandboxLayout.Noise(x / 140f, z / 140f, 43) < -density) continue;
                 if (ValleyLayout.TrackDistance(x, z, 10f) < 8f) continue;
-                if (Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 70f) continue;
+                if (Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 130f) continue;
                 if (NearCamp(x, z)) continue;
                 ValleyLayout.Sample(x, z, out float y, out var s);
                 if (s != SandboxLayout.S.Grass && s != SandboxLayout.S.FirmDirt && s != SandboxLayout.S.LooseDirt) continue;
@@ -180,19 +204,19 @@ namespace Offroad.World
 
             // Leg 1: the old town bridge (firm, but a weight limit later: heavy builds ford instead).
             {
-                float bx = ValleyLayout.BridgeX, rz = ValleyLayout.RiverZ(bx);
-                var a = new Vector3(bx, ValleyLayout.Height(bx, rz - 60f) + 0.03f, rz - 60f);   // ends rest on the bank: no lip to hit
-                var b = new Vector3(bx, ValleyLayout.Height(bx, rz + 60f) + 0.03f, rz + 60f);
+                float bx = ValleyLayout.BridgeX, rz = ValleyLayout.RiverZ(bx), reach = BankReach(bx) + 8f;
+                var a = new Vector3(bx, ValleyLayout.Height(bx, rz - reach) + 0.05f, rz - reach);   // ends rest on the bank: no lip to hit
+                var b = new Vector3(bx, ValleyLayout.Height(bx, rz + reach) + 0.05f, rz + reach);
                 Beam(parent, "Old town bridge", a, b, 8f, 0.6f, m);
-                for (int k = -1; k <= 1; k++)
-                    Block(parent, "Bridge pier", new Vector3(bx, ValleyLayout.RiverSurface(bx) - 2f, rz + k * 18f), new Vector3(2.5f, 1f, 2.5f), Vector3.zero, m, 0f,
-                          (a.y + b.y) * 0.5f - (ValleyLayout.RiverSurface(bx) - 2f) - 0.6f);
+                for (int k = -2; k <= 2; k++)
+                    Block(parent, "Bridge pier", new Vector3(bx, ValleyLayout.RiverSurface(bx) - 4f, rz + k * 30f), new Vector3(2.5f, 1f, 2.5f), Vector3.zero, m, 0f,
+                          (a.y + b.y) * 0.5f - (ValleyLayout.RiverSurface(bx) - 4f) - 0.6f);
             }
 
             // Leg 2: a half-sunk dredge in the big wetland pond.
             {
                 var p = ValleyLayout.Ponds[0];
-                float s = ValleyLayout.PondSurface(p);
+                float s = ValleyLayout.PondSurface(0);
                 Block(parent, "Landmark: half-sunk dredge", new Vector3(p.x + 15f, s - 2.5f, p.y - 10f), new Vector3(24f, 8f, 11f), new Vector3(4f, 25f, -7f), m);
                 Block(parent, "Dredge boom", new Vector3(p.x + 30f, s + 4f, p.y - 4f), new Vector3(22f, 1.2f, 1.2f), new Vector3(0f, 25f, 18f), m);
             }
@@ -219,15 +243,15 @@ namespace Offroad.World
 
             // Leg 5: the broken bridge (crossing 2) and a derailed locomotive beside it.
             {
-                float gx = ValleyLayout.Gap2X, rz = ValleyLayout.RiverZ(gx), floor = ValleyLayout.Floor(gx), surface = ValleyLayout.RiverSurface(gx);
+                float gx = ValleyLayout.Gap2X, rz = ValleyLayout.RiverZ(gx), floor = ValleyLayout.Floor(gx), surface = ValleyLayout.RiverSurface(gx), bank = BankReach(gx) + 6f;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    float z0 = rz + side * (ValleyLayout.GapHalf + 6f);
-                    float top = ValleyLayout.Height(gx, rz + side * (ValleyLayout.GapHalf + 14f));
+                    float z0 = rz + side * (ValleyLayout.GapHalf + bank) * 0.5f;
+                    float top = ValleyLayout.Height(gx, rz + side * bank) + 0.05f;
                     Block(parent, side < 0 ? "Broken bridge: south abutment" : "Broken bridge: north abutment",
-                          new Vector3(gx, surface - 3f, z0), new Vector3(8f, 1f, 12f), Vector3.zero, m, 0f, top - (surface - 3f));
+                          new Vector3(gx, surface - 3f, z0), new Vector3(8f, 1f, bank - ValleyLayout.GapHalf), Vector3.zero, m, 0f, top - (surface - 3f));
                 }
-                Vector3 loco = new Vector3(gx + 40f, 0f, rz - ValleyLayout.GapHalf - 35f);
+                Vector3 loco = new Vector3(gx + 45f, 0f, rz - 75f);
                 loco.y = ValleyLayout.Height(loco.x, loco.z) - 0.6f;
                 Block(parent, "Landmark: derailed locomotive", loco, new Vector3(3.2f, 4.2f, 18f), new Vector3(0f, 70f, 18f), m);
             }
@@ -244,7 +268,7 @@ namespace Offroad.World
             // Leg 7: the old dam below the meadow pond.
             {
                 var p = ValleyLayout.Ponds[2];
-                float s = ValleyLayout.PondSurface(p);
+                float s = ValleyLayout.PondSurface(2);
                 Block(parent, "Landmark: old dam", new Vector3(p.x, s - 4f, p.y - p.z - 6f), new Vector3(p.z * 2.4f, 7f, 5f), Vector3.zero, m);
             }
 
@@ -267,6 +291,9 @@ namespace Offroad.World
                 }
             }
         }
+
+        /// <summary>From the middle of the river to the top of its bank, at a crossing.</summary>
+        static float BankReach(float x) { ValleyLayout.RiverShape(x, out float hw, out _, out _, out float run); return (hw + run) * ValleyLayout.RiverSkew(x); }
 
         /// <summary>A solid box whose bottom sits at 'at' (height 'tall' overrides size.y when given).</summary>
         static GameObject Block(Transform parent, string name, Vector3 at, Vector3 size, Vector3 euler, Material mat, float unused = 0f, float tall = 0f)
@@ -325,24 +352,24 @@ namespace Offroad.World
             const string cross = "Valley: crossings";
             float rz;
             rz = ValleyLayout.RiverZ(ValleyLayout.BridgeX);
-            MapPoints.AddTeleport(cross, "Old town bridge", ValleyLayout.BridgeX, rz - 90f, N);
+            MapPoints.AddTeleport(cross, "Old town bridge", ValleyLayout.BridgeX, rz - BankReach(ValleyLayout.BridgeX) - 25f, N);
             rz = ValleyLayout.RiverZ(ValleyLayout.Ford1X);
-            MapPoints.AddTeleport(cross, "Crossing 1: wetland ford", ValleyLayout.Ford1X, rz - 80f, N);
-            MapPoints.AddArea("Crossing 1: wetland ford", "Wide, knee deep, mud bottom.", ValleyLayout.Ford1X - 90f, rz - 60f, ValleyLayout.Ford1X + 90f, rz + 60f, 1);
+            MapPoints.AddTeleport(cross, "Crossing 1: wetland ford", ValleyLayout.Ford1X, rz - BankReach(ValleyLayout.Ford1X) - 10f, N);
+            MapPoints.AddArea("Crossing 1: wetland ford", "Wide, knee deep, mud bottom.", ValleyLayout.Ford1X - 90f, rz - 110f, ValleyLayout.Ford1X + 90f, rz + 110f, 1);
             rz = ValleyLayout.RiverZ(ValleyLayout.Gap2X);
-            MapPoints.AddTeleport(cross, "Crossing 2: broken bridge (south side)", ValleyLayout.Gap2X, rz - ValleyLayout.GapHalf - 30f, N);
+            MapPoints.AddTeleport(cross, "Crossing 2: broken bridge (south side)", ValleyLayout.Gap2X, rz - BankReach(ValleyLayout.Gap2X) - 25f, N);
             MapPoints.AddArea("Crossing 2: broken bridge", "A gap over the river, deep in the gorge. Build a way across, or find a way down.",
                               ValleyLayout.Gap2X - 40f, rz - 60f, ValleyLayout.Gap2X + 40f, rz + 60f, 1);
             rz = ValleyLayout.RiverZ(ValleyLayout.Creek3X);
-            MapPoints.AddTeleport(cross, "Crossing 3: rocky creek", ValleyLayout.Creek3X, rz - 40f, N);
-            MapPoints.AddArea("Crossing 3: rocky creek", "Narrow and shallow, rocky bottom.", ValleyLayout.Creek3X - 40f, rz - 30f, ValleyLayout.Creek3X + 40f, rz + 30f, 1);
+            MapPoints.AddTeleport(cross, "Crossing 3: rocky creek", ValleyLayout.Creek3X, rz - BankReach(ValleyLayout.Creek3X) - 10f, N);
+            MapPoints.AddArea("Crossing 3: rocky creek", "Narrow and shallow, rocky bottom.", ValleyLayout.Creek3X - 40f, rz - 50f, ValleyLayout.Creek3X + 40f, rz + 50f, 1);
 
             const string marks = "Valley: landmarks";
             var p0 = ValleyLayout.Ponds[0];
             MapPoints.AddTeleport(marks, "Half-sunk dredge", p0.x - p0.z - 30f, p0.y, E);
             MapPoints.AddTeleport(marks, "Fire lookout", ValleyLayout.Lookout.x, ValleyLayout.Lookout.y - 30f, N);
             MapPoints.AddTeleport(marks, "Quarry and mining shovel", ValleyLayout.QuarryPit.x - ValleyLayout.QuarryRadius - 50f, ValleyLayout.QuarryPit.y, E);
-            MapPoints.AddTeleport(marks, "Derailed locomotive", ValleyLayout.Gap2X + 10f, ValleyLayout.RiverZ(ValleyLayout.Gap2X) - ValleyLayout.GapHalf - 60f, E);
+            MapPoints.AddTeleport(marks, "Derailed locomotive", ValleyLayout.Gap2X + 10f, ValleyLayout.RiverZ(ValleyLayout.Gap2X) - 80f, E);
             MapPoints.AddTeleport(marks, "Crashed cargo plane", ValleyLayout.Plane.x - 80f, ValleyLayout.Plane.y, E);
             var p2 = ValleyLayout.Ponds[2];
             MapPoints.AddTeleport(marks, "Old dam", p2.x, p2.y - p2.z - 40f, N);

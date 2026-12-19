@@ -39,30 +39,31 @@ namespace Offroad.World
         };
         public static int LegAt(float x) => Mathf.Clamp((int)(x / 1500f), 0, 7);
 
-        /// <summary>Valley floor height along the valley (metres above sea; town is at 10).</summary>
+        /// <summary>Valley floor height along the valley, before hills (metres above sea; town is at 10).</summary>
         static readonly Vector2[] FloorTable =
         {
             new Vector2(0, 0), new Vector2(1000, 0), new Vector2(1500, 10), new Vector2(3000, 30), new Vector2(4500, 250),
             new Vector2(6000, 420), new Vector2(7500, 600), new Vector2(9000, 780), new Vector2(10500, 1000), new Vector2(12000, 1200),
         };
-        public static float Floor(float x) => SandboxLayout.Base + Table(FloorTable, x);
 
-        // The flat floor between the walls: its south and north edges (z) along the valley. Narrow in the gorge.
+        // Where the floor meets the walls: south and north edges (z) along the valley. Narrow in the gorge.
         static readonly Vector2[] SouthTable = { new Vector2(0, 0), new Vector2(6000, 0), new Vector2(7500, 1000), new Vector2(8700, 1000), new Vector2(9300, 950), new Vector2(12000, 850) };
         static readonly Vector2[] NorthTable = { new Vector2(0, 2500), new Vector2(6000, 2500), new Vector2(7500, 1700), new Vector2(8700, 1700), new Vector2(9300, 2050), new Vector2(12000, 1850) };
-        public static float SouthEdge(float x) => Table(SouthTable, x);
-        public static float NorthEdge(float x) => Table(NorthTable, x);
 
         // ------------------------------------------------------------ the river
 
-        /// <summary>River centre line (spec waypoints, flipped across).</summary>
+        /// <summary>The river's general line; it winds around this (see MeanderTable).</summary>
         static readonly Vector2[] RiverTable =
         {
-            new Vector2(0, 1150), new Vector2(1800, 1150), new Vector2(3100, 1450), new Vector2(4800, 1050), new Vector2(6300, 1350),
+            new Vector2(0, 1230), new Vector2(1800, 1230), new Vector2(3100, 1450), new Vector2(4800, 1050), new Vector2(6300, 1350),
             new Vector2(7500, 1350), new Vector2(9000, 1500), new Vector2(10200, 1300), new Vector2(12000, 1350),
         };
-        public static float RiverZ(float x) => Table(RiverTable, x);
-        static float RiverSlope(float x) => TableSlope(RiverTable, x);
+        /// <summary>How far the river swings to either side of its line (m).</summary>
+        static readonly Vector2[] MeanderTable = { new Vector2(0, 15), new Vector2(1500, 20), new Vector2(2200, 60), new Vector2(4800, 90), new Vector2(6000, 70), new Vector2(6600, 25), new Vector2(8700, 25), new Vector2(9300, 50), new Vector2(12000, 40) };
+        /// <summary>Half the river's width, how far its surface sits below the ground beside it, and its depth.</summary>
+        static readonly Vector2[] HalfWidthTable = { new Vector2(0, 65), new Vector2(1800, 65), new Vector2(3500, 52), new Vector2(6000, 40), new Vector2(8700, 28), new Vector2(9400, 16), new Vector2(12000, 12) };
+        static readonly Vector2[] DropTable = { new Vector2(0, 5.5f), new Vector2(1500, 5.5f), new Vector2(2500, 5), new Vector2(3400, 7), new Vector2(6000, 7), new Vector2(9000, 5), new Vector2(12000, 3.5f) };
+        static readonly Vector2[] DepthTable = { new Vector2(0, 2.2f), new Vector2(6000, 2.6f), new Vector2(9000, 1.6f), new Vector2(12000, 0.8f) };
 
         public const float Ford1X = 2500f, Gap2X = 6900f, Creek3X = 10200f;
         public const float GorgeX0 = 6000f, GorgeX1 = 8700f;
@@ -73,23 +74,86 @@ namespace Offroad.World
         /// <summary>The river at a point along the valley: half width, how far its surface sits below the floor, depth, bank run.</summary>
         public static void RiverShape(float x, out float halfWidth, out float drop, out float depth, out float bankRun)
         {
-            halfWidth = x < 1500f ? 30f : x < 9000f ? Mathf.Lerp(30f, 12f, (x - 1500f) / 7500f) : 4f;
-            depth = x < 9000f ? (x < 1500f ? 1.2f : 1.8f) : 0.5f;
-            bankRun = x < 1500f ? 12f : 10f;
+            halfWidth = Table(HalfWidthTable, x);
+            depth = Table(DepthTable, x);
+            drop = Table(DropTable, x);
+            bankRun = 8f + drop * 3.2f;
             // Into the gorge the river cuts down 45 m between rock walls.
             float gorge = SandboxLayout.Smooth(GorgeX0, GorgeX0 + 500f, x) * (1f - SandboxLayout.Smooth(GorgeX1, GorgeX1 + 400f, x));
-            drop = Mathf.Lerp(x < 1500f ? 2f : 1.2f, 45f, gorge);
-            bankRun = Mathf.Lerp(bankRun, 28f, gorge);
-            // The three crossings on the route.
-            float f1 = 1f - SandboxLayout.Smooth(40f, 90f, Mathf.Abs(x - Ford1X));
-            halfWidth = Mathf.Lerp(halfWidth, 45f, f1); depth = Mathf.Lerp(depth, 0.5f, f1); drop = Mathf.Lerp(drop, 0.6f, f1); bankRun = Mathf.Lerp(bankRun, 30f, f1);
-            float g2 = 1f - SandboxLayout.Smooth(20f, 60f, Mathf.Abs(x - Gap2X));
-            bankRun = Mathf.Lerp(bankRun, 7f, g2);   // sheer walls at the broken bridge: a ~40 m gap
-            float c3 = 1f - SandboxLayout.Smooth(15f, 40f, Mathf.Abs(x - Creek3X));
-            halfWidth = Mathf.Lerp(halfWidth, 6f, c3); depth = Mathf.Lerp(depth, 0.45f, c3); drop = Mathf.Lerp(drop, 0.8f, c3);
+            drop = Mathf.Lerp(drop, 45f, gorge);
+            bankRun = Mathf.Lerp(bankRun, 38f, gorge);
+            // The three crossings. The water stays at its own level; what changes is how shallow it is and how gently the banks come down.
+            float f1 = 1f - SandboxLayout.Smooth(45f, 130f, Mathf.Abs(x - Ford1X));
+            halfWidth = Mathf.Lerp(halfWidth, 72f, f1); depth = Mathf.Lerp(depth, 0.5f, f1); bankRun = Mathf.Lerp(bankRun, 50f, f1);
+            float g2 = 1f - SandboxLayout.Smooth(25f, 90f, Mathf.Abs(x - Gap2X));
+            halfWidth = Mathf.Lerp(halfWidth, 17f, g2); bankRun = Mathf.Lerp(bankRun, 8f, g2);   // a pinch with sheer walls: where a bridge would go
+            float c3 = 1f - SandboxLayout.Smooth(20f, 70f, Mathf.Abs(x - Creek3X));
+            depth = Mathf.Lerp(depth, 0.45f, c3); bankRun = Mathf.Lerp(bankRun, 34f, c3);
         }
 
         public static float RiverSurface(float x) { RiverShape(x, out _, out float drop, out _, out _); return Floor(x) - drop; }
+
+        /// <summary>1 at the bridge and the three crossings, 0 away from them: the banks stay even there.</summary>
+        static float AtCrossing(float x)
+        {
+            float d = Mathf.Min(Mathf.Min(Mathf.Abs(x - BridgeX), Mathf.Abs(x - Ford1X)), Mathf.Min(Mathf.Abs(x - Gap2X), Mathf.Abs(x - Creek3X)));
+            return 1f - SandboxLayout.Smooth(60f, 160f, d);
+        }
+
+        // ------------------------------------------------------------ everything that only depends on x, worked out once
+
+        const float LineStep = 5f, LineX0 = -1000f;
+        const int LineCount = 2801;
+        struct Line { public float floor, riverZ, riverSlope, south, north; }
+        static readonly Line[] Lines = MakeLines();
+
+        static Line[] MakeLines()
+        {
+            var l = new Line[LineCount];
+            for (int i = 0; i < LineCount; i++)
+            {
+                float x = LineX0 + i * LineStep;
+                // Averaged along the valley, so the climb eases in and the river has no corners.
+                float f = 0f, r = 0f;
+                const int N = 10;
+                for (int k = -N; k <= N; k++) { f += Table(FloorTable, x + k * 15f); r += Table(RiverTable, x + k * 25f); }
+                l[i].floor = SandboxLayout.Base + f / (2 * N + 1);
+                l[i].riverZ = r / (2 * N + 1) + Table(MeanderTable, x) * (0.8f * Mathf.Sin(x * 0.0072f + 0.6f) + 0.2f * Mathf.Sin(x * 0.0151f));
+
+                // The walls wander: spurs pushing in and side bays cut back out of them. Steady beside the proving ground and in the gorge.
+                float wander = SandboxLayout.Smooth(1100f, 1700f, x) * (1f - 0.85f * SandboxLayout.Smooth(6200f, 7000f, x) * (1f - SandboxLayout.Smooth(8800f, 9600f, x)));
+                float sn = SandboxLayout.Noise(x / 420f, 3.5f, 121) * 2f, nn = SandboxLayout.Noise(x / 420f, 9.5f, 122) * 2f;
+                l[i].south = Table(SouthTable, x) + wander * (sn > 0f ? sn * 130f : sn * 350f);
+                l[i].north = Table(NorthTable, x) - wander * (nn > 0f ? nn * 130f : nn * 230f);
+            }
+            for (int i = 0; i < LineCount; i++)
+            {
+                int a = Mathf.Max(0, i - 1), b = Mathf.Min(LineCount - 1, i + 1);
+                l[i].riverSlope = (l[b].riverZ - l[a].riverZ) / ((b - a) * LineStep);
+            }
+            return l;
+        }
+
+        static Line At(float x)
+        {
+            float f = Mathf.Clamp((x - LineX0) / LineStep, 0f, LineCount - 1.001f);
+            int i = (int)f;
+            f -= i;
+            ref readonly var a = ref Lines[i];
+            ref readonly var b = ref Lines[i + 1];
+            return new Line
+            {
+                floor = a.floor + (b.floor - a.floor) * f, riverZ = a.riverZ + (b.riverZ - a.riverZ) * f, riverSlope = a.riverSlope + (b.riverSlope - a.riverSlope) * f,
+                south = a.south + (b.south - a.south) * f, north = a.north + (b.north - a.north) * f,
+            };
+        }
+
+        public static float Floor(float x) => At(x).floor;
+        public static float RiverZ(float x) => At(x).riverZ;
+        /// <summary>How much longer a cut straight across z is than the river's true width there.</summary>
+        public static float RiverSkew(float x) { float s = At(x).riverSlope; return Mathf.Sqrt(1f + s * s); }
+        public static float SouthEdge(float x) => At(x).south;
+        public static float NorthEdge(float x) => At(x).north;
 
         // ------------------------------------------------------------ the route, camps, ponds, landmarks
 
@@ -105,7 +169,7 @@ namespace Offroad.World
             new[] { new Vector2(1500, 700), new Vector2(2200, 300), new Vector2(3000, 250), new Vector2(3800, 400), new Vector2(4500, 300), new Vector2(5300, 350), new Vector2(6000, 500), new Vector2(6300, 900) },
             new[] { new Vector2(3000, 250), new Vector2(3200, 900) },
             // Sandbar crossing by town, then the north bank low line
-            new[] { new Vector2(1000, 760), new Vector2(1300, 1000), new Vector2(1300, 1400), new Vector2(2000, 1650), new Vector2(Ford1X, 1700), new Vector2(3200, 1900), new Vector2(4000, 1800), new Vector2(4800, 1600), new Vector2(5500, 1700), new Vector2(6300, 1550), new Vector2(Gap2X, 1550) },
+            new[] { new Vector2(1000, 760), new Vector2(1300, 1080), new Vector2(1300, 1400), new Vector2(2000, 1650), new Vector2(Ford1X, 1700), new Vector2(3200, 1900), new Vector2(4000, 1800), new Vector2(4800, 1600), new Vector2(5500, 1700), new Vector2(6300, 1550), new Vector2(Gap2X, 1550) },
             // Crossing 1: the wide ford
             new[] { new Vector2(Ford1X, 1000), new Vector2(Ford1X, 1700) },
             // North bank, high line past the quarry
@@ -164,7 +228,8 @@ namespace Offroad.World
         {
             new Vector2(1500, 700), new Vector2(3000, 250), new Vector2(4500, 1650), new Vector2(6000, 1610), new Vector2(7500, 1550), new Vector2(9000, 1150), new Vector2(10500, 1480),
         };
-        public const float CampHalf = 40f;
+        /// <summary>Half a pad, and how far its edge takes to meet the land around it.</summary>
+        public const float CampHalf = 40f, CampEase = 85f;
         public static Vector2 Camp(int i) => Camps[i];
 
         /// <summary>Wetland ponds (centre x, z, radius) and the dam pond up in the meadows.</summary>
@@ -195,33 +260,134 @@ namespace Offroad.World
 
         public static float Height(float x, float z) { Sample(x, z, out float h, out _); return h; }
 
+        // ------------------------------------------------------------ hills, ridges, benches and gullies
+
+        // Metres of relief by leg: river flats, wetlands, foothills, quarry, gorge, bench, meadows, pass.
+        static readonly float[] HillHeight = { 46f, 38f, 46f, 46f, 26f, 40f, 48f, 42f };
+        static readonly float[] RidgeHeight = { 38f, 36f, 40f, 42f, 24f, 36f, 40f, 36f };
+        static readonly float[] BenchHeight = { 28f, 26f, 60f, 60f, 12f, 36f, 42f, 36f };
+        static readonly float[] GullyDepth = { 6f, 5f, 8f, 7f, 5f, 9f, 5f, 4f };
+        static readonly float[] BumpHeight = { 0.9f, 0.7f, 1.8f, 2.2f, 2.2f, 1.4f, 1.6f, 1.6f };
+
+        static float ByLeg(float[] t, float x)
+        {
+            float f = Mathf.Clamp(x / 1500f - 0.5f, 0f, 7f);
+            int i = Mathf.Min(6, (int)f);
+            return Mathf.Lerp(t[i], t[i + 1], SandboxLayout.Smooth(0f, 1f, f - i));
+        }
+
+        /// <summary>Long spurs coming down off the walls toward the river (x, height, half width; north side if 'north').</summary>
+        struct Spur { public float x, height, half, skew; public bool north; }
+        static readonly Spur[] Spurs =
+        {
+            new Spur { x = 1800f, height = 30f, half = 200f, skew = 0.25f, north = true },
+            new Spur { x = 2250f, height = 24f, half = 190f, skew = -0.2f },
+            new Spur { x = 2950f, height = 38f, half = 230f, skew = -0.3f, north = true },
+            new Spur { x = 3450f, height = 62f, half = 260f, skew = 0.25f },
+            new Spur { x = 4200f, height = 70f, half = 270f, skew = 0.2f, north = true },
+            new Spur { x = 4850f, height = 62f, half = 260f, skew = -0.25f },
+            new Spur { x = 5750f, height = 58f, half = 250f, skew = 0.2f },
+            new Spur { x = 6250f, height = 46f, half = 230f, skew = -0.2f, north = true },
+            new Spur { x = 9450f, height = 42f, half = 220f, skew = 0.2f },
+            new Spur { x = 10750f, height = 46f, half = 230f, skew = 0.2f, north = true },
+            new Spur { x = 11300f, height = 50f, half = 240f, skew = -0.2f },
+        };
+
+        /// <summary>
+        /// Height above the plain valley floor. 'trackD' is the distance to the nearest faint track: ridges and
+        /// gullies ease off there, so a track crosses a ridge through a saddle instead of over the crest.
+        /// 'crest' is 0..1 toward the top of a ridge, 'gully' 0..1 toward the bottom of a gully.
+        /// </summary>
+        static float Relief(float x, float z, in Line l, float riverD, float trackD, out float crest, out float gully)
+        {
+            float ease = SandboxLayout.Smooth(5f, 125f, trackD);         // 0 on a track
+            float rough = Mathf.Lerp(0.12f, 1f, ease);
+            float hills = (SandboxLayout.Noise(x / 430f, z / 430f, 101) + SandboxLayout.Noise(x / 190f, z / 190f, 102) * 0.45f * rough) * ByLeg(HillHeight, x);
+
+            // Ridges: the line where bent noise crosses zero becomes a crest.
+            float wx = x + SandboxLayout.Noise(x / 260f, z / 260f, 111) * 160f, wz = z + SandboxLayout.Noise(x / 260f, z / 260f, 112) * 160f;
+            float rn = 1f - Mathf.Min(1f, Mathf.Abs(SandboxLayout.Noise(wx / 480f, wz / 380f, 113)) * 4f);
+            crest = rn * rn * (3f - 2f * rn);
+            float ridges = crest * ByLeg(RidgeHeight, x);
+
+            foreach (var s in Spurs)
+            {
+                if (s.north != z > l.riverZ) continue;
+                float d = Mathf.Abs(x + SandboxLayout.Noise(x / 200f, z / 200f, 114) * 90f - s.x - (z - l.riverZ) * s.skew);
+                if (d >= s.half) continue;
+                float u = SandboxLayout.Smooth(90f, 900f, riverD);
+                float p = SandboxLayout.Smooth(0f, 1f, 1f - d / s.half) * u;
+                ridges += p * s.height;
+                crest = Mathf.Max(crest, p);
+            }
+
+            // Benches: the ground steps up from the river toward the walls, three shelves with wandering edges.
+            float b = Mathf.Clamp(((riverD - 140f) / 1000f + SandboxLayout.Noise(x / 380f, z / 380f, 115) * 0.4f) * 3f, 0f, 3f);
+            float step = Mathf.Floor(b);
+            float shelf = step + SandboxLayout.Smooth(0.62f, 1f, b - step);                  // on a track: a steady ramp instead of steps
+            float benches = Mathf.Lerp(b, shelf, ease) / 3f * ByLeg(BenchHeight, x);
+
+            // Gullies: washed-out cuts running down from the walls to the river.
+            float gn = Mathf.Abs(SandboxLayout.Noise((x + SandboxLayout.Noise(x / 120f, z / 120f, 116) * 70f) / 210f, z / 800f, 117));
+            gully = 1f - SandboxLayout.Smooth(0.01f, 0.085f, gn);
+
+            float bumps = SandboxLayout.Noise(x / 28f, z / 28f, 118) * ByLeg(BumpHeight, x);
+
+            // Low ground along the river, wide in places and pinched in others.
+            float near = SandboxLayout.Smooth(70f, 190f + SandboxLayout.Noise(x / 300f, z > l.riverZ ? 4.5f : 8.5f, 119) * 180f, riverD);
+            // Gentler right beside town and the proving ground.
+            float outside = Mathf.Max(Mathf.Max(-x, x - ProvingSize), Mathf.Max(-z, z - ProvingSize));
+            float away = 0.35f + 0.65f * SandboxLayout.Smooth(0f, 280f, outside);
+            crest *= ease * near;
+            gully *= rough;
+            return (hills + ridges * rough + benches) * near * away + bumps * Mathf.Lerp(0.25f, 1f, ease) * away - gully * ByLeg(GullyDepth, x) * away;
+        }
+
+        static float RiverDistance(float z, in Line l) => Mathf.Abs(z - l.riverZ) / Mathf.Sqrt(1f + l.riverSlope * l.riverSlope);
+
+        /// <summary>Lie of the land at a spot, as if a track ran there: camp pads and ponds sit at this height.</summary>
+        static float BaseHeight(float x, float z)
+        {
+            var l = At(x);
+            return l.floor + Relief(x, z, l, RiverDistance(z, l), 0f, out _, out _);
+        }
+
+        static readonly float[] CampHeights = System.Array.ConvertAll(Camps, c => BaseHeight(c.x, c.y) + 0.3f);
+        static readonly float[] PondSurfaces = System.Array.ConvertAll(Ponds, p => BaseHeight(p.x, p.y) - 1f);
+
+        /// <summary>A camp pad's height.</summary>
+        public static float CampHeight(int i) => CampHeights[i];
+        /// <summary>Water level of a pond (by its place in Ponds).</summary>
+        public static float PondSurface(int i) => PondSurfaces[i];
+
         static void Valley(float x, float z, out float h, out S soil)
         {
             int leg = LegAt(x);
-            float floor = Floor(x);
-            float rz = RiverZ(x), rs = RiverSlope(x);
-            float riverD = Mathf.Abs(z - rz) / Mathf.Sqrt(1f + rs * rs);
+            Line l = At(x);
+            float floor = l.floor, rz = l.riverZ;
+            float riverD = RiverDistance(z, l);
+            float trackD = TrackDistance(x, z, 125f);
 
-            // Rolling ground: flat by the river, lumpier up the valley.
-            float a1 = LegAmplitude(x);
-            float n1 = SandboxLayout.Noise(x / 320f, z / 320f, 101), n2 = SandboxLayout.Noise(x / 85f, z / 85f, 102);
+            float relief = Relief(x, z, l, riverD, trackD, out float crest, out float gully);
             float fine = SandboxLayout.Noise(x / 7f, z / 7f, 103) * 0.14f + SandboxLayout.Noise(x / 2.3f, z / 2.3f, 104) * 0.04f;
             fine *= SandboxLayout.Smooth(0f, 20f, x) * SandboxLayout.Smooth(0f, 20f, z) * (1f - SandboxLayout.Smooth(DetailEndX - 30f, DetailEndX, x)); // none at the seams with coarser tiles
-            float across = Mathf.Max(0f, riverD - 150f) * 0.012f * SandboxLayout.Smooth(1000f, 1800f, x);   // the floor tilts up gently toward the walls
-            h = floor + across + n1 * a1 + n2 * a1 * 0.35f + fine;
+            h = floor + relief + fine;
 
             // Soil: each leg's ground, with patches, and a little jitter at the borders between legs.
-            soil = LegSoil(x + SandboxLayout.Noise(x / 150f, z / 150f, 105) * 160f, x, z);
+            soil = LegSoil(x + SandboxLayout.Noise(x / 150f, z / 150f, 105) * 160f, x, z, relief);
+            if (crest > 0.8f && leg >= 2 && SandboxLayout.Noise(x / 30f, z / 30f, 120) > -0.1f) soil = S.Rock;          // bare rock along the crests
+            else if (gully > 0.6f) soil = leg <= 1 ? S.Mud : leg == 5 ? S.Sand : leg == 7 ? S.Ice : S.Gravel;             // washed-out gully floors
 
             // Ponds in the wetlands and above the dam.
-            foreach (var p in Ponds)
+            for (int i = 0; i < Ponds.Length; i++)
             {
+                var p = Ponds[i];
                 float dx = x - p.x, dz = z - p.y;
                 float d = Mathf.Sqrt(dx * dx + dz * dz);
-                if (d > p.z + 25f) continue;
-                float surface = PondSurface(p);
-                if (d < p.z) { h = Mathf.Min(h, surface - PondDepth * (1f - (d / p.z) * (d / p.z)) - 0.05f); soil = S.Mud; }
-                else { float t = SandboxLayout.Smooth(p.z, p.z + 25f, d); h = Mathf.Lerp(surface + 0.15f, h, t); if (t < 0.5f) soil = S.Mud; }
+                if (d > p.z + 70f) continue;
+                float surface = PondSurfaces[i];
+                if (d < p.z) { h = surface - PondDepth * (1f - (d / p.z) * (d / p.z)) - 0.05f; soil = S.Mud; }
+                else { float t = SandboxLayout.Smooth(p.z, p.z + 70f, d); h = Mathf.Lerp(surface + 0.3f, h, t); if (t < 0.2f) soil = S.Mud; }
             }
 
             // The quarry pit: a wide hole with gravel benches.
@@ -237,48 +403,52 @@ namespace Offroad.World
                 }
             }
 
-            // The faint tracks: firmer ground, eased a little flatter.
-            {
-                float d = TrackDistance(x, z, 12f);
-                if (d < TrackHalf) soil = TrackSoil(leg);
-                if (d < 12f) h -= (n2 * a1 * 0.35f) * (1f - SandboxLayout.Smooth(TrackHalf, 12f, d)) * 0.6f;
-            }
+            // The faint tracks: firmer ground.
+            if (trackD < TrackHalf) soil = TrackSoil(leg);
 
             // Camps: flat firm pads.
             for (int i = 0; i < Camps.Length; i++)
             {
-                Vector2 c = Camp(i);
-                if (Mathf.Abs(x - c.x) > CampHalf + 25f) continue;
+                Vector2 c = Camps[i];
+                if (Mathf.Abs(x - c.x) > CampHalf + CampEase) continue;
                 float d = Mathf.Max(Mathf.Abs(x - c.x), Mathf.Abs(z - c.y));
-                if (d > CampHalf + 25f) continue;
-                float pad = CampHeight(i);
-                float t = SandboxLayout.Smooth(CampHalf, CampHalf + 25f, d);
-                h = Mathf.Lerp(pad, h, t);
+                if (d > CampHalf + CampEase) continue;
+                h = Mathf.Lerp(CampHeights[i], h, SandboxLayout.Smooth(CampHalf, CampHalf + CampEase, d));
                 if (d <= CampHalf) soil = S.Hardpack;
             }
 
-            // The river: a channel with sloping banks (sand bars by town, mud in the wetlands, rock in the gorge).
-            RiverShape(x, out float rw, out float drop, out float depth, out float bankRun);
-            if (riverD < rw + bankRun)
+            // Ground along the river never dips below its banks.
+            if (riverD < 500f) h = Mathf.Max(h, floor - 2f - 6f * SandboxLayout.Smooth(250f, 500f, riverD));
+
+            // The river: a cut channel (sand bars by town, mud in the wetlands, rock in the gorge).
+            if (riverD < 170f)
             {
-                float surface = floor - drop;
-                if (riverD < rw)
+                RiverShape(x, out float rw, out float drop, out float depth, out float bankRun);
+                // One bank cut steep, the other sloping, changing along the river; even at the crossings.
+                float uneven = 1f + SandboxLayout.Noise(x / 170f, z > rz ? 2.5f : 6.5f, 123) * 1.3f;
+                bankRun *= Mathf.Lerp(uneven, 1f, AtCrossing(x));
+                if (riverD < rw + bankRun)
                 {
-                    float k = riverD / rw;
-                    h = surface - depth * (1f - k * k) - 0.15f;
-                    soil = Mathf.Abs(x - Ford1X) < 90f ? S.Mud : x > GorgeX0 && x < GorgeX1 + 300f ? S.Gravel : leg == 0 ? S.Sand : leg == 1 ? S.Mud : S.Gravel;
-                }
-                else
-                {
-                    float t = SandboxLayout.Smooth(rw, rw + bankRun, riverD);
-                    float bank = Mathf.Lerp(surface + 0.2f, h, t);
-                    h = Mathf.Min(h, bank);
-                    if (t < 0.7f) soil = drop > 10f ? S.Rock : leg == 0 ? S.Sand : leg == 1 ? S.Mud : S.Gravel;
+                    float surface = floor - drop;
+                    if (riverD < rw)
+                    {
+                        float k = riverD / rw;
+                        k *= k;
+                        h = surface - depth * (1f - k * k) - 0.15f;   // a flat bed with sides, not a shallow dish
+                        soil = leg == 0 && riverD > rw - 8f ? S.Sand : leg <= 1 ? S.Mud : S.Gravel;
+                    }
+                    else
+                    {
+                        float t = SandboxLayout.Smooth(rw, rw + bankRun, riverD);
+                        h = Mathf.Min(h, Mathf.Lerp(surface + 0.2f, h, t));
+                        h = Mathf.Max(h, surface + 0.2f);             // a gully meeting the river doesn't drop below the water
+                        if (t < 0.7f) soil = drop > 10f ? S.Rock : leg == 0 ? S.Sand : leg == 1 ? S.Mud : S.Gravel;
+                    }
                 }
             }
 
             // The walls: rock rising 150 to 400 m. Not for driving up; they're the edge of the map.
-            float e = Mathf.Max(Mathf.Max(SouthEdge(x) - z, z - NorthEdge(x)), Mathf.Max(WestEnd - x, x - EastEnd));
+            float e = Mathf.Max(Mathf.Max(l.south - z, z - l.north), Mathf.Max(WestEnd - x, x - EastEnd));
             if (e > 0f)
             {
                 float side = z > rz ? 57f : 0f;
@@ -289,25 +459,17 @@ namespace Offroad.World
             }
         }
 
-        static readonly float[] Amplitudes = { 1.6f, 0.9f, 8f, 10f, 6f, 4f, 6f, 8f };
-
-        static float LegAmplitude(float x)
-        {
-            // Rolling-ground height by leg: river flats, wetlands, foothills, quarry, gorge, bench, meadows, pass.
-            var amp = Amplitudes;
-            float f = Mathf.Clamp(x / 1500f - 0.5f, 0f, 7f);
-            int i = Mathf.Min(6, (int)f);
-            return Mathf.Lerp(amp[i], amp[i + 1], SandboxLayout.Smooth(0f, 1f, f - i));
-        }
-
-        static S LegSoil(float xJitter, float x, float z)
+        static S LegSoil(float xJitter, float x, float z, float relief)
         {
             int leg = LegAt(xJitter);
             float n = SandboxLayout.Noise(x / 110f, z / 110f, 109), m = SandboxLayout.Noise(x / 40f, z / 40f, 110);
             switch (leg)
             {
                 case 0: return n > 0.3f ? S.Clay : n < -0.28f ? S.Hardpack : S.Grass;
-                case 1: return n > 0.22f ? S.BogMud : n > 0f ? S.Mud : n > -0.2f ? S.Clay : S.Grass;
+                case 1:
+                    // Wetlands: bog in the low ground, dry grass on the rises.
+                    if (relief + n * 5f > 5f) return m > 0.3f ? S.Clay : S.Grass;
+                    return n > 0.22f ? S.BogMud : n > 0f ? S.Mud : n > -0.2f ? S.Clay : S.Grass;
                 case 2: return m > 0.25f ? S.LooseDirt : S.FirmDirt;
                 case 3: return n > 0.15f ? S.Rock : S.Gravel;
                 case 4: return n > 0f ? S.Rock : S.Gravel;
@@ -322,22 +484,6 @@ namespace Offroad.World
             0 => S.Hardpack, 1 => S.Hardpack, 2 => S.Gravel, 3 => S.Gravel, 4 => S.Gravel, 5 => S.Hardpack, 6 => S.FirmDirt, _ => S.Snow,
         };
 
-        /// <summary>A camp pad's height: the valley floor there before the pad is cut.</summary>
-        public static float CampHeight(int i)
-        {
-            Vector2 c = Camp(i);
-            float rz = RiverZ(c.x), rs = RiverSlope(c.x);
-            float riverD = Mathf.Abs(c.y - rz) / Mathf.Sqrt(1f + rs * rs);
-            return Floor(c.x) + Mathf.Max(0f, riverD - 150f) * 0.012f * SandboxLayout.Smooth(1000f, 1800f, c.x) + 0.3f;
-        }
-
-        public static float PondSurface(Vector3 p)
-        {
-            float rz = RiverZ(p.x), rs = RiverSlope(p.x);
-            float riverD = Mathf.Abs(p.y - rz) / Mathf.Sqrt(1f + rs * rs);
-            return Floor(p.x) + Mathf.Max(0f, riverD - 150f) * 0.012f * SandboxLayout.Smooth(1000f, 1800f, p.x) - 0.4f;
-        }
-
         // ------------------------------------------------------------ helpers
 
         static float Table(Vector2[] t, float x)
@@ -348,11 +494,5 @@ namespace Offroad.World
             return t[t.Length - 1].y;
         }
 
-        static float TableSlope(Vector2[] t, float x)
-        {
-            for (int i = 1; i < t.Length; i++)
-                if (x <= t[i].x) return (t[i].y - t[i - 1].y) / (t[i].x - t[i - 1].x);
-            return 0f;
-        }
     }
 }

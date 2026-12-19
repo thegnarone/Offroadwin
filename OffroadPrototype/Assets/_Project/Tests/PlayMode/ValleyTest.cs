@@ -58,6 +58,67 @@ namespace Offroad.Tests
             Seam(5000f, 1500f, true);
             Seam(5000f, 1803.7f, true);
 
+            yield return null;
+            Overview("30_valley_from_town", new Vector3(900f, 260f, 400f), new Vector3(2400f, 40f, 1300f));
+            Overview("31_valley_wetlands_foothills", new Vector3(1800f, 420f, -100f), new Vector3(3800f, 60f, 1500f));
+            Overview("32_valley_whole", new Vector3(-600f, 1500f, 1300f), new Vector3(6000f, 300f, 1300f));
+            void Ground(string name, float x, float z, float lookX, float lookZ)
+            {
+                float y = ValleyLayout.Height(x, z) + 3.5f;
+                Overview(name, new Vector3(x, y, z), new Vector3(lookX, Mathf.Lerp(y, ValleyLayout.Height(lookX, lookZ), 0.8f), lookZ));
+            }
+            Ground("36_ground_river_town", 1420f, ValleyLayout.RiverZ(1420f) - 105f, 1250f, ValleyLayout.RiverZ(1250f));
+            Ground("37_ground_wetlands", 1560f, 760f, 2400f, 600f);
+            Ground("38_ground_foothills", 3250f, 800f, 4100f, 560f);
+            Ground("39_ground_river_foothills", 3500f, ValleyLayout.RiverZ(3500f) - 110f, 3900f, ValleyLayout.RiverZ(3900f));
+            Ground("40_ground_quarry", 5050f, 1640f, 5800f, 1900f);
+            Ground("41_ground_gorge", 7300f, 1230f, 7700f, 1370f);
+            Ground("42_ground_meadows", 9350f, 1780f, 10300f, 1600f);
+
+            // Not a flat strip: every leg has real ups and downs across it, and the river stays below its banks all the way and never runs uphill.
+            for (int leg = 0; leg < 8; leg++)
+            {
+                float lo = float.MaxValue, hi = float.MinValue, steep = 0f, n = 0f;
+                for (float x = Mathf.Max(1100f, leg * 1500f); x < (leg + 1) * 1500f; x += 25f)
+                for (float z = ValleyLayout.SouthEdge(x) + 20f; z < ValleyLayout.NorthEdge(x) - 20f; z += 25f)
+                {
+                    if (Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 130f) continue;
+                    float h = ValleyLayout.Height(x, z), r = h - ValleyLayout.Floor(x);
+                    lo = Mathf.Min(lo, r); hi = Mathf.Max(hi, r);
+                    float sx = (ValleyLayout.Height(x + 4f, z) - h) / 4f, sz = (ValleyLayout.Height(x, z + 4f) - h) / 4f;
+                    n++; if (sx * sx + sz * sz > 0.4f) steep++;
+                }
+                Debug.Log($"[Valley] relief leg {leg + 1}: {lo:0} to {hi:0} m around the plain floor, {100f * steep / n:0}% steeper than 32 degrees");
+                Assert.That(hi - lo, Is.GreaterThan(12f), $"leg {leg + 1} is flat");
+            }
+            float last = -1f;
+            for (float x = 0f; x < ValleyLayout.Length; x += 10f)
+            {
+                float s = ValleyLayout.RiverSurface(x);
+                Assert.That(s, Is.GreaterThanOrEqualTo(last - 0.02f), $"river runs uphill at x {x}");
+                last = s;
+                ValleyLayout.RiverShape(x, out float hw, out _, out _, out float run);
+                for (int side = -1; side <= 1; side += 2)
+                    Assert.That(ValleyLayout.Height(x, ValleyLayout.RiverZ(x) + side * (hw + run * 1.8f + 5f) * ValleyLayout.RiverSkew(x)), Is.GreaterThan(s), $"river spills at x {x}");
+            }
+            // Faint tracks stay drivable: no long steep pitch away from the crossings.
+            float worst = 0f;
+            foreach (var line in ValleyLayout.Tracks)
+                for (int i = 0; i < line.Length - 1; i++)
+                {
+                    float len = (line[i + 1] - line[i]).magnitude;
+                    for (float d = 0f; d + 20f < len; d += 10f)
+                    {
+                        Vector2 a = Vector2.Lerp(line[i], line[i + 1], d / len), b = Vector2.Lerp(line[i], line[i + 1], (d + 20f) / len);
+                        if (Mathf.Abs(a.y - ValleyLayout.RiverZ(a.x)) < 130f || ValleyLayout.InProvingGround(a.x, a.y)) continue;
+                        float deg = Mathf.Atan(Mathf.Abs(ValleyLayout.Height(a.x, a.y) - ValleyLayout.Height(b.x, b.y)) / 20f) * Mathf.Rad2Deg;
+                        if (deg > 18f) Debug.Log($"[Valley] track pitch {deg:0} degrees at ({a.x:0}, {a.y:0})");
+                        worst = Mathf.Max(worst, deg);
+                    }
+                }
+            Debug.Log($"[Valley] steepest track pitch {worst:0} degrees");
+            Assert.That(worst, Is.LessThan(24f), "a track is too steep");
+
             // Water in the river by town and at the ford.
             float rz = ValleyLayout.RiverZ(1500f);
             Assert.That(Water.Depth(new Vector3(1500f, DeformableTerrain.HeightAt(new Vector3(1500f, 0f, rz)), rz)), Is.GreaterThan(0.4f), "river by town should be wet");
@@ -71,9 +132,6 @@ namespace Offroad.Tests
             Time.timeScale = 3f;
             yield return Wait(2f);
 
-            Overview("30_valley_from_town", new Vector3(900f, 260f, 400f), new Vector3(2400f, 40f, 1300f));
-            Overview("31_valley_wetlands_foothills", new Vector3(1800f, 420f, -100f), new Vector3(3800f, 60f, 1500f));
-            Overview("32_valley_whole", new Vector3(-600f, 1500f, 1300f), new Vector3(6000f, 300f, 1300f));
 
             // Drive 10 s from each leg start and camp spot; none should fall through the ground.
             foreach (var p in MapPoints.Teleports.Where(t => t.group == "Valley: legs" || t.group == "Valley: camp spots" || t.group == "Valley: crossings"))
