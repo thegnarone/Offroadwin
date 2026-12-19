@@ -68,7 +68,7 @@ namespace Offroad.UI
             if (truck == null) truck = FindAnyObjectByType<PickupTruck>();
             if (tool == null) tool = FindAnyObjectByType<TerrainTool>();
             if (chaseCamera == null) chaseCamera = FindAnyObjectByType<ChaseCamera>();
-            window.x = Screen.width - window.width - 12;
+            window.x = Ui.W - window.width - 12;
             window.y = 12;
             BuildTweaks();
             foreach (var t in tweaks) t.defaultValue = t.get();
@@ -269,6 +269,8 @@ namespace Offroad.UI
         void OnGUI()
         {
             if (!Open || truck == null) return;
+            Ui.Begin();
+            window.x = Mathf.Clamp(window.x, 0f, Mathf.Max(0f, Ui.W - 80f));
             small ??= new GUIStyle(GUI.skin.label) { wordWrap = true, fontSize = 12 };
             window = GUI.Window(4242, window, DrawWindow, $"Dev menu: {truck.displayName}  (F2 to close)");
         }

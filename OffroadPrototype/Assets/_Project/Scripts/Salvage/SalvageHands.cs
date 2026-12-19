@@ -223,6 +223,7 @@ namespace Offroad.Salvage
         void OnGUI()
         {
             if (Me == null || GarageBuilder.Open) return;
+            Ui.Begin();
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { fontSize = 15, alignment = TextAnchor.MiddleCenter, wordWrap = true };
@@ -264,7 +265,7 @@ namespace Offroad.Salvage
                 if (cam != null) Dot(cam, aimPart.Centre);
             }
             if (text == null) return;
-            float w = 600f, h = Carrying != null ? 70f : 52f, x = (Screen.width - w) * 0.5f, y = Screen.height * 0.62f;
+            float w = 600f, h = Carrying != null ? 70f : 52f, x = (Ui.W - w) * 0.5f, y = Ui.H * 0.62f;
             GUI.Box(new Rect(x, y, w, h), text, box);
             if (bar >= 0f)
             {
@@ -281,7 +282,8 @@ namespace Offroad.Salvage
             Vector3 s = cam.WorldToScreenPoint(at);
             if (s.z <= 0f) return;
             GUI.color = new Color(0.4f, 0.9f, 1f, 0.9f);
-            GUI.DrawTexture(new Rect(s.x - 14f, Screen.height - s.y - 14f, 28f, 28f), GarageBuilder.GlowTexture);
+            Vector2 c = Ui.At(s);
+            GUI.DrawTexture(new Rect(c.x - 14f, c.y - 14f, 28f, 28f), GarageBuilder.GlowTexture);
             GUI.color = Color.white;
         }
 
@@ -290,7 +292,7 @@ namespace Offroad.Salvage
         {
             Vector3 s = cam.WorldToScreenPoint(at);
             if (s.z <= 0f) return;
-            Vector2 c = new Vector2(s.x, Screen.height - s.y);
+            Vector2 c = Ui.At(s);
             int n = Mathf.Max(1, BoltTuning.NutsPerPart);
             for (int k = 0; k < n; k++)
             {
@@ -300,7 +302,7 @@ namespace Offroad.Salvage
                 float size = 14f + (turning ? 4f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 20f)) : 0f);
                 GUI.color = new Color(Mathf.Lerp(1f, 0.6f, f), Mathf.Lerp(0.45f, 0.95f, f), 0.3f, Mathf.Lerp(0.25f, 1f, f));
                 var m = GUI.matrix;
-                GUIUtility.RotateAroundPivot(turning ? -Time.unscaledTime * 720f : k * 15f, p);
+                GUIUtility.RotateAroundPivot(turning ? -Time.unscaledTime * 720f : k * 15f, p * Ui.Scale);
                 GUI.DrawTexture(new Rect(p.x - size * 0.5f, p.y - size * 0.5f, size, size), GarageBuilder.NutTexture);
                 GUI.matrix = m;
             }

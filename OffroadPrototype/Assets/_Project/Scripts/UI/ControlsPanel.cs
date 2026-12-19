@@ -13,7 +13,7 @@ namespace Offroad.UI
         public enum Device { Keyboard, Xbox, EightBitDo }
         public enum Mode { Driving, OnFoot }
 
-        static GUIStyle box, key, act, title;
+        static GUIStyle box, key, act, title, hint;
         static readonly List<(string key, string action)> rows = new List<(string, string)>();
 
         static string K(Device d, string keyboard, string xbox, string eightBitDo) =>
@@ -69,7 +69,7 @@ namespace Offroad.UI
             }
             const float rowH = 16f, keyW = 128f, actW = 230f, pad = 8f;
             float w = keyW + actW + pad * 3f, h = rows.Count * rowH + 26f + pad;
-            float x = Screen.width - w - 10f, y = Screen.height - h - 10f;
+            float x = Ui.W - w - 10f, y = Ui.H - h - 10f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, box);
             string device = d == Device.Keyboard ? "keyboard and mouse" : d == Device.Xbox ? "controller" : "8BitDo controller";
             GUI.Label(new Rect(x + pad, y + 4f, w - pad * 2f, 18f), $"Controls ({device})", title);
@@ -79,6 +79,16 @@ namespace Offroad.UI
                 GUI.Label(new Rect(x + pad, ry, keyW, rowH + 2f), rows[i].key, key);
                 GUI.Label(new Rect(x + pad * 2f + keyW, ry, actW, rowH + 2f), rows[i].action, act);
             }
+        }
+
+        /// <summary>The list shrunk to one line, once you have had time to read it.</summary>
+        public static void DrawHint(Device d)
+        {
+            string text = d == Device.Keyboard ? "H  controls" : "D-pad left  controls and readout";
+            hint ??= new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.LowerRight };
+            var r = new Rect(Ui.W - 262f, Ui.H - 34f, 250f, 24f);
+            hint.normal.textColor = new Color(0f, 0f, 0f, 0.7f); GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), text, hint);
+            hint.normal.textColor = new Color(1f, 1f, 1f, 0.75f); GUI.Label(r, text, hint);
         }
 
         static void Row(string k, string a) => rows.Add((k, a));

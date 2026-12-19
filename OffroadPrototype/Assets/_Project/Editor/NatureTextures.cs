@@ -45,14 +45,14 @@ namespace Offroad.EditorTools
 
             Plant("Leaves", "Leaves", new Color(0.95f, 1f, 0.85f));
             Plant("LeavesGold", "Leaves", new Color(1.5f, 1.2f, 0.6f));
-            Plant("Sage", "Leaves", new Color(1.15f, 1.15f, 1.35f));
+            Plant("Sage", "Leaves", new Color(1.5f, 1f, 1.6f));
             Plant("Pine", "PineBranch", Color.white);
             Plant("PineSnow", "PineBranchSnow", Color.white);
             Plant("Grass", "Grass", Color.white);
             Plant("DryGrass", "DryGrass", Color.white);
             Plant("Reeds", "Reeds", Color.white);
             Plant("Flowers", "Flowers", Color.white);
-            Plant("FarPine", "FarPine", Color.white);
+            Plant("FarPine", "FarPine", new Color(0.62f, 0.66f, 0.62f));
             Plant("FarPineSnow", "FarPineSnow", Color.white);
             Plant("FarBroad", "FarBroad", new Color(0.95f, 1f, 0.85f));
             Plant("FarBroadGold", "FarBroad", new Color(1.5f, 1.2f, 0.6f));

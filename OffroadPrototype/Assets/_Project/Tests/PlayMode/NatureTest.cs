@@ -68,6 +68,30 @@ namespace Offroad.Tests
             Picture("62_from_the_air", new Vector3(2600f, 300f, 300f), new Vector3(4200f, 120f, 1700f));
             Picture("63_cliffs", new Vector3(3400f, 260f, 2000f), new Vector3(3900f, 330f, 2650f));
 
+            // Every landmark from close by.
+            void Mark(string name, float x, float z, float y, float back, float up)
+            {
+                var look = new Vector3(x, y, z);
+                var from = look + new Vector3(-0.65f, 0f, -0.76f) * back;
+                from.y = Mathf.Max(y + up, ValleyLayout.Height(from.x, from.z) + 2.5f);
+                Picture(name, from, look);
+            }
+            var pond = ValleyLayout.Ponds[0];
+            Mark("64_dredge", pond.x + 18f, pond.y - 10f, ValleyLayout.PondSurface(0) + 3f, 38f, 5f);
+            Vector2 spot = ValleyLayout.Lookout;
+            Mark("65_lookout", spot.x, spot.y, ValleyLayout.Height(spot.x, spot.y) + 15f, 34f, 6f);
+            spot = ValleyLayout.QuarryPit;
+            Mark("66_shovel", spot.x + 4f, spot.y + 6f, ValleyLayout.Height(spot.x, spot.y) + 6f, 40f, 5f);
+            float gapZ = ValleyLayout.RiverZ(ValleyLayout.Gap2X);
+            Mark("67_locomotive", ValleyLayout.Gap2X + 45f, gapZ - 75f, ValleyLayout.Height(ValleyLayout.Gap2X + 45f, gapZ - 75f) + 2f, 19f, 3f);
+            spot = ValleyLayout.Plane;
+            Mark("68_plane", spot.x, spot.y, ValleyLayout.Height(spot.x, spot.y) + 4f, 44f, 8f);
+            pond = ValleyLayout.Ponds[2];
+            Mark("69_dam", pond.x, pond.y - pond.z - 6f, ValleyLayout.PondSurface(2) + 1f, 48f, 8f);
+            spot = ValleyLayout.Goal;
+            Mark("70_goal", spot.x, spot.y, ValleyLayout.Height(spot.x, spot.y) + 7f, 24f, 2f);
+            Mark("71_town_bridge", ValleyLayout.BridgeX, ValleyLayout.RiverZ(ValleyLayout.BridgeX), ValleyLayout.RiverSurface(ValleyLayout.BridgeX) + 4f, 70f, 8f);
+
             // Frame times with everything drawn, standing in the thick of it.
             var truck = Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None).First();
             var input = InputReader.Instance;

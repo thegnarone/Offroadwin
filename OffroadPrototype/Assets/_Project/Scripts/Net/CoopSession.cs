@@ -706,13 +706,15 @@ namespace Offroad.Net
         void OnGUI()
         {
             if (!Connected || Camera.main == null) return;
+            Offroad.UI.Ui.Begin();
             nameTag ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fontSize = 15 };
             foreach (var p in others.Values)
             {
                 if (p == null) continue;
                 Vector3 s = Camera.main.WorldToScreenPoint(p.LabelPoint);
                 if (s.z <= 0f) continue;
-                var r = new Rect(s.x - 80f, Screen.height - s.y - 12f, 160f, 24f);
+                Vector2 at = Offroad.UI.Ui.At(s);
+                var r = new Rect(at.x - 80f, at.y - 12f, 160f, 24f);
                 GUI.color = Color.black; GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), p.Label, nameTag);
                 GUI.color = RemotePlayer.ColourOf(p.Id); GUI.Label(r, p.Label, nameTag);
             }

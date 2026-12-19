@@ -11,8 +11,12 @@ namespace Offroad.UI
     {
         public PickupTruck truck;
         public TerrainTool tool;
-        bool showWheels = true;
-        bool showHelp = true;
+        bool showWheels;   // off until asked for (F1): it covers a lot of the view
+        bool? helpChoice; // null: show the list for a while, then shrink it to one line
+        float helpTime;
+        bool helpOnFoot;
+        string areaShown;
+        float areaSince;
         GUIStyle box, label;
         float fpsTimer, fpsShown, worstFrame, worstShown;
         int fpsFrames;
@@ -24,8 +28,15 @@ namespace Offroad.UI
             var input = InputReader.Instance;
             if (input == null) return;
             if (input.DebugPressed) showWheels = !showWheels;
-            if (input.HelpPressed) showHelp = !showHelp;
+            if (input.HelpPressed) helpChoice = !ShowHelp;
+            // Getting in or out changes the controls, so show the list again for a bit.
+            bool foot = VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.OnFoot;
+            if (foot != helpOnFoot) { helpOnFoot = foot; helpTime = 0f; }
+            helpTime += Time.unscaledDeltaTime;
         }
+
+        /// <summary>The full list of controls: for the first half minute, or whenever asked for. On a controller the readout button brings it back.</summary>
+        bool ShowHelp => helpChoice ?? (helpTime < 30f || (showWheels && pad) || (tool != null && tool.Active));
 
         void LateUpdate()
         {
@@ -41,6 +52,7 @@ namespace Offroad.UI
 
         void OnGUI()
         {
+            Ui.Begin();
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 15, padding = new RectOffset(10, 10, 8, 8) };
@@ -48,13 +60,13 @@ namespace Offroad.UI
                 label = new GUIStyle(GUI.skin.label) { fontSize = 14 };
                 label.normal.textColor = Color.white;
             }
-            if (!GarageBuilder.Open) GUI.Label(new Rect(Screen.width - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
+            if (showWheels && !GarageBuilder.Open) GUI.Label(new Rect(Ui.W - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
             if (GarageBuilder.Open) return;   // the garage draws its own screen (and notices)
-            if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, 70, 600, 32), Notice.Text, box);
+            if (Notice.Visible) GUI.Box(new Rect(Ui.W * 0.5f - 300, 70, 600, 32), Notice.Text, box);
             var hh = VehicleSwitcher.HitchHint;
-            if (hh != null && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) GUI.Box(new Rect(Screen.width * 0.5f - 300, 108, 600, 32), hh, box);
+            if (hh != null && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) GUI.Box(new Rect(Ui.W * 0.5f - 300, 108, 600, 32), hh, box);
             var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
-            if (coop != null) GUI.Box(new Rect(Screen.width - 640, 32, 630, 46), coop, box);
+            if (coop != null) GUI.Box(new Rect(Ui.W - 640, 32, 630, 46), coop, box);
             pad = InputReader.Instance != null && InputReader.Instance.UsingPad;
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
@@ -102,7 +114,8 @@ namespace Offroad.UI
                 }
             }
 
-            if (showHelp)
+            if (!ShowHelp) ControlsPanel.DrawHint(Device);
+            else
             {
                 var hooked = truck.GetComponent<Winch>();
                 ControlsPanel.Draw(ControlsPanel.Mode.Driving, Device, hooked != null && hooked.Hooked, tool != null && tool.Active);
@@ -144,15 +157,22 @@ namespace Offroad.UI
                 : $"On foot      {sw.InReach.displayName}: tow it with a truck (X at the tongue)";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
             GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
-            if (showHelp) ControlsPanel.Draw(ControlsPanel.Mode.OnFoot, Device, false, tool != null && tool.Active);
+            if (!ShowHelp) ControlsPanel.DrawHint(Device);
+            else ControlsPanel.Draw(ControlsPanel.Mode.OnFoot, Device, false, tool != null && tool.Active);
         }
 
         void AreaGui(Vector3 p)
         {
-            if (!MapPoints.AreaAt(p, out var a)) return;
+            if (!MapPoints.AreaAt(p, out var a)) { areaShown = null; return; }
+            // Tell you where you are as you arrive, then get out of the way.
+            if (a.name != areaShown) { areaShown = a.name; areaSince = Time.unscaledTime; }
+            float left = 7f - (Time.unscaledTime - areaSince);
+            if (left <= 0f) return;
+            GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(left));
             string text = string.IsNullOrEmpty(a.note) ? a.name : a.name + "\n" + a.note;
             float w = 520f, h = string.IsNullOrEmpty(a.note) ? 32f : 54f;
-            GUI.Box(new Rect((Screen.width - w) * 0.5f, 12, w, h), text, box);
+            GUI.Box(new Rect((Ui.W - w) * 0.5f, 12, w, h), text, box);
+            GUI.color = Color.white;
         }
 
         static string Trim(string s) => string.IsNullOrEmpty(s) ? "-" : (s.Length > 10 ? s.Substring(0, 10) : s);

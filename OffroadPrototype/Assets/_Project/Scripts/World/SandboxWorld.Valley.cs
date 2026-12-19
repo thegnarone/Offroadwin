@@ -1,3 +1,4 @@
+using Offroad.Vehicle.Parts;
 using System.Collections.Generic;
 using Offroad.Terrain;
 using UnityEngine;
@@ -148,7 +149,7 @@ namespace Offroad.World
             return false;
         }
 
-        // ------------------------------------------------------------ landmarks (placeholder blocks)
+        // ------------------------------------------------------------ landmarks (their shapes are in SandboxWorld.Landmarks.cs)
 
         void PlaceLandmarks(Transform root)
         {
@@ -161,9 +162,10 @@ namespace Offroad.World
                 float bx = ValleyLayout.BridgeX, rz = ValleyLayout.RiverZ(bx), reach = BankReach(bx) + 8f;
                 var a = new Vector3(bx, ValleyLayout.Height(bx, rz - reach) + 0.05f, rz - reach);   // ends rest on the bank: no lip to hit
                 var b = new Vector3(bx, ValleyLayout.Height(bx, rz + reach) + 0.05f, rz + reach);
-                Beam(parent, "Old town bridge", a, b, 8f, 0.6f, m);
+                Beam(parent, "Old town bridge", a, b, 8f, 0.6f, LmConcrete);
+                for (int side = -1; side <= 1; side += 2) Rail(parent, a + Vector3.right * side * 3.9f, b + Vector3.right * side * 3.9f, 1.1f, PartMaterials.Rust);
                 for (int k = -2; k <= 2; k++)
-                    Block(parent, "Bridge pier", new Vector3(bx, ValleyLayout.RiverSurface(bx) - 4f, rz + k * 30f), new Vector3(2.5f, 1f, 2.5f), Vector3.zero, m, 0f,
+                    Block(parent, "Bridge pier", new Vector3(bx, ValleyLayout.RiverSurface(bx) - 4f, rz + k * 30f), new Vector3(2.5f, 1f, 2.5f), Vector3.zero, LmConcrete, 0f,
                           (a.y + b.y) * 0.5f - (ValleyLayout.RiverSurface(bx) - 4f) - 0.6f);
             }
 
@@ -171,8 +173,7 @@ namespace Offroad.World
             {
                 var p = ValleyLayout.Ponds[0];
                 float s = ValleyLayout.PondSurface(0);
-                Block(parent, "Landmark: half-sunk dredge", new Vector3(p.x + 15f, s - 2.5f, p.y - 10f), new Vector3(24f, 8f, 11f), new Vector3(4f, 25f, -7f), m);
-                Block(parent, "Dredge boom", new Vector3(p.x + 30f, s + 4f, p.y - 4f), new Vector3(22f, 1.2f, 1.2f), new Vector3(0f, 25f, 18f), m);
+                Dredge(parent, new Vector3(p.x + 15f, s - 2.5f, p.y - 10f), new Vector3(4f, 25f, -7f));
             }
 
             // Leg 3: fire lookout tower on the north ridge.
@@ -182,17 +183,16 @@ namespace Offroad.World
                 for (int i = 0; i < 4; i++)
                 {
                     float ox = (i & 1) == 0 ? -2.5f : 2.5f, oz = (i & 2) == 0 ? -2.5f : 2.5f;
-                    Block(parent, "Tower leg", new Vector3(t.x + ox, y - 1f, t.y + oz), new Vector3(0.5f, 23f, 0.5f), Vector3.zero, post != null ? post : m);
+                    Block(parent, "Tower leg", new Vector3(t.x + ox, y - 1f, t.y + oz), new Vector3(0.5f, 23f, 0.5f), Vector3.zero, LmWood);
                 }
-                Block(parent, "Landmark: fire lookout", new Vector3(t.x, y + 22f, t.y), new Vector3(7f, 4f, 7f), Vector3.zero, m);
+                Lookout(parent, new Vector3(t.x, y, t.y));
             }
 
             // Leg 4: a dead mining shovel in the quarry pit.
             {
                 Vector2 q = ValleyLayout.QuarryPit;
                 float y = ValleyLayout.Height(q.x, q.y);
-                Block(parent, "Landmark: mining shovel", new Vector3(q.x, y - 0.5f, q.y), new Vector3(14f, 9f, 18f), new Vector3(0f, 30f, 0f), m);
-                Block(parent, "Shovel boom", new Vector3(q.x + 10f, y + 9f, q.y + 12f), new Vector3(2f, 2f, 26f), new Vector3(-35f, 30f, 0f), m);
+                Shovel(parent, new Vector3(q.x, y - 0.5f, q.y), 30f);
             }
 
             // Leg 5: the broken bridge (crossing 2) and a derailed locomotive beside it.
@@ -203,35 +203,32 @@ namespace Offroad.World
                     float z0 = rz + side * (ValleyLayout.GapHalf + bank) * 0.5f;
                     float top = ValleyLayout.Height(gx, rz + side * bank) + 0.05f;
                     Block(parent, side < 0 ? "Broken bridge: south abutment" : "Broken bridge: north abutment",
-                          new Vector3(gx, surface - 3f, z0), new Vector3(8f, 1f, bank - ValleyLayout.GapHalf), Vector3.zero, m, 0f, top - (surface - 3f));
+                          new Vector3(gx, surface - 3f, z0), new Vector3(8f, 1f, bank - ValleyLayout.GapHalf), Vector3.zero, LmConcrete, 0f, top - (surface - 3f));
                 }
                 Vector3 loco = new Vector3(gx + 45f, 0f, rz - 75f);
                 loco.y = ValleyLayout.Height(loco.x, loco.z) - 0.6f;
-                Block(parent, "Landmark: derailed locomotive", loco, new Vector3(3.2f, 4.2f, 18f), new Vector3(0f, 70f, 18f), m);
+                Locomotive(parent, loco, new Vector3(0f, 70f, 18f));
             }
 
             // Leg 6: the crashed cargo plane (biggest landmark; you see it from the foothills).
             {
                 Vector2 c = ValleyLayout.Plane;
                 float y = ValleyLayout.Height(c.x, c.y);
-                Block(parent, "Landmark: crashed cargo plane", new Vector3(c.x, y - 1.5f, c.y), new Vector3(7f, 7f, 42f), new Vector3(-6f, 115f, 8f), m);
-                Block(parent, "Plane wing", new Vector3(c.x - 6f, y + 1.5f, c.y + 3f), new Vector3(48f, 1.2f, 8f), new Vector3(0f, 115f, -10f), m);
-                Block(parent, "Plane tail", new Vector3(c.x + 17f, y + 4f, c.y - 8f), new Vector3(1.2f, 9f, 7f), new Vector3(0f, 115f, 0f), m);
+                CargoPlane(parent, new Vector3(c.x, y - 0.9f, c.y), new Vector3(-4f, 115f, 6f));
             }
 
             // Leg 7: the old dam below the meadow pond.
             {
                 var p = ValleyLayout.Ponds[2];
                 float s = ValleyLayout.PondSurface(2);
-                Block(parent, "Landmark: old dam", new Vector3(p.x, s - 4f, p.y - p.z - 6f), new Vector3(p.z * 2.4f, 7f, 5f), Vector3.zero, m);
+                Dam(parent, new Vector3(p.x, s - 4f, p.y - p.z - 6f), p.z * 2.4f);
             }
 
             // Leg 8: the goal.
             {
                 Vector2 g = ValleyLayout.Goal;
                 float y = ValleyLayout.Height(g.x, g.y);
-                Block(parent, "Landmark: GOAL", new Vector3(g.x, y - 1f, g.y), new Vector3(1.5f, 16f, 1.5f), Vector3.zero, post != null ? post : m);
-                Block(parent, "Goal flag", new Vector3(g.x + 3f, y + 12f, g.y), new Vector3(5f, 3f, 0.2f), Vector3.zero, water != null ? water : m);
+                Goal(parent, new Vector3(g.x, y - 0.2f, g.y));
             }
 
             // Camp spots: a short post at each corner of the pad.
@@ -326,7 +323,7 @@ namespace Offroad.World
                     float x = x0 + 30f, z = NearestTrackZ(x);
                     MapPoints.AddTeleport(legs, $"Leg {i + 1}: {ValleyLayout.LegNames[i]}", x, z, E);
                 }
-                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Hard going. Rough placeholder looks for now." : "Open ground: the faint tracks are only a suggestion.",
+                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Hard going. Pick your line, and keep the winch handy." : "Open ground: the faint tracks are only a suggestion.",
                                   i == 0 ? ValleyLayout.ProvingSize : x0, -1000f, x1, 4000f, -1);
             }
 
@@ -367,7 +364,7 @@ namespace Offroad.World
             MapPoints.AddArea("Quarry pit", "Free gravel and rock.", ValleyLayout.QuarryPit.x - ValleyLayout.QuarryRadius, ValleyLayout.QuarryPit.y - ValleyLayout.QuarryRadius,
                               ValleyLayout.QuarryPit.x + ValleyLayout.QuarryRadius, ValleyLayout.QuarryPit.y + ValleyLayout.QuarryRadius, 1);
             MapPoints.AddArea("River gorge", "The first choke point: everyone squeezes through here.", ValleyLayout.GorgeX0 + 1500f, -1000f, ValleyLayout.GorgeX1, 4000f, 0);
-            MapPoints.AddArea("The goal", "End of the valley. What's here: to be decided.", ValleyLayout.Goal.x - 40f, ValleyLayout.Goal.y - 40f, ValleyLayout.Goal.x + 40f, ValleyLayout.Goal.y + 40f, 2);
+            MapPoints.AddArea("The goal", "End of the valley. You made it.", ValleyLayout.Goal.x - 40f, ValleyLayout.Goal.y - 40f, ValleyLayout.Goal.x + 40f, ValleyLayout.Goal.y + 40f, 2);
             // What stops you: start each one on the track just short of it.
             for (int i = 0; i < ValleyLayout.Barriers.Length; i++)
             {

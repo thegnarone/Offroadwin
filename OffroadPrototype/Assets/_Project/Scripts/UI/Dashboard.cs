@@ -20,7 +20,7 @@ namespace Offroad.UI
         {
             if (t == null) return;
             Styles();
-            float x = (Screen.width - Width) * 0.5f, y = Screen.height - Height - 12f;
+            float x = (Ui.W - Width) * 0.5f, y = Ui.H - Height - 12f;
             GUI.Box(new Rect(x, y, Width, Height), GUIContent.none, panel);
 
             // Speed

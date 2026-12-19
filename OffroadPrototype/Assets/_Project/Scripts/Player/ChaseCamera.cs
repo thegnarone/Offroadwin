@@ -26,11 +26,21 @@ namespace Offroad.Player
         public Vector3 onFootPivot = new Vector3(0f, 1.5f, 0f);
         public float onFootDistance = 4.5f;
 
+        [Header("Feel")]
+        [Tooltip("Extra degrees of view at speed.")]
+        public float speedView = 9f;
+
+        Camera cam;
+        float restView, shownDistance = -1f;
+        Vector3 lastTarget;
+
         Vector3 vehiclePivot;
         float vehicleDistance, vehicleMin;
 
         void Awake()
         {
+            cam = GetComponent<Camera>();
+            if (cam != null) restView = cam.fieldOfView;
             vehiclePivot = pivotOffset;
             vehicleDistance = distance;
             vehicleMin = minDistance;
@@ -45,6 +55,7 @@ namespace Offroad.Player
         public void Follow(Transform newTarget, bool onFoot)
         {
             target = newTarget;
+            if (newTarget != null) lastTarget = newTarget.position;   // changing who we follow is not a teleport
             pivotOffset = onFoot ? onFootPivot : vehiclePivot;
             distance = onFoot ? onFootDistance : vehicleDistance;
             minDistance = onFoot ? 1.5f : vehicleMin;
@@ -64,6 +75,10 @@ namespace Offroad.Player
             else idle += Time.deltaTime;
             distance = Mathf.Clamp(distance * (1f - zoom), minDistance, maxDistance);
 
+            // Put somewhere else on the map: look the way the truck faces, not the way we were looking before.
+            if ((target.position - lastTarget).sqrMagnitude > 900f) { yaw = target.eulerAngles.y; shownDistance = -1f; }
+            lastTarget = target.position;
+
             // Swing back behind the truck while driving.
             var rb = target.GetComponent<Rigidbody>();
             float speed = rb != null ? rb.linearVelocity.magnitude : 0f;
@@ -74,15 +89,23 @@ namespace Offroad.Player
                 yaw = Mathf.LerpAngle(yaw, travelYaw, 1f - Mathf.Exp(-returnSpeed * Time.deltaTime));
             }
 
+            // A little wider at speed, so fast feels fast.
+            if (cam != null)
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, restView + speedView * Mathf.InverseLerp(6f, 28f, speed), 1f - Mathf.Exp(-2.5f * Time.deltaTime));
+
             Vector3 pivot = target.position + pivotOffset;
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
             Vector3 wanted = pivot - rot * Vector3.forward * distance;
 
             // Don't go through hills or below the ground.
             Vector3 dir = wanted - pivot;
+            float room = dir.magnitude;
             if (Physics.SphereCast(pivot, 0.3f, dir.normalized, out RaycastHit hit, dir.magnitude, ~0, QueryTriggerInteraction.Ignore)
                 && (rb != null ? hit.rigidbody != rb : hit.transform != target))
-                wanted = pivot + dir.normalized * Mathf.Max(hit.distance - 0.1f, 1f);
+                room = Mathf.Max(hit.distance - 0.1f, 1f);
+            // In at once when something is in the way, back out gently: no popping past trees and posts.
+            shownDistance = shownDistance < 0f || room < shownDistance ? room : Mathf.Lerp(shownDistance, room, 1f - Mathf.Exp(-5f * Time.deltaTime));
+            wanted = pivot + dir.normalized * shownDistance;
             wanted.y = Mathf.Max(wanted.y, DeformableTerrain.HeightAt(wanted) + 0.5f);
 
             transform.SetPositionAndRotation(wanted, Quaternion.LookRotation(pivot - wanted, Vector3.up));
