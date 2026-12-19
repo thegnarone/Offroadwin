@@ -18,6 +18,8 @@ namespace Offroad.Player
         InputAction driveMode, locker, reset, debug, tool, help, pointer, devMenu;
         InputAction move, jump, sprint, interact, fillMaterial;
         InputAction hitch, build, turn;
+        InputAction nextTool;
+        readonly InputAction[] toolKeys = new InputAction[6];
         InputAction winch, reelIn, reelOut, zoomPad;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;
@@ -64,8 +66,10 @@ namespace Offroad.Player
             return v * 3f;
         }
         public float Zoom => zoom.ReadValue<float>() + zoomPad.ReadValue<float>() * Mathf.Min(Time.unscaledDeltaTime, 0.05f) * 1.4f;
-        public bool Primary => primary.IsPressed();
-        public bool Secondary => secondary.IsPressed();
+        public bool Primary => ScriptPrimary || primary.IsPressed();
+        public bool Secondary => ScriptSecondary || secondary.IsPressed();
+        /// <summary>For tests: hold the work buttons.</summary>
+        public bool ScriptPrimary, ScriptSecondary;
         public Vector2 Pointer => pointer.ReadValue<Vector2>();
 
         public bool DriveModePressed => driveMode.WasPressedThisFrame();
@@ -84,6 +88,10 @@ namespace Offroad.Player
         /// <summary>Tests: press B once.</summary>
         public bool ScriptBuild;
         bool ScriptBuildPress() { if (!ScriptBuild) return false; ScriptBuild = false; return true; }
+        /// <summary>1 to 6: which hotbar slot was pressed this frame (0 to 5), or -1.</summary>
+        public int ToolNumber { get { for (int i = 0; i < toolKeys.Length; i++) if (toolKeys[i].WasPressedThisFrame()) return i; return -1; } }
+        /// <summary>Controller: step to the next tool you have (on foot, hands empty).</summary>
+        public bool NextToolPressed => nextTool.WasPressedThisFrame();
         public bool DevMenuPressed => devMenu.WasPressedThisFrame();
 
         // ---- On foot ----
@@ -173,6 +181,8 @@ namespace Offroad.Player
             build = map.AddAction("Build", binding: "<Keyboard>/b");
             turn = map.AddAction("Turn", binding: "<Keyboard>/r");
             turn.AddBinding("<Gamepad>/buttonNorth"); turn.AddBinding("<Joystick>/button4");
+            for (int i = 0; i < toolKeys.Length; i++) toolKeys[i] = map.AddAction("Tool" + (i + 1), binding: "<Keyboard>/" + (i + 1));
+            nextTool = map.AddAction("NextTool", binding: "<Gamepad>/buttonNorth"); nextTool.AddBinding("<Joystick>/button4");
             // Winch: R hooks / lets go, hold F to reel in, V to let out. On a controller: left stick click hooks,
             // the shoulder buttons reel (while the dig tool is off).
             winch = map.AddAction("Winch", binding: "<Keyboard>/r");

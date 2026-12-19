@@ -17,6 +17,7 @@ namespace Offroad.World
         NatureView.Kind[] pines, snowPines, broadleaf, goldLeaf, deadTrees, rocks, logs;
         Mesh[] rockShapes;
         Transform natureRoot;
+        Offroad.Wilderness.Wild wild;
         readonly Dictionary<int, GameObject> trunks = new Dictionary<int, GameObject>();
 
         /// <summary>Trees, boulders and logs standing on the map (for the log and tests).</summary>
@@ -29,6 +30,7 @@ namespace Offroad.World
             natureRoot = new GameObject("Nature").transform;
             nature = natureRoot.gameObject.AddComponent<NatureView>();
             natureRoot.gameObject.AddComponent<GroundCover>();
+            wild = natureRoot.gameObject.AddComponent<Offroad.Wilderness.Wild>();
 
             Material M(string n) => NatureView.Mat(n);
             NatureView.Part P(Mesh mesh, string mat) => new NatureView.Part(mesh, M(mat));
@@ -81,6 +83,7 @@ namespace Offroad.World
             c.radius = 0.24f * k;
             c.height = height * 0.6f;
             c.center = p + Vector3.up * (height * 0.28f);
+            wild.Add(Offroad.Wilderness.WildKind.Tree, set[variant % set.Length], p, Quaternion.Euler(0f, yaw, 0f), new Vector3(k, k, k), height, p.y + 0.15f, what == Tree.Dead, c);
             TreeCount++;
         }
 
@@ -90,6 +93,7 @@ namespace Offroad.World
             int i = r.Next(rocks.Length);
             var rot = slab ? Quaternion.Euler(R(r, -12f, 12f), R(r, -25f, 25f), R(r, -14f, 14f)) : Quaternion.Euler(R(r, -18f, 18f), R(r, 0f, 360f), R(r, -18f, 18f));
             Vector3 scale = slab ? new Vector3(1.5f, 1.35f, 0.8f) * size : Vector3.one * size;
+            float ground = p.y;
             p.y += size * (0.34f - sink);
             rocks[i].Add(p, rot, scale, size);
             RockCount++;
@@ -101,6 +105,8 @@ namespace Offroad.World
             var c = go.AddComponent<MeshCollider>();
             c.convex = true;
             c.sharedMesh = rockShapes[i];
+            // Crags and the biggest outcrops are part of the hill; the rest is a boulder you can do something about.
+            if (!slab && size <= 3.2f) wild.Add(Offroad.Wilderness.WildKind.Rock, rocks[i], p, rot, scale, size, ground, false, c);
         }
 
         static float R(System.Random r, float a, float b) => a + (float)r.NextDouble() * (b - a);
@@ -141,6 +147,29 @@ namespace Offroad.World
         /// <summary>Where trees gather: 0 in the clearings, 1 in the thick of it.</summary>
         static float Clump(float x, float z) =>
             SandboxLayout.Smooth(-0.2f, 0.25f, SandboxLayout.Noise(x / 140f, z / 140f, 43) + 0.4f * SandboxLayout.Noise(x / 45f, z / 45f, 44));
+
+        /// <summary>A bit of woodland and some stones by town, so a new start has timber and stone within a walk.</summary>
+        void PlantTown()
+        {
+            var r = new System.Random(77);
+            for (int i = 0; i < 34; i++)
+            {
+                float a = R(r, 0f, 6.283f), d = 30f * Mathf.Sqrt((float)r.NextDouble()), x = WoodX + Mathf.Cos(a) * d, z = WoodZ + Mathf.Sin(a) * d, tall = R(r, 0f, 1f), pick = R(r, 0f, 1f), yaw = R(r, 0f, 360f);
+                int variant = r.Next(6);
+                var p = new Vector3(x, 0f, z);
+                p.y = DeformableTerrain.HeightAt(p, SandboxLayout.Base) - 0.15f;
+                Plant(pick < 0.5f ? Tree.Pine : pick < 0.8f ? Tree.Broadleaf : pick < 0.9f ? Tree.Gold : Tree.Dead, p, 6.5f + tall * 7f, yaw, variant);
+            }
+            for (int i = 0; i < 16; i++)
+            {
+                float x = WoodX - 62f + R(r, -16f, 16f), z = WoodZ + R(r, -14f, 14f), q = (float)r.NextDouble();
+                var p = new Vector3(x, 0f, z);
+                p.y = DeformableTerrain.HeightAt(p, SandboxLayout.Base);
+                PutRock(p, 0.36f + q * q * 1.3f, 0.2f, r, true);
+            }
+        }
+
+        public const float WoodX = 850f, WoodZ = 415f;
 
         void PlantValley()
         {
@@ -272,6 +301,8 @@ namespace Offroad.World
                 go.transform.SetPositionAndRotation(mid, rot);
                 var c = go.AddComponent<CapsuleCollider>();
                 c.direction = 2; c.radius = 0.24f * k; c.height = 6f * k;
+                bool rotten = r.NextDouble() < 0.4;
+                wild.Add(Offroad.Wilderness.WildKind.Log, logs[i % logs.Length], mid, rot, Vector3.one * k, 6f * k, mid.y - 0.14f * k, rotten, c);
             }
         }
 

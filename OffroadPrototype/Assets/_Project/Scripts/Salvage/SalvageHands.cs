@@ -70,21 +70,24 @@ namespace Offroad.Salvage
             }
             if (Carrying != null && (Carrying == null || Carrying.Delivered || Carrying.HeldBy != LocalPlayer())) Carrying = null;
             Aim(me);
+            AimTools(me);
             // Scroll wheel or d-pad up and down: lift what you carry higher (onto a bed or deck) or lower it.
             var liftInput = InputReader.Instance;
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
             HoldingSomething = Carrying != null;
-            if (Carrying != null) PlaceUpdate(me, liftInput); else HideMarker();
+            if (Carrying != null && !Carrying.DragOnly) PlaceUpdate(me, liftInput); else HideMarker();
 
             var input = InputReader.Instance;
             var tool = FindTool();
             working = false;
-            if (input == null || (tool != null && tool.Active) || Carrying != null) return;
+            if (input == null || (tool != null && tool.Active)) return;
+            if (ToolsUpdate(me, input) || Carrying != null) return;
             if (!input.Primary) { if (aimPart != null && aimPart.strapProgress < 1f) aimPart.strapProgress = 0f; return; }
             float dt = Time.deltaTime;
             if (aimWreck != null && aimPoint >= 0)
             {
                 working = true;
+                if (Offroad.Tools.Hotbar.Instance != null && Offroad.Tools.Hotbar.Instance.Current != Offroad.Tools.Tool.Wrench && Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) Offroad.Tools.Hotbar.Instance.Pick(Offroad.Tools.Tool.Wrench);
                 var wrecked = aimWreck.points[aimPoint];
                 var lp = aimWreck.Work(aimPoint, -1, dt, BoltTuning.Speed(HandTool.Wrench));
                 if (lp != null && wrecked.title != null) Notice.Show(wrecked.after < 0 ? $"It's open: {lp.Spec?.name} ({VehiclePart.Describe(lp.condition)})" : $"{lp.Spec?.name}: E to pick it up.");
@@ -126,6 +129,15 @@ namespace Offroad.Salvage
             var spec = Carrying.Spec;
             float mass = spec != null ? spec.massKg : 30f;
             OnFootPlayer.SpeedScale = Mathf.Clamp(1f - mass / 220f, 0.3f, 1f);
+            if (Carrying.DragOnly)
+            {
+                // Lean into it: it comes along as fast as you can make it, and no faster.
+                Vector3 to = me.transform.position + me.transform.forward * (0.7f + Carrying.Size * 0.6f) + Vector3.up * 0.45f;
+                lastTarget = to;
+                Carrying.Drag(to, DragPush);
+                if (Vector3.Distance(Carrying.Centre, to) > 3.2f + Carrying.Size) PutDown();
+                return;
+            }
             bool heavy = mass > 80f;
             Quaternion hold = HoldRotation(me);
             Vector3 target = CarryTarget(me, heavy, hold * Quaternion.Inverse(Carrying.CarryPose));
@@ -173,6 +185,9 @@ namespace Offroad.Salvage
         {
             if (Me == null) return false;
             if (Carrying != null) { PutDown(); return true; }
+            if (aimTool != null) { aimTool.Take(); aimTool = null; return true; }
+            if (aimThing != null) return true;
+            if (aimWild != null && aimWild.piece == Offroad.Wilderness.WildPart.Piece.Trunk) { Notice.Show("Far too big to carry: cut it up with an axe, or drag it off with a winch"); return true; }
             if (aimPart == null) return false;
             var buried = aimPart.GetComponent<BuriedScrap>();
             if (buried != null && buried.DugOut) { buried.Free(LocalPlayer()); return true; }
@@ -191,6 +206,7 @@ namespace Offroad.Salvage
             lp.PickUp(LocalPlayer());
             Ignore(lp, true);
             float mass = lp.Spec != null ? lp.Spec.massKg : 30f;
+            if (lp.DragOnly) { if (mass > 350f) Notice.Show($"{mass:0} kg. It isn't keen on moving. Try a winch"); return; }
             Notice.Show(mass > 80f ? $"Heavy: you can just about drag the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down." : $"Carrying the {lp.Spec?.name}. {LiftHint} to raise or lower it, E to put it down.");
         }
 
@@ -236,7 +252,10 @@ namespace Offroad.Salvage
             var cam = Camera.main;
             string text = null;
             float bar = -1f;
-            if (Carrying != null)
+            string job = Carrying == null ? ToolText(out bar) : null;
+            if (job != null) { text = job; if (aimThing != null && aimThing.kind == Offroad.Wilderness.WildKind.Rock && cam != null) Dot(cam, aimThing.pos); }
+            else if (Carrying != null && Carrying.DragOnly) text = $"Dragging: {Carrying.Spec?.name}, {Carrying.Spec?.massKg:0} kg\nLet go to leave it here";
+            else if (Carrying != null)
             {
                 var truck = Carrying.VehicleUnder();
                 string where = HasSpot ? "set it down on the green spot" : TooHigh ? "put it down (too high to lift it up there)" : "put it down";

@@ -122,7 +122,8 @@ namespace Offroad.Salvage
         {
             if (w == null || !w.Hooked || w.TargetAnchor == null) return null;
             var b = w.TargetAnchor.GetComponentInParent<BuriedScrap>();
-            if (b == null || !b.Stuck) return null;
+            if (b == null) return Offroad.Wilderness.Wild.HudLine(w);
+            if (!b.Stuck) return null;
             return $"Stuck in the ground: pulling {w.Tension / 1000f:0.0} of the {b.Breakout / 1000f:0.0} kN it needs. Dig round it (T) to loosen it.";
         }
 

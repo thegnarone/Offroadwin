@@ -40,14 +40,16 @@ namespace Offroad.UI
                 Row(K(d, "WASD", "Left stick", "Left stick"), "walk");
                 Row(K(d, "Shift", "Left stick click", "Left stick click"), "run");
                 Row(K(d, "Space", "A", "B"), "jump");
-                Row(K(d, "E", "B", "A"), "get in a truck / pick up, put down a part");
-                Row(K(d, "Hold left mouse", "Hold RB", "Hold R"), "unbolt a wreck part / strap a load");
+                Row(K(d, "E", "B", "A"), "get in a truck / pick up, put down");
+                Row(K(d, "1 to 6", "Y", "X"), "pick a tool (the right one comes out by itself)");
+                Row(K(d, "Hold left mouse", "Hold RB", "Hold R"), "do the job: unbolt, chop, split, dig, grab, strap");
                 Row(K(d, "Look + E or click", "Look + B or RB", "Look + A or R"), "set a carried part down where you look");
-                Row(K(d, "R", "Y", "X"), "turn a carried part");
+                Row(K(d, "R", "Y", "X"), "turn what you carry");
             }
             Row(K(d, "Mouse", "Right stick", "Right stick"), "look around");
             Row(K(d, "Scroll", "D-pad up / down", "D-pad up / down"), "zoom (hold)");
-            Row(K(d, "T", "Right stick click", "Right stick click"), toolOn ? "put the dig tool away" : "dig / fill tool");
+            if (Offroad.Player.VehicleSwitcher.ScratchStart) { if (mode == Mode.OnFoot) Row(K(d, "T", "Right stick click", "Right stick click"), "shovel"); }
+            else Row(K(d, "T", "Right stick click", "Right stick click"), toolOn ? "put the dig tool away" : "dig / fill tool");
             if (toolOn)
             {
                 Row(K(d, "Left / right mouse", "RB / LB", "R / L"), "dig / fill");

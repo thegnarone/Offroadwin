@@ -16,6 +16,7 @@ namespace Offroad.Salvage
         public static GameObject Make(string partId, float condition = 0.6f, int variant = 0)
         {
             if (Junk.Is(partId)) return Junk.Look(partId, variant);
+            if (partId.StartsWith("tool.") && int.TryParse(partId.Substring(5), out int tool)) return Offroad.Tools.ToolLooks.Make((Offroad.Tools.Tool)tool);
             var spec = PartCatalog.Get(partId);
             if (spec == null) return Finish(ItemMesh.Make("Box", m => m.Box(V(0f, 0.2f, 0f), Vector3.one * 0.4f, PartMaterials.Rust)));
             switch (spec.kind)

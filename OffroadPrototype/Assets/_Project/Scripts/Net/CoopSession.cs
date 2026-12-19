@@ -892,6 +892,34 @@ namespace Offroad.Net
             foreach (var lp in Salvage.LoosePart.All.FindAll(p => !p.Untouched && !p.Stuck))
                 Debug.Log($"[NetTest] {role}: loose part {lp.id} {lp.Spec?.name} at ({lp.Centre.x:0.0}, {lp.Centre.y:0.0}, {lp.Centre.z:0.0}) owner {lp.owner} {(lp.Remote ? "shown" : "simulated")}");
             if (wreck != null) Debug.Log($"[NetTest] {role}: wreck wheel 0 {(wreck.points[0].Removed ? "is off" : "still on")}");
+
+            // The wild: the host fells a tree, yanks its stump out and bucks the trunk; the joiner throws a boulder
+            // out of the ground and splits another. Both should end up with the same things in the same places.
+            var wild = Offroad.Wilderness.Wild.Instance;
+            if (wild != null)
+            {
+                Vector3 wood = new Vector3(World.SandboxWorld.WoodX, 0f, World.SandboxWorld.WoodZ);
+                float Off(Offroad.Wilderness.WildThing w) => Vector2.Distance(new Vector2(w.pos.x, w.pos.z), new Vector2(wood.x, wood.z));
+                Offroad.Wilderness.WildThing Nearest(System.Func<Offroad.Wilderness.WildThing, bool> ok) { Offroad.Wilderness.WildThing best = null; foreach (var w in wild.Things) if (!w.gone && ok(w) && (best == null || Off(w) < Off(best))) best = w; return best; }
+                var tree = Nearest(w => w.kind == Offroad.Wilderness.WildKind.Tree && !w.dead);
+                var rock = Nearest(w => w.kind == Offroad.Wilderness.WildKind.Rock && w.size > 0.5f);
+                var rock2 = Nearest(w => w.kind == Offroad.Wilderness.WildKind.Rock && w.size > 0.5f && w != rock);
+                if (role == "host") wild.Do(new Offroad.Wilderness.WildEvent { Number = tree.number, What = (byte)Offroad.Wilderness.Act.Fell, V = Vector3.right });
+                else { wild.TearOut(rock, Vector3.forward, 0.7f); wild.Do(new Offroad.Wilderness.WildEvent { Number = rock2.number, What = (byte)Offroad.Wilderness.Act.Cut, Pos = rock2.pos, Rot = rock2.rot }); }
+                yield return new WaitForSeconds(8f);
+                var trunk = PartById(Offroad.Wilderness.Wild.Id(tree, Offroad.Wilderness.Wild.MainId));
+                Debug.Log($"[NetTest] {role}: tree {tree.number} felled {tree.felled}, trunk {(trunk == null ? "MISSING" : $"at {trunk.transform.position} {(trunk.Remote ? "shown" : "simulated")} tilt {Vector3.Angle(trunk.transform.up, Vector3.up):0}")}");
+                if (role == "host" && trunk != null)
+                {
+                    wild.TearOut(tree, Vector3.left, 0.2f);
+                    wild.Do(new Offroad.Wilderness.WildEvent { Number = tree.number, What = (byte)Offroad.Wilderness.Act.Cut, Pos = trunk.transform.position, Rot = trunk.transform.rotation });
+                }
+                yield return new WaitForSeconds(4f);
+                var made = Salvage.LoosePart.All.FindAll(p => p.GetComponent<Offroad.Wilderness.WildPart>() != null || p.id >= Offroad.Wilderness.Wild.IdBase);
+                made.Sort((a, b) => a.id.CompareTo(b.id));
+                foreach (var p in made) Debug.Log($"[NetTest] {role}: wild {p.id} {p.Spec?.name} at ({p.Centre.x:0.0}, {p.Centre.y:0.0}, {p.Centre.z:0.0}) {(p.Remote ? "shown" : "simulated")}");
+                Debug.Log($"[NetTest] {role}: {made.Count} wild pieces, {wild.History.Count} things happened to the wild");
+            }
             if (role == "host" && wheel != null)
             {
                 Vector3 pad = new Vector3(World.SandboxTown.PartsPad.center.x, World.SandboxTown.Ground + 0.6f, World.SandboxTown.PartsPad.center.y);

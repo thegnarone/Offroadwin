@@ -32,11 +32,17 @@ namespace Offroad.Salvage
         /// <summary>A bundle with its own name ("Steel beam, 2 m").</summary>
         public string label;
         PartSpec bundleSpec;
+        /// <summary>Its own name, weight and make-up, for things that come in every size (logs, stones).</summary>
+        public PartSpec own;
+        /// <summary>What it counts as in your stock when it's delivered whole (logs, stone).</summary>
+        public Offroad.Garage.MatKind? stockAs;
+        /// <summary>Too heavy to lift: you can only drag or roll it.</summary>
+        public bool DragOnly => own != null && own.massKg > 70f;
         /// <summary>What it is. A material bundle gets a made-up one (its name and weight) so carrying it works the same.</summary>
-        public PartSpec Spec => IsBundle ? (bundleSpec ??= new PartSpec { id = partId, kind = PartKind.Material, massKg = amount,
+        public PartSpec Spec => own != null ? own : IsBundle ? (bundleSpec ??= new PartSpec { id = partId, kind = PartKind.Material, massKg = amount,
             name = label ?? $"{Offroad.Garage.MaterialStock.Name(Offroad.Garage.Scrap.BundleMat(partId) ?? Offroad.Garage.MatKind.Steel)} bundle, {amount:0} kg" }) : PartCatalog.Get(partId);
         /// <summary>"like new", "worn"... for a part; "scrap" for a bundle.</summary>
-        public string Describe => IsBundle ? "raw material" : VehiclePart.Describe(condition);
+        public string Describe => IsBundle ? "raw material" : own != null ? $"{own.massKg:0} kg" : VehiclePart.Describe(condition);
 
         /// <summary>Who's carrying it (a player id), or -1.</summary>
         public int HeldBy { get; private set; } = -1;
@@ -179,6 +185,17 @@ namespace Offroad.Salvage
             delta.ToAngleAxis(out float ang, out Vector3 axis);
             if (ang > 180f) ang -= 360f;
             Body.angularVelocity = float.IsNaN(axis.x) ? Vector3.zero : axis * (ang * Mathf.Deg2Rad * 6f);
+        }
+
+        /// <summary>Dragged along by hand: pulled towards a point, as hard as a person can and no harder.</summary>
+        public void Drag(Vector3 target, float newtons)
+        {
+            if (Remote || Body.isKinematic) return;
+            Vector3 gap = target - Centre;
+            gap.y = Mathf.Clamp(gap.y, 0f, 0.5f);
+            Vector3 f = gap * 2200f - Body.linearVelocity * 260f;
+            Body.WakeUp();
+            Body.AddForce(Vector3.ClampMagnitude(f, newtons));
         }
 
         /// <summary>How it's held: a wheel upright like you'd roll it, other things flat.</summary>
@@ -374,6 +391,11 @@ namespace Offroad.Salvage
             {
                 Offroad.Garage.MaterialStock.Add(mat.Value, amount);
                 Notice.Show($"+{amount:0} kg {Offroad.Garage.MaterialStock.Name(mat.Value).ToLowerInvariant()} in your stock ({Offroad.Garage.MaterialStock.Kg(mat.Value):0} kg)");
+            }
+            else if (stockAs.HasValue)
+            {
+                Offroad.Garage.MaterialStock.Add(stockAs.Value, Spec.massKg);
+                Notice.Show($"+{Spec.massKg:0} kg {Offroad.Garage.MaterialStock.Name(stockAs.Value).ToLowerInvariant()} in your stock ({Offroad.Garage.MaterialStock.Kg(stockAs.Value):0} kg)");
             }
             else if (Junk.Is(partId))
             {

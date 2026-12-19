@@ -27,6 +27,9 @@ namespace Offroad.Player
         public static IEnumerable<string> ClipNames { get { Load(); foreach (var c in clips) yield return c.name; } }
 
         Animator animator;
+        Transform rightHand;
+        /// <summary>The hand that holds the tool.</summary>
+        public Transform RightHand => rightHand != null ? rightHand : rightHand = animator != null ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
         AnimationLayerMixerPlayable layers;

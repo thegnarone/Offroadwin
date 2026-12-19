@@ -99,6 +99,44 @@ namespace Offroad.Audio
                         float dirt = lp.Run(rnd.Next(), 700f, Rate) * Env(t, 0.12f) * 2f;
                         return thump + dirt;
                     });
+                case "chop":   // an axe biting into a trunk: a hard knock, then the wood rings dully
+                    return Clip(name, 0.32f, (i, t) =>
+                    {
+                        float knock = Mathf.Sin(2f * Mathf.PI * 175f * v * t) * Env(t, 0.035f) + 0.5f * Mathf.Sin(2f * Mathf.PI * 92f * v * t) * Env(t, 0.07f);
+                        f1.Run(rnd.Next(), 1450f * v, 1.4f, Rate);
+                        f2.Run(rnd.Next(), 520f * v, 3f, Rate);
+                        return knock * 0.9f + f1.Band * Env(t, 0.012f) * 1.5f + f2.Band * Env(t, 0.05f) * 0.6f;
+                    });
+                case "pick":   // steel on stone
+                    return Clip(name, 0.4f, (i, t) =>
+                    {
+                        f1.Run(rnd.Next(), 3100f * v, 1.2f, Rate);
+                        float ring = (Mathf.Sin(2f * Mathf.PI * 2240f * v * t) + 0.5f * Mathf.Sin(2f * Mathf.PI * 3710f * v * t)) * Env(t, 0.05f) * 0.22f;
+                        return Mathf.Sin(2f * Mathf.PI * 130f * v * t) * Env(t, 0.025f) * 0.8f + f1.Band * Env(t, 0.015f) * 1.2f + ring;
+                    });
+                case "creak":   // wood fibres giving: a run of small ticks that speeds up and slows down
+                {
+                    float phase = 0f, last = 0f;
+                    return Clip(name, 0.95f, (i, t) =>
+                    {
+                        float rate = (38f + 55f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.95f))) * v;
+                        phase += rate / Rate;
+                        float tick = 0f;
+                        if (phase >= 1f) { phase -= 1f; tick = 5f + 3f * rnd.Unit(); }
+                        f1.Run(tick, 620f * v, 5f, Rate);
+                        f2.Run(tick, 1380f * v, 6f, Rate);
+                        last = lp.Run(f1.Band + 0.5f * f2.Band, 2600f, Rate);
+                        return last * 1.6f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.95f));
+                    });
+                }
+                case "crack":   // a trunk or a rock letting go: a few sharp breaks close together
+                    return Clip(name, 0.7f, (i, t) =>
+                    {
+                        float s = 0f;
+                        f1.Run(rnd.Next(), 1700f * v, 0.9f, Rate);
+                        for (int k = 0; k < 4; k++) { float tt = t - k * 0.052f * v - k * k * 0.011f; if (tt > 0f) s += f1.Band * Env(tt, 0.014f + 0.012f * k) * (1.5f - 0.28f * k); }
+                        return s + Mathf.Sin(2f * Mathf.PI * 74f * v * t) * Env(t, 0.09f) * 0.9f;
+                    });
                 case "ratchet":   // one click of a socket wrench
                     return Clip(name, 0.06f, (i, t) =>
                     {

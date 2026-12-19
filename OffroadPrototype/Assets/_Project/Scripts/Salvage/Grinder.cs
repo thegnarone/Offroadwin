@@ -20,6 +20,8 @@ namespace Offroad.Salvage
         public static Grinder Instance { get; private set; }
         /// <summary>A bundle came out (co-op sends it to the others).</summary>
         public static event Action<LoosePart> BundleSpawned;
+        /// <summary>A bundle made some other way (cut up, dug up, gathered): tell the others about it too.</summary>
+        public static void Announce(LoosePart lp) => BundleSpawned?.Invoke(lp);
         /// <summary>Seconds a part takes to grind.</summary>
         public static float GrindSeconds = 3f;
 

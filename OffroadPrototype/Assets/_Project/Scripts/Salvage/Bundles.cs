@@ -11,7 +11,7 @@ namespace Offroad.Salvage
     /// </summary>
     public static class Bundles
     {
-        static Material steel, rubber, copper, strap, other;
+        static Material steel, rubber, copper, strap, other, sticks, sack;
 
         /// <summary>A new bundle in the world. `id` 0 makes a new id (another PC's bundle passes its own).</summary>
         public static LoosePart Spawn(MatKind mat, float kg, Vector3 pos, Quaternion rot, int id = 0)
@@ -19,6 +19,7 @@ namespace Offroad.Salvage
             var look = Look(mat, kg);
             var lp = LoosePart.Spawn(Scrap.BundleId(mat), 1f, look, pos, rot, id);
             lp.amount = kg;
+            if (mat == MatKind.Logs) lp.label = $"Brush bundle, {kg:0} kg"; else if (mat == MatKind.Gravel || mat == MatKind.Sand) lp.label = $"Sack of {mat.ToString().ToLowerInvariant()}, {kg:0} kg";
             lp.Body.mass = Mathf.Max(1f, kg);
             return lp;
         }
@@ -30,6 +31,8 @@ namespace Offroad.Salvage
             rubber = Surfaces.Worn("Bundle rubber", new Color(0.05f, 0.05f, 0.05f), 0.15f, 0f, Surfaces.Bump.Grime, 0.9f);
             copper = Surfaces.Worn("Bundle copper", new Color(0.72f, 0.38f, 0.2f), 0.55f, 0.9f, Surfaces.Bump.Grime, 0.4f);
             strap = Surfaces.Worn("Bundle strap", new Color(0.1f, 0.25f, 0.6f), 0.3f, 0f, Surfaces.Bump.Grime, 0.3f);
+            sticks = Surfaces.Worn("Bundle sticks", new Color(0.3f, 0.21f, 0.13f), 0.1f, 0f, Surfaces.Bump.Grime, 0.6f);
+            sack = Surfaces.Worn("Bundle sack", new Color(0.56f, 0.46f, 0.31f), 0.08f, 0f, Surfaces.Bump.Grime, 0.7f);
             other = Surfaces.Worn("Bundle other", new Color(0.6f, 0.6f, 0.55f), 0.3f, 0f, Surfaces.Bump.Grime, 0.6f);
         }
 
@@ -62,6 +65,24 @@ namespace Offroad.Salvage
                     size = new Vector3(0.4f, 0.4f, 0.2f) * s;
                     Piece(root, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f) * s, new Vector3(0.4f, 0.1f, 0.4f) * s, copper, new Vector3(90f, 0f, 0f));
                     Piece(root, PrimitiveType.Cylinder, new Vector3(0f, 0.2f, 0f) * s, new Vector3(0.18f, 0.101f, 0.18f) * s, rubber, new Vector3(90f, 0f, 0f));
+                    break;
+                case MatKind.Logs:
+                    // Sticks and brush, tied in the middle.
+                    size = new Vector3(0.42f, 0.36f, 1.15f) * s;
+                    for (int i = 0; i < 17; i++)
+                    {
+                        float a = i * 2.4f, d = 0.15f * Mathf.Sqrt(i / 17f);
+                        Piece(root, PrimitiveType.Cylinder, new Vector3(Mathf.Cos(a) * d, 0.18f + Mathf.Sin(a) * d, (i % 3 - 1) * 0.06f) * s, new Vector3(0.035f, 0.5f + 0.03f * (i % 4), 0.035f) * s, sticks, new Vector3(90f + (i % 5 - 2) * 3f, (i % 7 - 3) * 3f, 0f));
+                    }
+                    Piece(root, PrimitiveType.Cylinder, new Vector3(0f, 0.18f, 0f) * s, new Vector3(0.36f, 0.03f, 0.36f) * s, strap, new Vector3(90f, 0f, 0f));
+                    break;
+                case MatKind.Gravel: case MatKind.Sand: case MatKind.Dirt: case MatKind.Rock:
+                    // A full sack, slumped a little, tied at the neck.
+                    size = new Vector3(0.36f, 0.46f, 0.28f) * s;
+                    Piece(root, PrimitiveType.Sphere, new Vector3(0f, 0.17f, 0f) * s, new Vector3(0.4f, 0.36f, 0.32f) * s, sack);
+                    Piece(root, PrimitiveType.Sphere, new Vector3(0.01f, 0.28f, 0f) * s, new Vector3(0.3f, 0.3f, 0.25f) * s, sack);
+                    Piece(root, PrimitiveType.Cylinder, new Vector3(0.01f, 0.42f, 0f) * s, new Vector3(0.1f, 0.02f, 0.1f) * s, strap);
+                    Piece(root, PrimitiveType.Sphere, new Vector3(0.01f, 0.46f, 0f) * s, new Vector3(0.16f, 0.07f, 0.13f) * s, sack);
                     break;
                 default:
                     size = new Vector3(0.35f, 0.3f, 0.35f) * s;

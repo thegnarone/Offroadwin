@@ -19,10 +19,12 @@ namespace Offroad.Vehicle
 
         /// <summary>Something that moves (salvage): only hooked when you point the truck at it, so it never steals a recovery hook.</summary>
         [System.NonSerialized] public bool loose;
+        /// <summary>A tree, stump or boulder (its number in Wild), or -1. These are made when a rope goes on them.</summary>
+        [System.NonSerialized] public int wildNumber = -1;
 
         public Vector3 TiePointWorld => transform.TransformPoint(tiePoint);
 
-        void OnEnable() { if (!all.Contains(this)) all.Add(this); }
+        void OnEnable() { if (wildNumber < 0 && !all.Contains(this)) all.Add(this); }
         void OnDisable() => all.Remove(this);
     }
 
@@ -78,6 +80,10 @@ namespace Offroad.Vehicle
         /// <summary>Pull in the rope right now, newtons (for the HUD).</summary>
         public float Tension { get; private set; }
         public float Distance { get; private set; }
+        /// <summary>How fast the two ends are being dragged apart, metres a second (a truck taking a run at it).</summary>
+        public float PullSpeed { get; private set; }
+        /// <summary>Set by the wild: the tree or boulder the driver is looking at, and the nearest one ahead.</summary>
+        public static Func<Winch, WinchAnchor> LookedAt, AnyAhead;
 
         /// <summary>
         /// True when this PC drives the winch (reads the player's buttons and decides the rope length).
@@ -123,6 +129,9 @@ namespace Offroad.Vehicle
         {
             Vector3 a = HookWorld, fwd = transform.forward;
             float best = maxLength;
+            // Looking right at a tree, a stump or a boulder? That one.
+            var looked = LookedAt?.Invoke(this);
+            if (looked != null) { HookTo(null, looked, looked.tiePoint, Vector3.Distance(a, looked.TiePointWorld) + 0.3f); Say($"Hooked to the {looked.name.Replace("Anchor: ", "")} you're looking at"); return true; }
             Transform pick = null; Vector3 local = default; Winch pickWinch = null; WinchAnchor pickAnchor = null;
             foreach (var w in all)
             {
@@ -142,6 +151,11 @@ namespace Offroad.Vehicle
                 if (an.loose && Vector3.Dot((b - a).normalized, fwd) < 0.8f) continue;
                 if (!Consider(a, fwd, b, ref best)) continue;
                 pick = an.transform; local = an.tiePoint; pickWinch = null; pickAnchor = an;
+            }
+            if (pick == null)
+            {
+                var ahead = AnyAhead?.Invoke(this);
+                if (ahead != null) { HookTo(null, ahead, ahead.tiePoint, Vector3.Distance(a, ahead.TiePointWorld) + 0.3f); Say($"Hooked to a {ahead.name.Replace("Anchor: ", "")}"); return true; }
             }
             if (pick == null) { Say($"Nothing to hook within {maxLength:0} m ahead"); return false; }
             HookTo(pickWinch, pickAnchor, local, Vector3.Distance(a, pick.TransformPoint(local)) + 0.3f);
@@ -259,7 +273,11 @@ namespace Offroad.Vehicle
             float stretch = dist - Length;
             if (stretch <= 0f) { Tension = 0f; return; }
             float separating = Vector3.Dot(vb - va, dir);
-            float t = stiffness * stretch + damping * separating;
+            PullSpeed = separating;
+            // Something light on the end: a rope this stiff would shake it to bits, so it gives more.
+            float soft = 1f;
+            if (targetBody != null && !targetBody.isKinematic) soft = Mathf.Clamp01(targetBody.mass / 600f);
+            float t = stiffness * soft * stretch + damping * soft * separating;
             Tension = Mathf.Clamp(t, 0f, maxPull);
             if (Tension <= 0f) return;
             Vector3 f = dir * Tension;

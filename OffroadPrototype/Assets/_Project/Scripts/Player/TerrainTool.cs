@@ -58,7 +58,12 @@ namespace Offroad.Player
             var input = InputReader.Instance;
             if (input == null || DeformableTerrain.All.Count == 0) return;
 
-            if (input.ToolPressed) Active = !Active;
+            // In the game you dig with the shovel in your hand; this big one is a sandbox toy.
+            if (input.ToolPressed)
+            {
+                if (VehicleSwitcher.ScratchStart) { if (Offroad.Tools.Hotbar.Instance != null) Offroad.Tools.Hotbar.Instance.Pick(Offroad.Tools.Tool.Shovel); }
+                else Active = !Active;
+            }
             if (Active && input.FillMaterialPressed) fillChoice = (fillChoice + 1) % fillSoils.Length;
             if (chaseCamera != null) chaseCamera.FreeCursor = Active && !input.UsingPad;
             ring.enabled = false;

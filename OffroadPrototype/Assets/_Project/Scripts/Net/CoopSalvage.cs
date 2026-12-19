@@ -78,6 +78,7 @@ namespace Offroad.Net
             client.RegisterBroadcast<FreedMsg>(ClientFreed);
             BuriedScrap.Freed -= OnFreed;
             BuriedScrap.Freed += OnFreed;
+            SetUpWildSync(server, client);
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;
@@ -88,6 +89,7 @@ namespace Offroad.Net
         void TearDownSalvageSync()
         {
             Wreck.PartRemoved -= OnWreckPart;
+            Wilderness.Wild.Happened -= OnWild;
             BuriedScrap.Freed -= OnFreed;
             Grinder.BundleSpawned -= OnBundle;
             LoosePart.Changed -= OnPartChanged;
@@ -245,6 +247,7 @@ namespace Offroad.Net
             foreach (var m in serverSalvage) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverBundles) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverFreed) net.ServerManager.Broadcast(conn, m);
+            foreach (var m in serverWild) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);
         }
     }

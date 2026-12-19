@@ -48,7 +48,7 @@ namespace Offroad.Garage
     public static class Scrap
     {
         /// <summary>Materials that come out of the grinder as bundles you carry. The rest go straight into stock.</summary>
-        public static readonly MatKind[] Bundled = { MatKind.Steel, MatKind.Rubber, MatKind.Copper };
+        public static readonly MatKind[] Bundled = { MatKind.Steel, MatKind.Rubber, MatKind.Copper, MatKind.Gravel };
         /// <summary>Most a single bundle holds.</summary>
         public const float MaxBundleKg = 15f;
 

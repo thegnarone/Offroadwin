@@ -58,6 +58,7 @@ namespace Offroad.World
             foreach (var cam in Camera.allCameras) cam.farClipPlane = Mathf.Max(cam.farClipPlane, 9000f);
             var root = new GameObject("Valley").transform;
             AddRiver(root);
+            PlantTown();
             PlantValley();
             PlaceRocks();
             PlaceLogs();

@@ -11,7 +11,7 @@ namespace Offroad.Net
     public struct WinchMsg : IBroadcast
     {
         public byte Truck;
-        /// <summary>0 not hooked, 1 hooked to a truck, 2 hooked to an anchor, 3 hooked to a piece of salvage.</summary>
+        /// <summary>0 not hooked, 1 hooked to a truck, 2 hooked to an anchor, 3 hooked to a piece of salvage, 4 hooked to a tree, stump or boulder.</summary>
         public byte Kind;
         /// <summary>Truck number, anchor number (numbered the same on every PC) or loose-part id.</summary>
         public int Target;
@@ -55,6 +55,7 @@ namespace Offroad.Net
         {
             var m = new WinchMsg { Truck = (byte)i, Length = w.Length, Reel = (sbyte)w.Reel, Local = w.TargetLocalPoint };
             if (w.TargetWinch != null) { m.Kind = 1; m.Target = TruckIndexOf(w.TargetWinch); }
+            else if (w.TargetAnchor != null && w.TargetAnchor.wildNumber >= 0) { m.Kind = 4; m.Target = w.TargetAnchor.wildNumber; }
             else if (w.TargetAnchor != null && w.TargetAnchor.loose)
             {
                 var lp = w.TargetAnchor.GetComponentInParent<Salvage.LoosePart>();
@@ -65,7 +66,8 @@ namespace Offroad.Net
             {
                 m.Kind = 2;
                 m.Target = -1;
-                for (int a = 0; a < WinchAnchor.All.Count; a++) if (WinchAnchor.All[a] == w.TargetAnchor) m.Target = a;
+                int fixedOnes = 0;   // loose ones come and go, so they don't count
+                foreach (var a in WinchAnchor.All) { if (a.loose) continue; if (a == w.TargetAnchor) m.Target = fixedOnes; fixedOnes++; }
             }
             if (m.Kind != 0 && m.Target < 0) m.Kind = 0;
             return m;
@@ -105,7 +107,9 @@ namespace Offroad.Net
             try
             {
                 Winch targetWinch = msg.Kind == 1 && msg.Target >= 0 && msg.Target < trucks.Count ? trucks[msg.Target].GetComponent<Winch>() : null;
-                WinchAnchor anchor = msg.Kind == 2 && msg.Target >= 0 && msg.Target < WinchAnchor.All.Count ? WinchAnchor.All[msg.Target] : null;
+                WinchAnchor anchor = null;
+                if (msg.Kind == 2) { int k = 0; foreach (var a in WinchAnchor.All) { if (a.loose) continue; if (k++ == msg.Target) { anchor = a; break; } } }
+                if (msg.Kind == 4 && Wilderness.Wild.Instance != null) anchor = Wilderness.Wild.Instance.AnchorFor(Wilderness.Wild.Instance.Get(msg.Target));
                 if (msg.Kind == 3) { var lp = PartById(msg.Target); anchor = lp != null ? lp.GetComponentInChildren<WinchAnchor>() : null; }
                 if (targetWinch == null && anchor == null) { if (w.Hooked) w.Release(); }
                 else if (!w.Hooked || w.TargetWinch != targetWinch || w.TargetAnchor != anchor || w.TargetLocalPoint != msg.Local)

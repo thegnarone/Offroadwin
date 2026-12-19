@@ -66,6 +66,8 @@ namespace Offroad.Player
         {
             Offroad.Garage.GarageBuilder.EnsureExists();
             Offroad.Salvage.SalvageHands.EnsureExists();
+            Offroad.Tools.Hotbar.EnsureExists();
+            Offroad.Tools.ToolPickup.EnsureAll();
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
