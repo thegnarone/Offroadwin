@@ -642,6 +642,7 @@ namespace Offroad.Net
 
         void Update()
         {
+            SendBrush(Time.unscaledDeltaTime);
             if (retryAt > 0f && Time.unscaledTime >= retryAt && Mode == Role.Client)
             {
                 retryAt = -1f;
@@ -934,6 +935,8 @@ namespace Offroad.Net
                 var rock2 = Nearest(w => w.kind == Offroad.Wilderness.WildKind.Rock && w.size > 0.5f && w != rock);
                 if (role == "host") wild.Do(new Offroad.Wilderness.WildEvent { Number = tree.number, What = (byte)Offroad.Wilderness.Act.Fell, V = Vector3.right });
                 else { wild.TearOut(rock, Vector3.forward, 0.7f); wild.Do(new Offroad.Wilderness.WildEvent { Number = rock2.number, What = (byte)Offroad.Wilderness.Act.Cut, Pos = rock2.pos, Rot = rock2.rot }); }
+                var bush = Nearest(w => w.kind == Offroad.Wilderness.WildKind.Brush && !w.flat && w.number % 2 == (role == "host" ? 0 : 1));
+                if (bush != null) wild.Lay(bush, Vector3.right, role != "host", true);
                 yield return new WaitForSeconds(8f);
                 var trunk = PartById(Offroad.Wilderness.Wild.Id(tree, Offroad.Wilderness.Wild.MainId));
                 Debug.Log($"[NetTest] {role}: tree {tree.number} felled {tree.felled}, trunk {(trunk == null ? "MISSING" : $"at {trunk.transform.position} {(trunk.Remote ? "shown" : "simulated")} tilt {Vector3.Angle(trunk.transform.up, Vector3.up):0}")}");
@@ -946,7 +949,7 @@ namespace Offroad.Net
                 var made = Salvage.LoosePart.All.FindAll(p => p.GetComponent<Offroad.Wilderness.WildPart>() != null || p.id >= Offroad.Wilderness.Wild.IdBase);
                 made.Sort((a, b) => a.id.CompareTo(b.id));
                 foreach (var p in made) Debug.Log($"[NetTest] {role}: wild {p.id} {p.Spec?.name} at ({p.Centre.x:0.0}, {p.Centre.y:0.0}, {p.Centre.z:0.0}) {(p.Remote ? "shown" : "simulated")}");
-                Debug.Log($"[NetTest] {role}: {made.Count} wild pieces, {wild.History.Count} things happened to the wild");
+                Debug.Log($"[NetTest] {role}: {made.Count} wild pieces, {wild.History.Count} things happened to the wild, brush laid: {string.Join(" ", System.Linq.Enumerable.OrderBy(wild.Laid, c => c))}");
             }
             if (role == "host" && wheel != null)
             {

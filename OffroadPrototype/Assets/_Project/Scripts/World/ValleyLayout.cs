@@ -258,6 +258,13 @@ namespace Offroad.World
         /// <summary>Height (m) and soil at a spot anywhere on the valley map.</summary>
         public static void Sample(float x, float z, out float height, out S soil)
         {
+            Plain(x, z, out height, out soil);
+            if (x > ProvingSize) Roads(x, z, ref height, ref soil);
+        }
+
+        /// <summary>The land before any road was cut through it.</summary>
+        static void Plain(float x, float z, out float height, out S soil)
+        {
             float outside = Mathf.Max(Mathf.Max(-x, x - ProvingSize), Mathf.Max(-z, z - ProvingSize));
             if (outside <= 0f) { SandboxLayout.Sample(x, z, out height, out soil); return; }
             Valley(x, z, out height, out soil);
@@ -421,7 +428,7 @@ namespace Offroad.World
             }
 
             // The faint tracks: firmer ground.
-            if (trackD < TrackHalf) soil = TrackSoil(leg, x, z, soil);
+            if (trackD < TrackHalf && (x > WildX1 || z > 2000f || x < WildX0)) soil = TrackSoil(leg, x, z, soil);
             BarrierSoil(x, z, SandboxLayout.Smooth(5f, 125f, trackD), relief - BarrierHeight(x, z, SandboxLayout.Smooth(5f, 125f, trackD)), ref soil);
 
             // Camps: flat firm pads.

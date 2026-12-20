@@ -138,9 +138,9 @@ namespace Offroad.World
             Debug.Log($"[Nature] {down} fallen trees in tangles");
         }
 
-        bool PutLog(float x, float z, float yaw, float k, int shape, bool rotten, float up)
+        bool PutLog(float x, float z, float yaw, float k, int shape, bool rotten, float up, bool onRoad = false)
         {
-            if (!Clear(x, z, 4.5f) || FromWater(x, z) < 6f) return false;
+            if (!onRoad && !Clear(x, z, 4.5f) || FromWater(x, z) < 6f) return false;
             Vector3 d = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * (2.4f * k);
             Vector3 a = new Vector3(x - d.x, Top(x - d.x, z - d.z), z - d.z), b = new Vector3(x + d.x, Top(x + d.x, z + d.z), z + d.z);
             float mid = Top(x, z);

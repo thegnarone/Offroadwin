@@ -99,6 +99,7 @@ namespace Offroad.Salvage
             if (bar.Current == Tool.Shovel && (aimGround || aimThing != null || Spoil > 0f)) return Shovel(me, input, bar, dt);
             if (!input.Primary) return false;
 
+            if (bar.Current == Tool.Axe && aimThing == null && aimPart == null && aimWreck == null && BrushAhead(me) != null) return ClearBrush(me, bar, dt);
             if (aimWreck == null && aimThing != null) return WorkThing(me, bar, aimThing, dt, press);
             if (aimWreck == null && aimWild != null && aimWild.Cuttable)
             {
@@ -194,6 +195,32 @@ namespace Offroad.Salvage
                 var from = loose != null ? loose.transform : null;
                 Wild.Instance.Do(new WildEvent { Number = t.number, What = (byte)Act.Cut, Pos = from != null ? from.position : t.pos, Rot = from != null ? from.rotation : t.rot });
             }
+        }
+
+        // ------------------------------------------------------------ brush
+
+        float brushWork;
+
+        WildThing BrushAhead(OnFootPlayer me) => Wild.Instance != null ? Wild.Instance.BrushNear(me.transform.position + me.transform.forward * 1.1f, 1.7f) : null;
+
+        /// <summary>Swing at the brush in front of you till it's gone: a couple of swings a bush, so you can walk a path clear.</summary>
+        bool ClearBrush(OnFootPlayer me, Hotbar bar, float dt)
+        {
+            var t = BrushAhead(me);
+            working = bar.Working = true;
+            brushWork += dt / (t.sapling ? 1.1f : 0.7f);
+            Vector3 at = t.pos + Vector3.up * 0.5f, away = Vector3.ProjectOnPlane(t.pos - me.transform.position, Vector3.up).normalized;
+            if (away.sqrMagnitude > 0.5f) me.transform.rotation = Quaternion.RotateTowards(me.transform.rotation, Quaternion.LookRotation(away), 360f * dt);
+            if (hitWait <= 0f)
+            {
+                hitWait = Hotbar.SwingSeconds;
+                Offroad.Audio.Sfx.At(t.sapling ? "chop" : "step_grass", at, 0.8f, 1.25f, 3f);
+                Chips.Burst(at, Chips.Leaf, 8, 2.4f);
+            }
+            if (brushWork < 1f) return true;
+            brushWork = 0f;
+            Wild.Instance.Lay(t, away, true, true);
+            return true;
         }
 
         // ------------------------------------------------------------ where it will fall
@@ -372,6 +399,11 @@ namespace Offroad.Salvage
                 return what + (aimPart.VehicleUnder() != null ? $"Hold {Hold}: strap it down.   {Use}  grab it" : $"Hold {Hold}: {(aimPart.DragOnly ? "drag or roll it" : "grab it")}, let go to drop it.{split}   Garage floor or rack: into your stock" + (aimWild.from.kind == WildKind.Rock ? ".   Grinder: gravel" : ""));
             }
             if (aimPart != null && hb.Current == Tool.Torch && Cuttable(aimPart)) { if (torch > 0f) bar = torch; return $"{aimPart.Spec.name}, {aimPart.Spec.massKg:0} kg\nHold {Hold}: cut it into bundles right here"; }
+            if (hb.Current == Tool.Axe && aimPart == null && aimWreck == null && Me is OnFootPlayer who)
+            {
+                var b = BrushAhead(who);
+                if (b != null) { if (brushWork > 0.01f) bar = brushWork; return $"{b.Name}\nHold {Hold}: clear it"; }
+            }
             if (aimGround && aimPart == null && aimWreck == null && (hb.Current == Tool.Hands || hb.Current == Tool.Wrench) && (sweep > 0f || Sticks(groundAt))) { if (sweep > 0f) bar = sweep; return $"Sticks and brush\nHold {Hold}: gather them all up"; }
             return null;
         }

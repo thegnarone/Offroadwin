@@ -81,6 +81,7 @@ namespace Offroad.Net
             BuriedScrap.Freed -= OnFreed;
             BuriedScrap.Freed += OnFreed;
             SetUpWildSync(server, client);
+            SetUpBrushSync(server, client);
             SetUpMadeSync(server, client);
             SetUpFuelSync(server, client);
             SetUpLiveBuildSync(server, client);
@@ -95,6 +96,7 @@ namespace Offroad.Net
         {
             Wreck.PartRemoved -= OnWreckPart;
             Wilderness.Wild.Happened -= OnWild;
+            Wilderness.Wild.BrushLaid -= OnBrush;
             Crafting.Crafted.Made -= OnMade;
             BuriedScrap.Freed -= OnFreed;
             Grinder.BundleSpawned -= OnBundle;
@@ -258,6 +260,7 @@ namespace Offroad.Net
             foreach (var m in serverBundles) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverFreed) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverWild) net.ServerManager.Broadcast(conn, m);
+            SendBrushTo(conn);
             foreach (var m in serverMade) net.ServerManager.Broadcast(conn, m);
             SendFuelTo(conn);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);

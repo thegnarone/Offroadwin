@@ -34,8 +34,8 @@ namespace Offroad.Wilderness
             switch (what)
             {
                 case Act.Fell: return t.kind == WildKind.Tree && !t.felled && !t.gone;
-                case Act.Uproot: return !t.gone;
-                case Act.Cut: return !t.cut && (t.kind != WildKind.Tree || t.felled || t.whole);
+                case Act.Uproot: return !t.gone && t.kind != WildKind.Brush;
+                case Act.Cut: return !t.cut && t.kind != WildKind.Brush && (t.kind != WildKind.Tree || t.felled || t.whole);
                 case Act.Snap: return t.kind == WildKind.Log && !t.gone;
                 default: return false;
             }

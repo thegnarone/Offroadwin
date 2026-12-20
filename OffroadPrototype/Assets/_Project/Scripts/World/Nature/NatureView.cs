@@ -63,6 +63,9 @@ namespace Offroad.World
         public void Hide(Kind k, int i) { var s = k.spots[i]; s.w = 0f; k.spots[i] = s; sortedFor = new Vector3(float.MaxValue, 0f, 0f); }
         public void Show(Kind k, int i, float size) { var s = k.spots[i]; s.w = size; k.spots[i] = s; sortedFor = new Vector3(float.MaxValue, 0f, 0f); }
 
+        /// <summary>It stands differently now (bent over, flattened).</summary>
+        public void Move(Kind k, int i, in Matrix4x4 m) { k.at[i] = m; sortedFor = new Vector3(float.MaxValue, 0f, 0f); }
+
         void Awake() => Instance = this;
         void OnDestroy() { if (Instance == this) Instance = null; }
 

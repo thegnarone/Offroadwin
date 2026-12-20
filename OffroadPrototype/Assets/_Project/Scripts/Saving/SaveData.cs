@@ -39,6 +39,8 @@ namespace Offroad.Saving
         /// <summary>Buried scrap that's been pulled free.</summary>
         public List<int> freed = new List<int>();
         public List<WildEvent> wild = new List<WildEvent>();
+        /// <summary>Brush laid flat or cleared (Wild.Laid).</summary>
+        public List<int> brush = new List<int>();
         /// <summary>Loose things that are gone for good: delivered, ground up.</summary>
         public List<int> gone = new List<int>();
         public List<Piece> pieces = new List<Piece>();

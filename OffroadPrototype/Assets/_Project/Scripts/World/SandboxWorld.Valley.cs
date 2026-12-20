@@ -80,10 +80,12 @@ namespace Offroad.World
             PlaceEdges();
             PlaceLogs();
             PlaceDeadfall();
+            PlaceClutter();
             AddFalls(root);
             Debug.Log($"[Nature] {TreeCount} trees, {RockCount} rocks");
             PlaceLandmarks(root);
             PlaceWinchPoints(root);
+            PlaceRoadThings(root);
         }
 
         // ------------------------------------------------------------ water
@@ -342,7 +344,7 @@ namespace Offroad.World
                     float x = x0 + 30f, z = NearestTrackZ(x);
                     MapPoints.AddTeleport(legs, $"Leg {i + 1}: {ValleyLayout.LegNames[i]}", x, z, E);
                 }
-                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Hard going. Pick your line, and keep the winch handy." : "Open ground: the faint tracks are only a suggestion.",
+                MapPoints.AddArea($"Leg {i + 1}: {ValleyLayout.LegNames[i]}", i >= 3 ? "Hard going. Pick your line, and keep the winch handy." : i == 0 ? "Three signed roads lead out. Off them it gets thick." : "Open ground: the faint tracks are only a suggestion.",
                                   i == 0 ? ValleyLayout.ProvingSize : x0, -1000f, x1, 4000f, -1);
             }
 
@@ -398,6 +400,7 @@ namespace Offroad.World
                 };
                 MapPoints.AddTeleport("Valley: what stops you", $"Leg {ValleyLayout.LegAt(b.x) + 1}: {what}", x, ValleyLayout.TrackZ(x, i % 2 == 1), E);
             }
+            RegisterTrailPlaces();
             for (int i = 0; i < Offroad.Salvage.ValleySalvage.Spots.Count; i += 3)
             {
                 var s = Offroad.Salvage.ValleySalvage.Spots[i];

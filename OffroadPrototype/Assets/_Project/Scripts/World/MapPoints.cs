@@ -39,6 +39,8 @@ namespace Offroad.World
         public static void AddArea(string name, string note, float x0, float z0, float x1, float z1, int priority = 0) =>
             areas.Add(new Area { name = name, note = note, rect = Rect.MinMaxRect(x0, z0, x1, z1), priority = priority });
 
+        public static void RemoveArea(string name) => areas.RemoveAll(a => a.name == name);
+
         /// <summary>The labelled area at a point, if any.</summary>
         public static bool AreaAt(Vector3 p, out Area found)
         {

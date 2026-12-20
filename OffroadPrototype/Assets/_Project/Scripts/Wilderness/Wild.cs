@@ -33,7 +33,7 @@ namespace Offroad.Wilderness
         public Quaternion Rot;
     }
 
-    public enum WildKind : byte { Tree, Log, Rock }
+    public enum WildKind : byte { Tree, Log, Rock, Brush }
 
     /// <summary>One tree, fallen log or boulder the map put there, and how far you've got with it.</summary>
     public class WildThing
@@ -56,6 +56,9 @@ namespace Offroad.Wilderness
         /// <summary>Nothing of it is in the ground any more.</summary>
         public bool gone;
         public bool cut;
+        /// <summary>Brush only: a young tree instead of a bush, laid flat, and how far it has bent (metres pushed).</summary>
+        public bool sapling, flat;
+        internal float bend, shown;
         /// <summary>It came out roots and all, so cutting it up leaves a stump too.</summary>
         public bool whole;
         /// <summary>Chopping or splitting so far, 0..1.</summary>
@@ -69,7 +72,7 @@ namespace Offroad.Wilderness
 
         public float K => size / 10f;
         public bool IsStump => kind == WildKind.Tree && felled && !gone;
-        public string Name => kind == WildKind.Tree ? (felled ? "Stump" : view.name) : kind == WildKind.Log ? (dead ? "Rotten log" : "Fallen log") : size < 0.45f ? "Stone" : "Boulder";
+        public string Name => kind == WildKind.Brush ? (sapling ? "Sapling" : "Brush") : kind == WildKind.Tree ? (felled ? "Stump" : view.name) : kind == WildKind.Log ? (dead ? "Rotten log" : "Fallen log") : size < 0.45f ? "Stone" : "Boulder";
     }
 
     /// <summary>
@@ -118,7 +121,7 @@ namespace Offroad.Wilderness
         {
             var t = new WildThing { number = things.Count, kind = kind, view = view, at = view.at.Count - 1, pos = pos, rot = rot, scale = scale, size = size, ground = ground, dead = dead, collider = c };
             things.Add(t);
-            byCollider[c] = t;
+            if (c != null) byCollider[c] = t;
             long key = Key(Mathf.FloorToInt(pos.x / Cell), Mathf.FloorToInt(pos.z / Cell));
             if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<WildThing>();
             list.Add(t);
@@ -259,7 +262,7 @@ namespace Offroad.Wilderness
             return best != null ? AnchorFor(best) : null;
         }
 
-        static bool Hookable(WildThing t) => !t.gone && (t.kind != WildKind.Rock || t.size >= 0.5f);
+        static bool Hookable(WildThing t) => !t.gone && t.kind != WildKind.Brush && (t.kind != WildKind.Rock || t.size >= 0.5f);
 
         static Vector3 TieLocal(WildThing t) => t.kind == WildKind.Tree ? Vector3.up * (t.felled ? 0.3f * Mathf.Max(0.6f, t.K) : 1.1f) : Vector3.up * (t.kind == WildKind.Log ? 0.1f : t.size * 0.3f);
         static Vector3 TieWorld(WildThing t) => t.pos + TieLocal(t);
@@ -316,6 +319,7 @@ namespace Offroad.Wilderness
                 if (t.strain > 0.65f) TearOut(t);
             }
             CheckRotten();
+            PushBrush(dt);
         }
 
         /// <summary>Creaking, shaking and leaning towards the rope as it nears giving way.</summary>

@@ -93,6 +93,18 @@ namespace Offroad.Salvage
                 Add(Kind.Crate, "Crate", camp.x + 22f, camp.y - 25f, leg * 31f, 0f, 0f, 0f, leg, Crates[leg][0]);
                 Add(Kind.Crate, "Crate", camp.x + 24.5f, camp.y - 23.6f, leg * 47f + 20f, 0f, 0f, 0f, leg + 1, Crates[leg][1]);
             }
+
+            // Off the trails near town, in the thick of it: you only see these if you push in and look.
+            void Stash(string name, float x, float z, string[] items, int count, string crate)
+            {
+                heaps.Add(new HeapSpot { name = name, at = new Vector2(x, z), items = items, count = count });
+                if (crate != null) Add(Kind.Crate, "Crate", x + 3.5f, z - 2.5f, x * 7f % 360f, 0f, 3f, 0f, (int)x % 4, crate);
+            }
+            Stash("Old hunting camp", 1262f, 478f, Junk.House, 9, PartIds.SpringsStock);
+            Stash("Logger's dump", 1428f, 356f, Junk.Works, 11, PartIds.SmallWinch);
+            Stash("Overgrown farmyard", 1452f, 566f, Junk.Farm, 11, Junk.Motor);
+            Stash("Car dump", 1420f, 905f, Junk.Cars, 12, PartIds.MicroWheel);
+            Stash("Riverman's shed", 1540f, 1592f, Junk.House, 10, PartIds.SpringsHeavy);
         }
 
         /// <summary>A dry, fairly level spot beside the track near x, clear of the barriers and the other salvage.</summary>
@@ -127,6 +139,7 @@ namespace Offroad.Salvage
             foreach (var s in ValleySalvage.Spots) if ((x - s.x) * (x - s.x) + (z - s.z) * (z - s.z) < 45f * 45f) bad += 30f;
             foreach (var c in ValleyLayout.Camps) if ((x - c.x) * (x - c.x) + (z - c.y) * (z - c.y) < 65f * 65f) bad += 30f;
             if (ValleyLayout.TrackDistance(x, z, 20f) < 11f) bad += 20f;
+            if (x < ValleyLayout.WildX1 && (ValleyLayout.TrailDistance(x, z) < 6f || ValleyLayout.LotDistance(x, z) < 8f)) bad += 60f;
             return bad;
         }
 

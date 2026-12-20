@@ -30,11 +30,14 @@ namespace Offroad.Tests
             Debug.Log($"[Nature] load {SandboxWorld.LastBuildSeconds:0.0} s, {SandboxWorld.TreeCount} trees, {SandboxWorld.RockCount} rocks");
             Assert.That(SandboxWorld.TreeCount, Is.GreaterThan(4000));
             Assert.That(SandboxWorld.RockCount, Is.GreaterThan(2000));
+            foreach (var t in Offroad.Wilderness.Wild.Instance.Things)
+                if (t.kind == Offroad.Wilderness.WildKind.Tree || t.kind == Offroad.Wilderness.WildKind.Rock && !ValleyLayout.BrokenSpots.Any(b => Vector2.Distance(b.at, new Vector2(t.pos.x, t.pos.z)) < 12f))
+                    Assert.That(ValleyLayout.TrailDistance(t.pos.x, t.pos.z), Is.GreaterThan(0.3f), $"{t.Name} on a road at ({t.pos.x:0}, {t.pos.z:0})");
             foreach (var k in NatureView.Instance.Kinds)
             {
                 Assert.That(k.near.All(p => p.mesh != null && p.mat != null), Is.True, $"{k.name} has no look");
                 foreach (var s in k.spots)
-                    if (!ValleyLayout.InProvingGround(s.x, s.z))
+                    if (!ValleyLayout.InProvingGround(s.x, s.z) && !(s.x > ValleyLayout.WildX0 && s.x < ValleyLayout.WildX1 && s.z < 2000f))   // near town the real roads are what is kept clear, below
                         Assert.That(ValleyLayout.TrackDistance(s.x, s.z, 20f), Is.GreaterThan(6f), $"{k.name} in the way at ({s.x:0}, {s.z:0})");
             }
 

@@ -31,7 +31,7 @@ namespace Offroad.Saving
     public class SaveGame : MonoBehaviour
     {
         /// <summary>Goes up by one whenever the map itself changes shape. Older saves keep the garage, not the ground.</summary>
-        public static int World = 3;
+        public static int World = 4;
         const string Magic = "OFFROADSAVE";
         const float Every = 120f;
 
@@ -199,7 +199,7 @@ namespace Offroad.Saving
             foreach (var w in Wreck.All)
                 for (int i = 0; i < w.points.Count; i++)
                     if (w.points[i].Removed) d.stripped.Add(new SaveData.Strip { wreck = w.index, point = i, id = w.points[i].looseId });
-            if (Wild.Instance != null) d.wild.AddRange(Wild.Instance.History);
+            if (Wild.Instance != null) { d.wild.AddRange(Wild.Instance.History); d.brush.AddRange(Wild.Instance.Laid); }
             d.gone.AddRange(gone);
             foreach (var kv in SalvageHands.Drained) d.drained.Add(new SaveData.Drain { wreck = kv.Key, litres = kv.Value });
             foreach (var lp in LoosePart.All)
@@ -307,6 +307,7 @@ namespace Offroad.Saving
                 var lp = LoosePart.All.Find(p => p.id == id);
                 if (lp != null && lp.TryGetComponent(out BuriedScrap b)) b.Free(me, fromNetwork: true);
             }
+            if (Wild.Instance != null && d.brush != null) Wild.Instance.LayFromList(d.brush);
             if (Wild.Instance != null)
                 foreach (var e in d.wild)
                 {

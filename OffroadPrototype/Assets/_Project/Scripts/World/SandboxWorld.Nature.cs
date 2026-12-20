@@ -131,7 +131,9 @@ namespace Offroad.World
         static bool Clear(float x, float z, float room)
         {
             if (ValleyLayout.InProvingGround(x + 40f, z + 40f) || ValleyLayout.InProvingGround(x - 40f, z - 40f)) return false;
-            if (ValleyLayout.TrackDistance(x, z, 10f + room) < 7.5f + room) return false;
+            // Near town the real roads and trails are what is kept clear; further out, the faint tracks.
+            if (ValleyLayout.TrailDistance(x, z) < 1.2f + room || ValleyLayout.LotDistance(x, z) < 2f + room) return false;
+            if ((x > 1640f || x < ValleyLayout.WildX0 || z > 2000f) && ValleyLayout.TrackDistance(x, z, 10f + room) < 7.5f + room) return false;
             if (NearCamp(x, z)) return false;
             foreach (float cx in new[] { ValleyLayout.BridgeX, ValleyLayout.Ford1X, ValleyLayout.Gap2X, ValleyLayout.Creek3X })
                 if (Mathf.Abs(x - cx) < (cx == ValleyLayout.Ford1X ? 100f : 45f) && Mathf.Abs(z - ValleyLayout.RiverZ(x)) < 160f) return false;

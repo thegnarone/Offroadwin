@@ -79,6 +79,7 @@ namespace Offroad.Crafting
                 yield return Shot("yard_garage");
             }
             yield return Building(sw, input);
+            yield return Land(sw);
             foreach (var l in FindObjectsByType<Light>()) if (l.type == LightType.Point) Debug.Log($"[BenchShot] lamp {l.name} at {l.transform.position}: {l.intensity:0}");
             Debug.Log("[BenchShot] done");
             Application.Quit();
@@ -137,6 +138,27 @@ namespace Offroad.Crafting
             PartsBin.Put(PartIds.BucketSeat, 0.6f); PartsBin.Put(PartIds.MicroWheel, 0.5f, 3);
             yield return new WaitForSeconds(1.5f);
             yield return Shot("build_9_shelf");
+        }
+
+        /// <summary>A walk round the land near town: a picture and the frame time at each stop.</summary>
+        IEnumerator Land(VehicleSwitcher sw)
+        {
+            var chase = FindAnyObjectByType<ChaseCamera>();
+            if (!SandboxWorld.ValleyLoaded || chase == null) yield break;
+            int sync = QualitySettings.vSyncCount, cap = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;
+            foreach (var (name, x, z, yaw) in new[] { ("yard", 800f, 490f, 90f), ("swamp_road", 1060f, 541f, 72f), ("thicket", 1262f, 520f, 180f), ("woods", 1230f, 900f, 60f), ("timber_break", 1150f, 415f, 135f), ("wetlands", 1700f, 640f, 70f) })
+            {
+                var p = new Vector3(x, 0f, z);
+                p.y = Offroad.Terrain.DeformableTerrain.HeightAt(p, 10f) + 0.1f;
+                sw.player.Teleport(p, yaw); chase.Face(yaw, 8f);
+                yield return new WaitForSeconds(1.5f);
+                int n = 0; float t0 = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - t0 < 2f) { n++; yield return null; }
+                Debug.Log($"[BenchShot] {name}: {2000f / n:0.0} ms a frame ({n / 2f:0} fps) at {Screen.width}x{Screen.height}");
+                yield return Shot("land_" + name);
+            }
+            QualitySettings.vSyncCount = sync; Application.targetFrameRate = cap;
         }
 
         IEnumerator Shot(string name)
