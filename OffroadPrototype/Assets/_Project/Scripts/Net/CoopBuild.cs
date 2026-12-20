@@ -105,7 +105,8 @@ namespace Offroad.Net
             var asm = t.GetComponent<VehicleAssembly>();
             if (asm == null || asm.blueprintJson == msg.Json) return;
             var bp = Blueprint.FromJson(msg.Json);
-            if (bp == null || !VehicleFactory.Rebuild(t, bp)) return;
+            if (bp == null) return;
+            if (!VehicleFactory.Patch(t, asm.Blueprint, bp) && !VehicleFactory.Rebuild(t, bp)) return;
             ForgetTruckColliders();
             UnityEngine.Debug.Log($"[Coop] {t.name} was rebuilt by another player ({bp.parts.Count} parts)");
         }

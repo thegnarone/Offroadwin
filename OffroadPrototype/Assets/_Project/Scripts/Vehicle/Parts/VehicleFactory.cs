@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -110,6 +111,70 @@ namespace Offroad.Vehicle.Parts
             return true;
         }
 
+
+        /// <summary>
+        /// A change that only touched beams (one laid, one taken off, one stretched, a joint welded or bolted): make
+        /// just those beams again and leave the rest alone, so a hooked winch rope, the wheels and whatever is riding
+        /// along are not disturbed. False (nothing changed) if anything else differs: then Rebuild.
+        /// </summary>
+        public static bool Patch(PickupTruck truck, Blueprint before, Blueprint after)
+        {
+            if (truck == null || before == null || after == null) return false;
+            var assembly = truck.GetComponent<VehicleAssembly>();
+            if (assembly == null) return false;
+            if (HasDolly(before) != HasDolly(after) || RunsOnDolly(before) != RunsOnDolly(after) || before.paint != after.paint) return false;
+            // Everything but the beams must be exactly as it was.
+            var others = before.parts.Where(p => !p.IsTube).ToList();
+            var othersNow = after.parts.Where(p => !p.IsTube).ToList();
+            if (others.Count != othersNow.Count) return false;
+            for (int i = 0; i < others.Count; i++)
+            {
+                PartPlacement a = others[i], b = othersNow[i];
+                if (a.id != b.id || a.part != b.part || a.position != b.position || a.turn != b.turn) return false;
+            }
+            bool Same(PartPlacement a, PartPlacement b) => a.position == b.position && a.end == b.end && a.size == b.size && a.material == b.material && a.welded == b.welded && a.condition == b.condition;
+            var gone = before.parts.Where(p => p.IsTube && !after.parts.Exists(q => q.id == p.id && Same(p, q))).Select(p => p.id).ToList();
+            var come = after.parts.Where(p => p.IsTube && !before.parts.Exists(q => q.id == p.id && Same(p, q))).ToList();
+            if (gone.Exists(id => !assembly.parts.Exists(v => v != null && v.placementId == id))) return false;
+
+            foreach (var id in gone)
+            {
+                var v = assembly.parts.Find(x => x != null && x.placementId == id);
+                assembly.parts.Remove(v);
+                v.gameObject.SetActive(false);
+                v.transform.SetParent(null);
+                Object.Destroy(v.gameObject);
+            }
+            bodyMaterial ??= new PhysicsMaterial("TruckBody") { dynamicFriction = 0.4f, staticFriction = 0.5f };
+            Material paint = PartMaterials.Paint(after.paint);
+            foreach (var pl in come)
+            {
+                var spec = PartCatalog.Get(pl.part);
+                var go = new GameObject($"Part: {spec.name}");
+                go.transform.SetParent(truck.transform, false);
+                go.transform.localPosition = pl.position;
+                var vp = go.AddComponent<VehiclePart>();
+                vp.partId = spec.id;
+                vp.condition = pl.condition >= 0f ? Mathf.Clamp01(pl.condition) : 1f;
+                vp.placementId = pl.id;
+                Vector3 d = pl.end - pl.position;
+                float dia = pl.Diameter;
+                vp.wood = pl.IsWood ? dia : 0f;
+                vp.massOverride = pl.TubeKg;
+                vp.centerOverride = d * 0.5f;
+                vp.sizeOverride = new Vector3(Mathf.Abs(d.x) + dia, Mathf.Abs(d.y) + dia, Mathf.Abs(d.z) + dia);
+                assembly.parts.Add(vp);
+                spec.build?.Invoke(new PartBuild { root = truck.transform, part = go.transform, spec = spec, placement = pl, condition = vp.condition, Paint = paint, bodyMaterial = bodyMaterial });
+            }
+            foreach (var v in assembly.parts) if (v != null) { int i = after.parts.FindIndex(x => x.id == v.placementId); if (i >= 0) v.index = i; }
+            assembly.blueprintJson = after.ToJson();
+            assembly.ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out _);
+            truck.mass = mass; truck.centerOfMass = com; truck.inertia = inertia;
+            truck.ApplyBody();
+            if (assembly.parts.Exists(p => p != null && p.IsWood)) { if (!truck.TryGetComponent<WoodStress>(out var ws)) ws = truck.gameObject.AddComponent<WoodStress>(); ws.Forget(); }
+            if (assembly.parts.Exists(p => p != null && p.partId == PartIds.Tube)) { if (!truck.TryGetComponent<TackStress>(out var ts)) ts = truck.gameObject.AddComponent<TackStress>(); ts.Forget(); }
+            return true;
+        }
         /// <summary>A build on the garage dolly: it rolls on the dolly's castors until it has its own two axles and four wheels.</summary>
         public static bool HasDolly(Blueprint bp) => bp.parts.Exists(p => PartIds.IsDolly(p.part));
 

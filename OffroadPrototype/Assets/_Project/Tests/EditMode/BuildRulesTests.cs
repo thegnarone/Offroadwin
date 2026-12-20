@@ -110,6 +110,19 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void ABeamCanStartAboveTheRails()
+        {
+            var bp = Blueprints.Stand();
+            var look = new Ray(new Vector3(0.3f, 3f, 0.2f), Vector3.down);
+            Assert.That(BuildRules.BeamPoint(bp, look, null, Room, out var low), Is.True);
+            Assert.That(low.y, Is.EqualTo(Y).Within(1e-4f));
+            Assert.That(BuildRules.BeamPoint(bp, look, null, Room, 0.5f, out var high), Is.True);
+            Assert.That(high.y, Is.EqualTo(Y + 0.5f).Within(1e-4f));
+            Assert.That(BuildRules.BeamPoint(bp, look, null, Room, 9f, out var top), Is.True);
+            Assert.That(top.y, Is.LessThanOrEqualTo(Room.top + 1e-4f), "no higher than the stand has room");
+        }
+
+        [Test]
         public void HeavyPartsTakeTwoPeopleOrAHoist()
         {
             var heavy = PartCatalog.All.FirstOrDefault(s => BuildRules.Goes(s) && s.kind == PartKind.Engine && s.massKg > BuildRules.OneManKg);

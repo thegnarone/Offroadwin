@@ -42,6 +42,8 @@ namespace Offroad.Salvage
         Vector3? beamStart;
         PickupTruck beamOn;
         Vector3 beamAt; bool beamSeen; string beamWhy;
+        /// <summary>How far above rail height a beam starts when it starts in open air (scroll), and the scroll not yet used.</summary>
+        float beamRaise, raiseScroll;
 
         GameObject partGhost, beamGhost, twinGhost, startDot, inHand; string partGhostId;
 
@@ -213,7 +215,7 @@ namespace Offroad.Salvage
             if (near != beamOn) { beamOn = near; beamStart = null; }
             if (near == null) return;
             var bp = BlueprintOf(near);
-            if (bp == null || !BuildRules.BeamPoint(bp, LocalLook(cam, near), beamStart, LiveBuild.Limits, out beamAt)) return;
+            if (bp == null || !BuildRules.BeamPoint(bp, LocalLook(cam, near), beamStart, LiveBuild.Limits, beamRaise, out beamAt)) return;
             if (!Reachable(me, cam, near.transform.TransformPoint(beamAt), beamStart.HasValue ? 5f : 4f)) return;
             beamSeen = true;
             beamWhy = LiveBuild.Busy(near);
@@ -390,6 +392,13 @@ namespace Offroad.Salvage
         void BeamUpdate(OnFootPlayer me, InputReader input, bool press, bool second)
         {
             if (input.TurnPressed) { beamSize = (beamSize + 1) % TubeSizes.All.Length; Sfx.At("clink", me.transform.position + Vector3.up, 0.3f, 1.2f, 2f); }
+            if (!beamStart.HasValue && input.Zoom != 0f)
+            {
+                // Scroll: raise or lower where a beam starts in open air, 5 cm a notch.
+                raiseScroll += input.Zoom;
+                int notches = (int)raiseScroll; raiseScroll -= notches;
+                if (notches != 0) { beamRaise = Mathf.Clamp(beamRaise + notches * 0.05f, 0f, LiveBuild.Limits.top - BuildRules.RailY); Sfx.At("clink", me.transform.position + Vector3.up, 0.2f, 1.6f, 2f); }
+            }
             if (input.FillMaterialPressed) { beamMirror = !beamMirror; Notice.Show(beamMirror ? "Both sides: what you put on one side goes on the other too" : "One side only"); }
             if (second) { if (beamStart.HasValue) beamStart = null; else { PutBeamAway(); return; } }
             if (Vector3.Distance(me.transform.position, LiveBuild.Rack) > 22f) { PutBeamAway(); Notice.Show("You put the length back on the rack"); return; }
@@ -524,7 +533,7 @@ namespace Offroad.Salvage
             if (Beaming)
             {
                 string size = TubeSizes.Names[beamSize]; var mat = TubeSizes.MatOf(TubeSizes.All[beamSize]);
-                string keys = $"{turnKey}  size ({size}).   {InputReader.Button("G", "D-pad right", "G")}  both sides {(beamMirror ? "on" : "off")}.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}";
+                string keys = $"{turnKey}  size ({size}).   {InputReader.Button("G", "D-pad right", "G")}  both sides {(beamMirror ? "on" : "off")}.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}" + (beamStart.HasValue ? "" : $".   {LiftHint}  start height {(beamRaise > 0f ? $"+{beamRaise:0.00} m" : "on the rails")}");
                 if (beamOn != null && cam != null && Event.current.type == EventType.Repaint)
                 {
                     var bp = BlueprintOf(beamOn);

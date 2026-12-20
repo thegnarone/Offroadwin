@@ -114,8 +114,11 @@ namespace Offroad.Building
             if (why != null) return false;
             var bp = GarageBuilder.LoadBlueprint(t);
             bool rolled = VehicleFactory.RunsOnDolly(bp);
+            var before = GarageBuilder.LoadBlueprint(t);   // (its own copy: Do changes bp)
             if (!BuildRules.Do(bp, op, Limits, out why, out off)) return false;
             Vector3 pos = t.Body.position; Quaternion rot = t.Body.rotation;
+            // Only beams changed: just those are made again, and the rest (a hooked winch rope too) is left alone.
+            if (VehicleFactory.Patch(t, before, bp)) { GarageBuilder.TellChanged(t); Debug.Log($"[Build] {t.name}: {op.kind} patched ({bp.parts.Count} parts, {BuildRules.Tacked(bp)} tacked)"); return true; }
             if (!VehicleFactory.Rebuild(t, bp)) { why = "That won't hold together"; off = null; return false; }
             if (!t.Body.isKinematic)
             {

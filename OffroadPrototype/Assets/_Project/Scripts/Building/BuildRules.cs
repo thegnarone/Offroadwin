@@ -300,7 +300,10 @@ namespace Offroad.Building
         /// else in the air. With a start, the end is measured in whichever flat or upright plane you look at most squarely,
         /// and turns in steps of 15 degrees.
         /// </summary>
-        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, BuildLimits lim, out Vector3 at)
+        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, BuildLimits lim, out Vector3 at) => BeamPoint(bp, look, start, lim, 0f, out at);
+
+        /// <summary>The same, with the jig's flat grid (where a beam starts in open air) raised this far above rail height.</summary>
+        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, BuildLimits lim, float raise, out Vector3 at)
         {
             at = default;
             float best = 0.13f; bool found = false;
@@ -326,9 +329,10 @@ namespace Offroad.Building
             if (!start.HasValue)
             {
                 // On the jig: a flat grid at rail height.
-                if (!OnPlane(look, Vector3.up * RailY, Vector3.up, out var flat)) return false;
+                float level = Mathf.Clamp(RailY + raise, RailY, lim.top);
+                if (!OnPlane(look, Vector3.up * level, Vector3.up, out var flat)) return false;
                 if (Mathf.Abs(flat.x) > lim.halfWide + 0.2f || Mathf.Abs(flat.z) > lim.halfLong + 0.2f) return false;
-                at = lim.Keep(new Vector3(Snap(flat.x, Grid), RailY, Snap(flat.z, Grid)));
+                at = lim.Keep(new Vector3(Snap(flat.x, Grid), level, Snap(flat.z, Grid)));
                 return true;
             }
             Vector3 a = start.Value, dir = look.direction;
