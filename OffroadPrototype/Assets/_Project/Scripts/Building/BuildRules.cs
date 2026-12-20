@@ -14,9 +14,10 @@ namespace Offroad.Building
         /// <summary>
         /// Add: bolt a part on. TakeOff: take one off. Beam: tack a length of steel or timber on. Weld: weld every tacked
         /// piece for good. Move: drag the joint at part.position to part.end (every beam ending there follows). Whole: put
-        /// the build back exactly as it was in `whole` (undo and redo on the drawing screen).
+        /// the build back exactly as it was in `whole` (undo and redo on the drawing screen). Fix: mend broken joints that
+        /// can be mended where you are (timber, bolts). Weld and Fix with `spot` do only the joints near part.position.
         /// </summary>
-        public enum Kind { Add, TakeOff, Beam, Weld, Move, Whole }
+        public enum Kind { Add, TakeOff, Beam, Weld, Move, Whole, Fix, Bolt }
         public Kind kind;
         /// <summary>The part going on, the beam, or the one coming off (found by what and where it is, as numbering shifts).</summary>
         public PartPlacement part;
@@ -24,6 +25,8 @@ namespace Offroad.Building
         public bool mirrored;
         /// <summary>You have a hoist, or a friend beside you to lift with.</summary>
         public bool help;
+        /// <summary>Weld or Fix: only the joints near part.position (and its twin, mirrored), not all of them.</summary>
+        public bool spot;
         /// <summary>Asked from the drawing screen, so it may be up on the lift.</summary>
         public bool board;
         /// <summary>For Whole: the build as it should be, as JSON.</summary>
@@ -70,11 +73,17 @@ namespace Offroad.Building
 
         // ------------------------------------------------------------------ what fits
 
-        /// <summary>The things you can bolt to a drawn machine.</summary>
-        public static bool Goes(PartSpec s) => s != null && !PartIds.IsDolly(s.id) &&
-            (s.kind == PartKind.Axle || s.kind == PartKind.Wheel || s.kind == PartKind.Springs || OnATube(s.kind)) && s.id != PartIds.TrailerAxle && s.id != PartIds.TrailerDeck;
+        /// <summary>How this part goes on a drawn machine (see MountRules), or null if it doesn't.</summary>
+        public static MountRule RuleOf(PartSpec s) => s == null || PartIds.IsDolly(s.id) || s.id == PartIds.TrailerAxle || s.id == PartIds.TrailerDeck ? null : MountRules.For(s.kind);
+        public static MountRule RuleOf(PartPlacement p) => p.IsTube ? null : RuleOf(PartCatalog.Get(p.part));
 
-        static bool OnATube(PartKind k) => k == PartKind.Seat || k == PartKind.Engine || k == PartKind.Winch || k == PartKind.Plate || k == PartKind.Tank;
+        /// <summary>The things you can bolt to a drawn machine.</summary>
+        public static bool Goes(PartSpec s) => RuleOf(s) != null;
+
+        static bool OnATube(PartSpec s) => RuleOf(s)?.mount == Mount.OnBeam;
+
+        /// <summary>The pieces on a build that go on this way (every axle, say).</summary>
+        public static IEnumerable<PartPlacement> Mounted(Blueprint bp, Mount m) => bp.parts.Where(p => RuleOf(p)?.mount == m);
 
         /// <summary>The rails an axle here would clamp to.</summary>
         public static List<Vector3> Rails(Blueprint bp, float z)
@@ -96,9 +105,11 @@ namespace Offroad.Building
         public static bool AxleFits(Blueprint bp, float z, out string why, out List<Vector3> clamps)
         {
             clamps = Rails(bp, z);
+            int most = MountRules.For(PartKind.Axle)?.most ?? 2;
+            var axles = Mounted(bp, Mount.Rails).ToList();
             why = !BothSides(clamps) ? "An axle clamps to a rail on each side: it needs two rails running front to back"
-                : Own(bp, PartKind.Axle).Count() >= 2 ? "It already has two axles"
-                : Own(bp, PartKind.Axle).Any(a => Mathf.Abs(a.position.z - z) < 1f) ? "Too close to the other axle: keep them at least 1 m apart"
+                : most > 0 && axles.Count >= most ? $"It already has {MountRules.For(PartKind.Axle)?.plain ?? "two axles"}"
+                : axles.Any(a => Mathf.Abs(a.position.z - z) < 1f) ? "Too close to the other axle: keep them at least 1 m apart"
                 : null;
             return why == null;
         }
@@ -107,43 +118,49 @@ namespace Offroad.Building
         public static List<Vector3> FreeHubs(Blueprint bp)
         {
             var hubs = new List<Vector3>();
-            foreach (var a in Own(bp, PartKind.Axle))
+            var wheels = Mounted(bp, Mount.Hub).ToList();
+            foreach (var a in Mounted(bp, Mount.Rails))
             {
                 float half = (PartCatalog.Get(a.part)?.axle?.track ?? 1.3f) * 0.5f;
                 foreach (float s in new[] { -1f, 1f })
                 {
                     var hub = new Vector3(s * half, 0f, a.position.z);
-                    if (!Own(bp, PartKind.Wheel).Any(w => (w.position - hub).sqrMagnitude < 0.01f)) hubs.Add(hub);
+                    if (!wheels.Any(w => (w.position - hub).sqrMagnitude < 0.01f)) hubs.Add(hub);
                 }
             }
             return hubs;
         }
 
-        static string Plain(PartKind k) => k == PartKind.Seat ? "a seat" : k == PartKind.Winch ? "a winch" : k == PartKind.Plate ? "a bed" : k == PartKind.Tank ? "four tanks" : "an engine";
 
+        static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
         /// <summary>Whether this part can go exactly here.</summary>
-        public static bool Fits(Blueprint bp, string partId, Vector3 at, bool help, out string why)
+        public static bool Fits(Blueprint bp, string partId, Vector3 at, bool help, out string why) => Fits(bp, partId, at, 0, help, out why);
+
+        /// <summary>The same, turned this many quarter turns about the vertical (only parts that bolt to a beam turn).</summary>
+        public static bool Fits(Blueprint bp, string partId, Vector3 at, int quarters, bool help, out string why)
         {
             var s = PartCatalog.Get(partId);
+            var rule = RuleOf(s);
             why = null;
-            if (!Goes(s)) { why = "That doesn't go on this"; return false; }
+            if (rule == null) { why = "That doesn't go on this"; return false; }
             if (s.massKg > OneManKg && !help) { why = $"{s.massKg:0} kg: that takes two people, or a hoist"; return false; }
-            switch (s.kind)
+            int have = Own(bp, s.kind).Count();
+            switch (rule.mount)
             {
-                case PartKind.Axle: return AxleFits(bp, at.z, out why, out _);
-                case PartKind.Wheel:
-                    if (!FreeHubs(bp).Any(h => (h - at).sqrMagnitude < 0.01f)) why = "Wheels go on axle ends";
+                case Mount.Rails: return AxleFits(bp, at.z, out why, out _);
+                case Mount.Hub:
+                    if (!FreeHubs(bp).Any(h => (h - at).sqrMagnitude < 0.01f)) why = $"{Cap(rule.called)} go on axle ends";
                     break;
-                case PartKind.Springs:
-                    if (!Own(bp, PartKind.Axle).Any(a => Mathf.Abs(a.position.z - at.z) < 0.05f)) why = "Springs go on an axle";
-                    else if (Own(bp, PartKind.Springs).Any(x => Mathf.Abs(x.position.z - at.z) < 0.3f)) why = "That axle has springs already";
+                case Mount.OnAxle:
+                    if (!Mounted(bp, Mount.Rails).Any(a => Mathf.Abs(a.position.z - at.z) < 0.05f)) why = $"{Cap(rule.called)} go on an axle";
+                    else if (Own(bp, s.kind).Any(x => Mathf.Abs(x.position.z - at.z) < 0.3f)) why = $"That axle has {rule.called} already";
                     break;
-                default:
-                    int n = Own(bp, s.kind).Count();
-                    if (n >= (s.kind == PartKind.Tank ? 4 : 1)) why = $"It has {Plain(s.kind)} already";
-                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at))) why = "It bolts onto a beam";
+                case Mount.OnBeam:
+                    if (rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
+                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, quarters))) why = "It bolts onto a beam";
                     break;
             }
+            if (why == null && rule.mount != Mount.OnBeam && rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
             return why == null;
         }
 
@@ -161,12 +178,19 @@ namespace Offroad.Building
         /// A part of this kind put here rests on this beam: its foot is on it, or (for something wide, like a bed lying
         /// across two rails) the beam runs under it just below its foot.
         /// </summary>
-        static bool Rests(PartSpec s, PartPlacement beam, Vector3 at)
+        public static bool RestsOn(PartSpec s, PartPlacement beam, Vector3 at, int quarters = 0) => Rests(s, beam, at, quarters);
+
+        /// <summary>Quarter turns about the vertical in a placement's turn (0 to 3).</summary>
+        public static int Quarters(Vector3 turn) => ((Mathf.RoundToInt(turn.y / 90f) % 4) + 4) % 4;
+        static bool Rests(PartSpec s, PartPlacement beam, Vector3 at, int quarters = 0)
         {
             if (SitsOn(beam, at)) return true;
             if (s == null) return false;
-            float hx = s.massSize.x * 0.5f + 0.03f, hz = s.massSize.z * 0.5f + 0.03f;
-            Vector3 c = at + new Vector3(s.massCenter.x, 0f, s.massCenter.z);
+            // Its footprint, turned with it: a quarter turn swaps its width and length.
+            Quaternion turn = Quaternion.Euler(0f, quarters * 90f, 0f);
+            Vector3 size = turn * s.massSize, mc = turn * s.massCenter;
+            float hx = Mathf.Abs(size.x) * 0.5f + 0.03f, hz = Mathf.Abs(size.z) * 0.5f + 0.03f;
+            Vector3 c = at + new Vector3(mc.x, 0f, mc.z);
             int n = Mathf.Clamp(Mathf.CeilToInt(beam.Length / 0.05f), 2, 80);
             for (int i = 0; i <= n; i++)
             {
@@ -195,20 +219,22 @@ namespace Offroad.Building
         /// The place this part would go for somebody looking along `look`. False if they aren't looking at anywhere for it;
         /// true with a reason if they are but it won't go.
         /// </summary>
-        public static bool Spot(Blueprint bp, string partId, Ray look, bool help, out Vector3 at, out string why)
+        public static bool Spot(Blueprint bp, string partId, Ray look, bool help, out Vector3 at, out string why) => Spot(bp, partId, look, 0, help, out at, out why);
+        public static bool Spot(Blueprint bp, string partId, Ray look, int quarters, bool help, out Vector3 at, out string why)
         {
             at = default; why = null;
             var s = PartCatalog.Get(partId);
-            if (!Goes(s)) return false;
+            var rule = RuleOf(s);
+            if (rule == null) return false;
             float best = float.MaxValue;
-            if (s.kind == PartKind.Wheel)
+            if (rule.mount == Mount.Hub)
             {
                 foreach (var h in FreeHubs(bp)) { float d = Off(look, h + Vector3.up * 0.3f); if (d < 0.6f && d < best) { best = d; at = h; } }
                 if (best == float.MaxValue) return false;
             }
-            else if (s.kind == PartKind.Springs)
+            else if (rule.mount == Mount.OnAxle)
             {
-                foreach (var a in Own(bp, PartKind.Axle)) { float d = Along(look, a.position + new Vector3(-0.6f, 0.3f, 0f), a.position + new Vector3(0.6f, 0.3f, 0f), out _); if (d < 0.5f && d < best) { best = d; at = new Vector3(0f, 0f, a.position.z); } }
+                foreach (var a in Mounted(bp, Mount.Rails)) { float d = Along(look, a.position + new Vector3(-0.6f, 0.3f, 0f), a.position + new Vector3(0.6f, 0.3f, 0f), out _); if (d < 0.5f && d < best) { best = d; at = new Vector3(0f, 0f, a.position.z); } }
                 if (best == float.MaxValue) return false;
             }
             else
@@ -221,7 +247,7 @@ namespace Offroad.Building
                     if (d < 0.45f && d < best) { best = d; at = q; lift = p.Diameter * 0.5f; }
                 }
                 if (best == float.MaxValue) return false;
-                if (s.kind == PartKind.Axle)
+                if (rule.mount == Mount.Rails)
                 {
                     float z = Snap(at.z, 0.05f);
                     foreach (var p in bp.parts) if (p.IsTube) foreach (float e in new[] { p.position.z, p.end.z }) if (Mathf.Abs(e - at.z) < 0.08f) z = e;
@@ -234,7 +260,7 @@ namespace Offroad.Building
                     at.z = Snap(at.z, 0.05f);
                 }
             }
-            Fits(bp, partId, at, help, out why);
+            Fits(bp, partId, at, quarters, help, out why);
             return true;
         }
 
@@ -251,7 +277,8 @@ namespace Offroad.Building
                 {
                     var s = PartCatalog.Get(p.part);
                     if (s == null || s.kind == PartKind.Driveshaft) continue;
-                    Vector3 c = p.position + (s.kind == PartKind.Wheel || s.kind == PartKind.Axle || s.kind == PartKind.Springs ? Vector3.up * 0.3f : s.massCenter);
+                    var m = RuleOf(s)?.mount;
+                    Vector3 c = p.position + (m == Mount.Hub || m == Mount.Rails || m == Mount.OnAxle ? Vector3.up * 0.3f : s.massCenter);
                     d = Off(look, c) / 0.28f;
                 }
                 if (d < score) { score = d; best = p; }
@@ -390,29 +417,33 @@ namespace Offroad.Building
         /// <summary>What has to come off first, or null.</summary>
         public static string HeldBy(Blueprint bp, PartPlacement p)
         {
-            var s = PartCatalog.Get(p.part);
-            if (s == null) return null;
-            if (s.kind == PartKind.Axle)
-                return Own(bp, PartKind.Wheel).Any(w => Mathf.Abs(w.position.z - p.position.z) < 0.1f) ? "Its wheels come off first"
-                     : Own(bp, PartKind.Springs).Any(x => Mathf.Abs(x.position.z - p.position.z) < 0.1f) ? "Its springs come off first" : null;
+            var rule = RuleOf(p);
+            if (rule != null)
+            {
+                // What it carries sits on the same axle line (wheels and springs on an axle).
+                foreach (var k in rule.carries)
+                    if (Own(bp, k).Any(x => Mathf.Abs(x.position.z - p.position.z) < 0.1f)) return $"Its {MountRules.For(k)?.called ?? "parts"} come off first";
+                return null;
+            }
             if (!p.IsTube) return null;
             var rest = new Blueprint { parts = bp.parts.Where(x => !Same(x, p)).ToList() };
-            foreach (var a in Own(bp, PartKind.Axle)) if (BothSides(Rails(bp, a.position.z)) && !BothSides(Rails(rest, a.position.z))) return "An axle hangs on this one";
+            foreach (var a in Mounted(bp, Mount.Rails)) if (BothSides(Rails(bp, a.position.z)) && !BothSides(Rails(rest, a.position.z))) return "An axle hangs on this one";
             foreach (var x in rest.parts)
             {
                 var xs = PartCatalog.Get(x.part);
-                if (xs == null || x.IsTube || !OnATube(xs.kind) || !Rests(xs, p, x.position)) continue;
-                if (!rest.parts.Any(t => t.IsTube && Rests(xs, t, x.position))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
+                if (x.IsTube || !OnATube(xs) || !Rests(xs, p, x.position, Quarters(x.turn))) continue;
+                if (!rest.parts.Any(t => t.IsTube && Rests(xs, t, x.position, Quarters(x.turn)))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
             }
             return null;
         }
 
-        /// <summary>Beams nothing hangs on: these are what shakes loose if they're only tacked.</summary>
-        public static bool Spare(Blueprint bp, PartPlacement p) => p.IsTube && !p.welded && HeldBy(bp, p) == null;
-
-        /// <summary>Beams and parts not fixed for good yet.</summary>
-        public static int Tacked(Blueprint bp) => bp.parts.Count(p => !p.welded && Counts(p));
+        /// <summary>Joints the welder can do: steel only tacked, or broken.</summary>
+        public static int Tacked(Blueprint bp) => bp.joints.Count(j => Joinery.Weldable(bp, j));
         static bool Counts(PartPlacement p) => !PartIds.IsDolly(p.part) && p.part != PartIds.Driveshaft;
+
+        /// <summary>The joints a spot op means: those near its point (and the twin point, mirrored), or all of them.</summary>
+        static IEnumerable<BuildJoint> Meant(Blueprint bp, BuildOp op) => !op.spot ? bp.joints : bp.joints.Where(j =>
+            (j.at - op.part.position).sqrMagnitude < 0.35f * 0.35f || op.mirrored && (j.at - Mirror(op.part.position)).sqrMagnitude < 0.35f * 0.35f);
 
         // ------------------------------------------------------------------ doing it
 
@@ -423,8 +454,11 @@ namespace Offroad.Building
         public static string Tidy(Blueprint bp)
         {
             string say = null;
+            bp.Stamp();
+            Joinery.Rejoin(bp);
             bool complete = VehicleFactory.OwnGearComplete(bp), dolly = VehicleFactory.HasDolly(bp);
-            if (complete && dolly) { bp.parts.RemoveAll(p => PartIds.IsDolly(p.part)); say = "Off the dolly: it stands on its own wheels now"; }
+            // Off the dolly once its own wheels are on, and every piece is joined to the rest (the jig holds up the others).
+            if (complete && dolly && Joinery.Loose(bp).Count == 0) { bp.parts.RemoveAll(p => PartIds.IsDolly(p.part)); say = "Off the dolly: it stands on its own wheels now"; }
             else if (!complete && !dolly) foreach (var p in Blueprints.Stand().parts) if (PartIds.IsDolly(p.part)) bp.parts.Add(p);
             bool engine = Own(bp, PartKind.Engine).Any(), shaft = bp.parts.Any(p => p.part == PartIds.Driveshaft);
             if (engine && !shaft) bp.parts.Add(new PartPlacement(PartIds.Driveshaft, Vector3.zero, 1f));
@@ -443,7 +477,7 @@ namespace Offroad.Building
             switch (op.kind)
             {
                 case BuildOp.Kind.Add:
-                    if (!Fits(bp, p.part, p.position, op.help, out why)) return false;
+                    if (!Fits(bp, p.part, p.position, Quarters(p.turn), op.help, out why)) return false;
                     bp.parts.Add(new PartPlacement(p.part, p.position, p.condition) { turn = p.turn });
                     break;
                 case BuildOp.Kind.Beam:
@@ -465,9 +499,26 @@ namespace Offroad.Building
                     bp.parts.Remove(off);
                     break;
                 case BuildOp.Kind.Weld:
-                    if (Tacked(bp) == 0) { why = "Nothing to weld"; return false; }
-                    foreach (var x in bp.parts) if (Counts(x)) x.welded = true;
+                {
+                    var those = Meant(bp, op).Where(j => Joinery.Weldable(bp, j)).ToList();
+                    if (those.Count == 0) { why = op.spot ? "No steel joint to weld there" : "Nothing to weld"; return false; }
+                    foreach (var j in those) j.kind = JointKind.Weld;
                     break;
+                }
+                case BuildOp.Kind.Fix:
+                {
+                    var those = Meant(bp, op).Where(j => Joinery.FieldFix(bp, j)).ToList();
+                    if (those.Count == 0) { why = Meant(bp, op).Any(j => j.kind == JointKind.Broken) ? "That one needs the welder: back to the shop" : "Nothing's broken"; return false; }
+                    foreach (var j in those) j.kind = JointKind.Bolt;   // timber: a board nailed over it; steel: a new bolt
+                    break;
+                }
+                case BuildOp.Kind.Bolt:
+                {
+                    var those = Meant(bp, op).Where(j => Joinery.Boltable(bp, j)).ToList();
+                    if (those.Count == 0) { why = "No tacked steel joint there to bolt"; return false; }
+                    foreach (var j in those) j.kind = JointKind.Bolt;
+                    break;
+                }
                 case BuildOp.Kind.Move:
                 {
                     why = WhyNotMove(bp, p.position, p.end, op.mirrored, lim, out _, out _);
@@ -482,6 +533,8 @@ namespace Offroad.Building
                     if (was == null || was.parts == null) { why = "That isn't a build"; return false; }
                     bp.parts = was.parts;
                     bp.displayName = was.displayName;
+                    bp.joints = was.joints;
+                    bp.nextId = Mathf.Max(bp.nextId, was.nextId);   // numbers are never reused while the build lives
                     break;
                 }
             }

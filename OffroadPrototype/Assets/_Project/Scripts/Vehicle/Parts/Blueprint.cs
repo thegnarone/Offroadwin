@@ -50,6 +50,27 @@ namespace Offroad.Vehicle.Parts
     }
 
     /// <summary>
+    /// How two pieces of a build are held together. Bolt: bolted or clamped (parts always, and timber, which can't be
+    /// welded). Tack: steel spot-welded just enough to hold while you try things, weak in a hard knock. Weld: welded all
+    /// round, strong, and cutting it out wastes metal. Broken: it let go (a knock was too much): fix it to make it hold again.
+    /// </summary>
+    public enum JointKind { Bolt, Tack, Weld, Broken }
+
+    /// <summary>Where two pieces meet (by their numbers), and how they're held.</summary>
+    [Serializable]
+    public class BuildJoint
+    {
+        public int a, b;
+        public Vector3 at;
+        public JointKind kind;
+        /// <summary>What it was before it broke (a broken bolt takes a new bolt; a broken tack or weld, the welder).</summary>
+        public JointKind was;
+        public bool Holds => kind != JointKind.Broken;
+        public bool Has(int id) => a == id || b == id;
+        public int Other(int id) => a == id ? b : a;
+    }
+
+    /// <summary>
     /// A vehicle as a list of parts. Small and plain on purpose: it saves to a few hundred bytes of JSON,
     /// so it can be stored, shared with friends and sent to the other players when a machine spawns.
     /// The same blueprint and seed build the same vehicle on every PC.
@@ -59,9 +80,10 @@ namespace Offroad.Vehicle.Parts
     {
         /// <summary>
         /// How blueprints are written now. 0: saves from before there was a number (no part ids, material by size).
-        /// 2: every part numbered, beams say what they're made of. Old ones are brought up to date as they load.
+        /// 2: every part numbered, beams say what they're made of. 3: drawn builds list their joints. Old ones are
+        /// brought up to date as they load.
         /// </summary>
-        public const int Current = 2;
+        public const int Current = 3;
         public int version;
         /// <summary>The number the next new part gets.</summary>
         public int nextId = 1;
@@ -71,6 +93,8 @@ namespace Offroad.Vehicle.Parts
         /// <summary>Old trucks roll their parts' wear between these, when a placement doesn't fix it.</summary>
         public float wornMin = 0.45f, wornMax = 0.85f;
         public List<PartPlacement> parts = new List<PartPlacement>();
+        /// <summary>Where the pieces of a drawn build meet, and how each is held (see Offroad.Building.Joinery). Empty for factory trucks.</summary>
+        public List<BuildJoint> joints = new List<BuildJoint>();
 
         public Blueprint Add(string part, Vector3 position, float condition = -1f)
         {
@@ -85,6 +109,7 @@ namespace Offroad.Vehicle.Parts
         public Blueprint Stamp()
         {
             parts ??= new List<PartPlacement>();
+            joints ??= new List<BuildJoint>();
             int top = 0;
             foreach (var p in parts) if (p != null && p.id > top) top = p.id;
             if (nextId <= top) nextId = top + 1;
@@ -95,6 +120,7 @@ namespace Offroad.Vehicle.Parts
                 if (p.id <= 0 || !seen.Add(p.id)) { p.id = nextId++; seen.Add(p.id); }
                 if (p.IsTube && string.IsNullOrEmpty(p.material)) p.material = TubeSizes.IsWood(p.Diameter) ? TubeSizes.Timber : TubeSizes.Steel;
             }
+            if (version < 3 && joints.Count == 0) Offroad.Building.Joinery.Rejoin(this);   // saved before joints were kept: work them out
             version = Current;
             return this;
         }

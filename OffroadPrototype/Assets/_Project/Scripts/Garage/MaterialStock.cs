@@ -58,18 +58,10 @@ namespace Offroad.Garage
             if (s.made != null) return s.made;
             if (s.id == PartIds.PlankBed || s.id == PartIds.WheelWood) return new[] { (MatKind.Timber, 0.92f), (MatKind.Steel, 0.08f) };
             if (s.id == PartIds.Counterweight) return new[] { (MatKind.Rock, 0.9f), (MatKind.Steel, 0.1f) };
-            switch (s.kind)
-            {
-                case PartKind.Wheel: return new[] { (MatKind.Rubber, 0.5f), (MatKind.Steel, 0.5f) };
-                case PartKind.Engine: return new[] { (MatKind.Steel, 0.65f), (MatKind.Aluminium, 0.2f), (MatKind.Copper, 0.1f), (MatKind.Plastic, 0.05f) };
-                case PartKind.Winch: return new[] { (MatKind.Steel, 0.75f), (MatKind.Copper, 0.2f), (MatKind.Plastic, 0.05f) };
-                case PartKind.Seat: return new[] { (MatKind.Steel, 0.4f), (MatKind.Plastic, 0.4f), (MatKind.Rubber, 0.2f) };
-                case PartKind.Skin: return new[] { (MatKind.Steel, 0.85f), (MatKind.Plastic, 0.15f) };
-                case PartKind.Plate: return s.id == PartIds.TrailerDeck ? new[] { (MatKind.Logs, 0.8f), (MatKind.Steel, 0.2f) } : new[] { (MatKind.Steel, 1f) };
-                case PartKind.Tank: return new[] { (MatKind.Steel, 1f) };
-                case PartKind.Springs: return new[] { (MatKind.Steel, 0.9f), (MatKind.Rubber, 0.1f) };
-                default: return new[] { (MatKind.Steel, 1f) };
-            }
+            if (s.id == PartIds.TrailerDeck) return new[] { (MatKind.Logs, 0.8f), (MatKind.Steel, 0.2f) };
+            if (s.kind == PartKind.Skin) return new[] { (MatKind.Steel, 0.85f), (MatKind.Plastic, 0.15f) };
+            // Anything that bolts onto a build says so in its mount rule.
+            return Offroad.Building.MountRules.For(s.kind)?.madeOf ?? new[] { (MatKind.Steel, 1f) };
         }
 
         /// <summary>How much of a part's weight comes back: 50% from junk up to 90% from one like new.</summary>

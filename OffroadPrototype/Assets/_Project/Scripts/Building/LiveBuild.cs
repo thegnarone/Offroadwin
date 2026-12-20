@@ -223,9 +223,10 @@ namespace Offroad.Building
             spark = UnityEngine.Random.Range(0.06f, 0.2f);
             var t = ToWeld(out _);
             if (t == null) return;
-            var beams = t.GetComponent<VehicleAssembly>().Blueprint.parts.FindAll(p => p.IsTube && !p.welded);
+            var bp = t.GetComponent<VehicleAssembly>().Peek;
+            var joins = bp.joints.FindAll(j => Joinery.Weldable(bp, j));
             Vector3 at = V(0f, BuildRules.RailY, 0f);
-            if (beams.Count > 0) { var b = beams[UnityEngine.Random.Range(0, beams.Count)]; at = UnityEngine.Random.value < 0.5f ? b.position : b.end; }
+            if (joins.Count > 0) at = joins[UnityEngine.Random.Range(0, joins.Count)].at;
             at = t.transform.TransformPoint(at);
             JoinFx.Sparks(at, Vector3.up, 9, UnityEngine.Random.Range(1, 99999));
             Sfx.At("clink", at, 0.35f, UnityEngine.Random.Range(1.5f, 2.1f), 4f);

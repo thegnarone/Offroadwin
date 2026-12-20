@@ -166,16 +166,17 @@ namespace Offroad.Tests
                 hands.Carrying.Consume(); yield return null; yield return null;
                 yield return Bolt(PartIds.MicroWheel, wheel.position, Mathf.Sign(wheel.position.x), wheel.position + Vector3.up * 0.3f);
 
-                // ---- a knock shakes a spare bar off, but nothing that holds something up ----
+                // ---- a hard knock breaks the joint working hardest, but never the running gear or a bolt-on part ----
                 var stress = t.GetComponent<TackStress>();
-                int beams = Tubes;
-                int spare = Bp.parts.Count(p => BuildRules.Spare(Bp, p));
-                Debug.Log($"[Live] {spare} of {beams} beams would shake off");
+                int beams = Tubes, gear = Bp.parts.Count(p => !p.IsTube && !PartIds.IsDolly(p.part));
                 Assert.That((t.transform.position - new Vector3(814.6f, t.transform.position.y, 541f)).magnitude, Is.LessThan(0.12f), "fitting parts doesn't shove it about");
-                Assert.That(spare, Is.EqualTo(1), "only the front crossbar holds nothing");
-                Assert.That(stress.ShakeOff(), Is.True); yield return null;
-                Assert.That(Tubes, Is.EqualTo(beams - 1));
-                Assert.That(stress.ShakeOff(), Is.False, "nothing else comes off");
+                Assert.That(stress.ShakeOff(20f), Is.False, "a bump does nothing");
+                var worst = Joinery.Weakest(Bp, 150f);
+                Assert.That(worst, Is.Not.Null, "tacks give in a hard knock");
+                Debug.Log($"[Live] weakest at 150 m/s2: {Joinery.Called(worst.Value.joint.kind)} {worst.Value.joint.a}-{worst.Value.joint.b}, {worst.Value.kg:0.0} kg on {worst.Value.strength:0} N, {worst.Value.falls.Count} would fall");
+                Assert.That(stress.ShakeOff(150f), Is.True); yield return null;
+                Assert.That(Bp.joints.Any(j => j.kind == JointKind.Broken) || Tubes < beams, Is.True, "a joint broke");
+                Assert.That(Bp.parts.Count(p => !p.IsTube && !PartIds.IsDolly(p.part)), Is.EqualTo(gear), "running gear and parts stay");
                 foreach (var b in LoosePart.All.Where(l => l.IsBundle && (l.Centre - t.transform.position).magnitude < 4f).ToList()) b.Vanish();
 
                 // ---- the welder ----
@@ -185,7 +186,9 @@ namespace Offroad.Tests
                 yield return null; yield return null;
                 yield return ScrapBuildShot.Take(cam, "live_5_welder");
                 yield return Hold(4.6f);
-                Assert.That(BuildRules.Tacked(Bp), Is.EqualTo(0), "welded");
+                Assert.That(BuildRules.Tacked(Bp), Is.EqualTo(0), "welded, the broken joint too");
+                Assert.That(Bp.joints.Any(j => j.kind == JointKind.Broken), Is.False);
+                Assert.That(t.GetComponent<TackStress>().ShakeOff(150f), Is.False, "welded, the same knock breaks nothing");
                 yield return Fixed(0.6f);
                 Assert.That(Offroad.UI.FirstSteps.Instance.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Fuel), "next on the to-do list");
 

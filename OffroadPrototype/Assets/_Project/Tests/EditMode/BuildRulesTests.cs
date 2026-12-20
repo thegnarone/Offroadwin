@@ -93,6 +93,23 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void ATurnedPartsFootprintTurnsWithIt()
+        {
+            var bp = Frame();
+            var bed = PartCatalog.Get(PartIds.LogBed);
+            Assume.That(bed.massSize.x, Is.Not.EqualTo(bed.massSize.z).Within(0.05f), "a bed longer one way than the other");
+            // Find a spot between the crossbars where it reaches the rails one way round but not the other.
+            Vector3 at = new Vector3(0f, Y + 0.021f, -0.62f);
+            bool straight = BuildRules.Fits(bp, bed.id, at, 0, false, out _), turned = BuildRules.Fits(bp, bed.id, at, 1, false, out _);
+            Debug.Log($"[Turn] bed {bed.massSize}: straight {straight}, turned {turned}");
+            Assert.That(BuildRules.Quarters(new Vector3(0f, -90f, 0f)), Is.EqualTo(3));
+            Assert.That(BuildRules.Quarters(new Vector3(0f, 450f, 0f)), Is.EqualTo(1));
+            var op = Add(bed.id, at); op.part.turn = new Vector3(0f, 90f, 0f);
+            if (turned) { Must(bp, op); Assert.That(bp.parts.Last().turn.y, Is.EqualTo(90f), "kept on the build"); }
+            else Assert.That(BuildRules.Do(bp, op, Room, out _, out _), Is.False, "the rules check it turned");
+        }
+
+        [Test]
         public void HeavyPartsTakeTwoPeopleOrAHoist()
         {
             var heavy = PartCatalog.All.FirstOrDefault(s => BuildRules.Goes(s) && s.kind == PartKind.Engine && s.massKg > BuildRules.OneManKg);
@@ -145,14 +162,38 @@ namespace Offroad.Tests
         {
             var bp = Frame();
             string before = bp.ToJson();
-            Assert.That(BuildRules.Tacked(bp), Is.EqualTo(5));
+            Assert.That(BuildRules.Tacked(bp), Is.EqualTo(6), "a joint at each end of each crossbar");
             Must(bp, new BuildOp { kind = BuildOp.Kind.Weld });
             Assert.That(BuildRules.Tacked(bp), Is.EqualTo(0));
             Assert.That(BuildRules.Do(bp, new BuildOp { kind = BuildOp.Kind.Weld }, Room, out var why, out _), Is.False);
             Assert.That(why, Is.EqualTo("Nothing to weld"));
             Must(bp, new BuildOp { kind = BuildOp.Kind.Whole, whole = before });
-            Assert.That(BuildRules.Tacked(bp), Is.EqualTo(5), "back as it was: tacked");
+            Assert.That(BuildRules.Tacked(bp), Is.EqualTo(6), "back as it was: tacked");
             Assert.That(BuildRules.Do(bp, new BuildOp { kind = BuildOp.Kind.Whole, whole = "not a build" }, Room, out _, out _), Is.False);
+        }
+
+        [Test]
+        public void ANewKindOfPartIsOneLine()
+        {
+            // Tow hooks don't go on drawn machines... until one rule says they bolt to a beam, two at most.
+            var hook = PartCatalog.All.First(s => s.kind == PartKind.Hook);
+            var bp = Frame();
+            var at = new Vector3(0f, Y + 0.021f, 1.25f);
+            Assert.That(BuildRules.Goes(hook), Is.False);
+            MountRules.Set(PartKind.Hook, new MountRule { mount = Mount.OnBeam, most = 2, called = "hooks", plain = "two hooks", heading = "hooks", madeOf = new[] { (Offroad.Garage.MatKind.Copper, 1f) } });
+            try
+            {
+                Assert.That(BuildRules.Goes(hook), Is.True);
+                Must(bp, Add(hook.id, at));
+                Must(bp, Add(hook.id, at + Vector3.back * 2.5f));
+                Assert.That(BuildRules.Fits(bp, hook.id, new Vector3(0f, Y + 0.021f, 0f), false, out var why), Is.False);
+                Assert.That(why, Is.EqualTo("It has two hooks already"));
+                Assert.That(BuildRules.Fits(bp, hook.id, new Vector3(0f, 1.6f, 0f), false, out _), Is.False, "still has to sit on a beam");
+                Assert.That(Offroad.Garage.Scrap.MadeOf(hook)[0].mat, Is.EqualTo(Offroad.Garage.MatKind.Copper), "the grinder reads the same rule");
+                Assert.That(MountRules.Kinds.Last(), Is.EqualTo(PartKind.Hook), "and the drawing screen lists it");
+            }
+            finally { MountRules.Set(PartKind.Hook, null); }
+            Assert.That(BuildRules.Goes(hook), Is.False);
         }
 
         [Test]

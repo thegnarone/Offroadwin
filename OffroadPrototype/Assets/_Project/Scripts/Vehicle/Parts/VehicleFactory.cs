@@ -389,6 +389,8 @@ namespace Offroad.Vehicle.Parts
                 look.transform.localPosition = new Vector3(0f, -r, 0f);
                 return w;
             }
+            // Real wheels get the same tyre and rim as the loose one (tread, sidewall, nuts); the dolly's castors stay plain.
+            if (!PartIds.IsDolly(wspec.id)) { Looks.WheelLooks.Fit(pivot.transform, wspec, wpart.condition, outward); return w; }
             Prim(pivot.transform, "Tyre", PrimitiveType.Cylinder, Vector3.zero, new Vector3(r * 2f, width * 0.5f, r * 2f), PartMaterials.Rubber, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Rim", PrimitiveType.Cylinder, new Vector3(outward * 0.012f, 0, 0), new Vector3(r * 1.25f, width * 0.5f + 0.004f, r * 1.25f), PartMaterials.SteelWheel, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Cap", PrimitiveType.Cylinder, new Vector3(outward * 0.02f, 0, 0), new Vector3(r * 0.45f, width * 0.5f + 0.008f, r * 0.45f), PartMaterials.Metal, new Vector3(0, 0, 90f));

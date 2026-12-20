@@ -19,6 +19,7 @@ namespace Offroad.UI
     /// </summary>
     public class FirstSteps : MonoBehaviour
     {
+        /// <summary>Steel: get something to build a frame from (old planks first: a wooden frame is the quick start; steel comes after).</summary>
         public enum Step { Tools, Steel, Frame, Parts, Weld, Fuel, Drive, Done }
         public static FirstSteps Instance { get; private set; }
         public Step Now { get; private set; }
@@ -27,7 +28,7 @@ namespace Offroad.UI
         public Vector3? Where { get; private set; }
         string mark;
 
-        const float G = SandboxLayout.Base, SteelFirst = 25f;
+        const float G = SandboxLayout.Base, SteelFirst = 25f, TimberFirst = 24f;
         static readonly (PartKind kind, string id, int many, string name)[] Needs =
         {
             (PartKind.Axle, PartIds.MicroFrontAxle, 2, "axles"), (PartKind.Wheel, PartIds.MicroWheel, 4, "wheels"), (PartKind.Engine, PartIds.MicroEngine, 1, "engine"),
@@ -100,7 +101,7 @@ namespace Offroad.UI
             // The furthest thing that is done says where you are.
             Step s = Step.Tools;
             if (Hotbar.Has(Tool.Wrench)) s = Step.Steel;
-            if (s == Step.Steel && MaterialStock.Kg(MatKind.Steel) >= SteelFirst) s = Step.Frame;
+            if (s == Step.Steel && (MaterialStock.Kg(MatKind.Timber) >= TimberFirst || MaterialStock.Kg(MatKind.Steel) >= SteelFirst)) s = Step.Frame;
             if (beams > 0) s = Step.Frame;
             if (frame) s = Step.Parts;
             if (parts) s = Step.Weld;
@@ -120,12 +121,18 @@ namespace Offroad.UI
                     Say("Find some tools", $"Clear a way into the garage ({Use} picks things up) and open the toolbox on the bench", SandboxTown.Home(654.1f, G + 1.3f, 530.6f), "Toolbox");
                     break;
                 case Step.Steel:
-                    if (held != null) Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", held.IsBundle ? $"Put it on the rack in the garage ({Use}): that's it in your stock" : $"Throw it in the grinder ({Use}). It's old and slow, but it works", held.IsBundle ? rack : hopper, held.IsBundle ? "Rack" : "Grinder");
-                    else { var j = Nearest(me, IsSteelJunk); Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", $"{Use} picks up metal junk. Carry it to the old grinder by the garage and throw it in. The steel goes straight into your stock", j != null ? j.Centre : hopper, j != null ? j.Spec?.name : "Grinder"); }
+                {
+                    float wood = MaterialStock.Kg(MatKind.Timber);
+                    var planks = held != null ? null : Nearest(me, l => l.partId == Junk.Planks);
+                    if (held != null && held.partId == Junk.Planks) Say($"Timber for a wooden frame: {wood:0} of {TimberFirst:0} kg", $"Put the planks on the rack in the garage ({Use}): that's timber in your stock", rack, "Rack");
+                    else if (held != null) Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", held.IsBundle ? $"Put it on the rack in the garage ({Use}): that's it in your stock" : $"Throw it in the grinder ({Use}). It's old and slow, but it works", held.IsBundle ? rack : hopper, held.IsBundle ? "Rack" : "Grinder");
+                    else if (planks != null) Say($"Timber for a wooden frame: {wood:0} of {TimberFirst:0} kg", $"Start with wood: it's quick and you can mend it anywhere. {Use} picks up old planks; take them to the rack in the garage. Steel comes later", planks.Centre, "Old planks");
+                    else { var j = Nearest(me, IsSteelJunk); Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", $"No planks left about. {Use} picks up metal junk. Carry it to the old grinder by the garage and throw it in. The steel goes straight into your stock", j != null ? j.Centre : hopper, j != null ? j.Spec?.name : "Grinder"); }
                     break;
+                }
                 case Step.Frame:
                     bool low = steel < 8f && MaterialStock.Kg(MatKind.Timber) < 12f;
-                    if (low) { var j = held != null ? null : Nearest(me, IsSteelJunk); Say("Get steel for a frame, about 25 kg", "Metal junk in the grinder. Old planks on the rack give you timber, that works too", j != null ? j.Centre : hopper, j != null ? j.Spec?.name : "Grinder"); }
+                    if (low) { var pl = held != null ? null : Nearest(me, l => l.partId == Junk.Planks); var j = held != null || pl != null ? null : Nearest(me, IsSteelJunk); Say("Get material for a frame, about 24 kg", "Old planks on the rack give you timber. Or metal junk in the grinder for steel", pl != null ? pl.Centre : j != null ? j.Centre : hopper, pl != null ? "Old planks" : j != null ? j.Spec?.name : "Grinder"); }
                     else if (SalvageHands.Instance != null && SalvageHands.Instance.Beaming && best != null) Say("Build a frame", "Click where a beam starts, then where it ends: two long rails, front to back, and bars across", best.transform.position + Vector3.up * 0.8f, "Build stand");
                     else Say("Build a frame", $"{Use} at the rack takes a beam to the stand. Two long rails, front to back, and bars across", LiveBuild.Rack + Vector3.up * 1.3f, "Rack");
                     break;

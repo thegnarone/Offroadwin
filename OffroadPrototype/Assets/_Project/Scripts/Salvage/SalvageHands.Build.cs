@@ -24,10 +24,14 @@ namespace Offroad.Salvage
 
         // A part in your hands and the place for it.
         PickupTruck buildOn;
-        Vector3 buildAt; string buildWhy;
+        Vector3 buildAt; string buildWhy; int buildTurns;
         bool snapped;
         // Something on a machine that you could take off.
         PickupTruck offFrom; PartPlacement offPart; string offWhy;
+        // A joint you could work on: bolt a tack (wrench), a new bolt in a broken one (wrench), a board over broken timber (axe).
+        BuildJoint offJoint; BuildOp.Kind jointDo; string jointSay;
+        /// <summary>Timber a board over a split joint takes.</summary>
+        public const float BoardKg = 2f;
         // Either way: how far along the bolting is.
         float turning, boltClick; bool buildWas, waiting;
 
@@ -48,6 +52,7 @@ namespace Offroad.Salvage
         public Vector3 BeamAt => beamAt;
         public Vector3? BeamStart => beamStart;
         public PartPlacement TakingOff => offPart;
+        public BuildJoint AtJoint => offJoint;
 
         /// <summary>On foot beside a build with something to do there: the camera comes in over your shoulder.</summary>
         public static bool AtABuild { get; private set; }
@@ -93,13 +98,14 @@ namespace Offroad.Salvage
         void AimBuild(OnFootPlayer me)
         {
             snapped = false; beamSeen = false;
-            var wasPart = offPart; offPart = null; offFrom = null; offWhy = null;
+            var wasPart = offPart; var wasJoint = offJoint; offPart = null; offFrom = null; offWhy = null; offJoint = null; jointSay = null;
             var cam = Camera.main;
             if (cam == null || waiting) { HideBuildGhosts(); return; }
             if (Beaming) AimBeam(me, cam);
             else if (Carrying != null) AimPart(me, cam);
             else if (aimPart == null && aimWreck == null && aimTool == null && aimThing == null && aimSpot == null) AimOff(me, cam);
             if (wasPart != null && (offPart == null || !BuildRules.Same(wasPart, offPart))) turning = 0f;
+            if (wasJoint != null && (offJoint == null || offJoint.a != wasJoint.a || offJoint.b != wasJoint.b)) turning = 0f;
             if (snapped && Carrying != null && (passOn != buildOn || Time.time > passAgain)) PassThrough(Carrying, buildOn);
             ShowBuildGhosts();
         }
@@ -130,9 +136,10 @@ namespace Offroad.Salvage
             {
                 if ((t.transform.position - me.transform.position).sqrMagnitude > 36f) continue;
                 var bp = BlueprintOf(t);
-                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), LiftingHelp(me), out var at, out var why)) continue;
+                int quarters = BuildRules.RuleOf(PartCatalog.Get(Carrying.partId))?.mount == Mount.OnBeam ? Turns : 0;
+                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), quarters, LiftingHelp(me), out var at, out var why)) continue;
                 if (!Reachable(me, cam, t.transform.TransformPoint(at), WorkReach)) continue;
-                snapped = true; buildOn = t; buildAt = at;
+                snapped = true; buildOn = t; buildAt = at; buildTurns = quarters;
                 buildWhy = LiveBuild.Busy(t) ?? why;
                 HasSpot = false; TooHigh = false;
                 return;
@@ -142,12 +149,15 @@ namespace Offroad.Salvage
         void AimOff(OnFootPlayer me, Camera cam)
         {
             var bar = Hotbar.Instance;
-            if (bar == null || bar.Current != Tool.Hands && bar.Current != Tool.Wrench) return;
+            if (bar == null || bar.Current != Tool.Hands && bar.Current != Tool.Wrench && bar.Current != Tool.Axe) return;
             foreach (var t in LiveBuild.Builds)
             {
                 if ((t.transform.position - me.transform.position).sqrMagnitude > 36f) continue;
                 var bp = BlueprintOf(t);
-                var p = bp != null ? BuildRules.Pointed(bp, LocalLook(cam, t)) : null;
+                if (bp == null) continue;
+                if (AimJoint(me, cam, t, bp, bar.Current)) return;
+                if (bar.Current == Tool.Axe) continue;
+                var p = BuildRules.Pointed(bp, LocalLook(cam, t));
                 if (p == null) continue;
                 Vector3 mid = p.IsTube ? (p.position + p.end) * 0.5f : p.position;
                 if (!Reachable(me, cam, t.transform.TransformPoint(mid), WorkReach + (p.IsTube ? p.Length * 0.5f : 0f))) continue;
@@ -155,6 +165,41 @@ namespace Offroad.Salvage
                 offWhy = LiveBuild.Busy(t) ?? BuildRules.HeldBy(bp, p);
                 return;
             }
+        }
+
+        /// <summary>
+        /// Looking right at a joint that something can be done to (or that's broken): what, with the tool in your hand.
+        /// Field work: a wrench bolts tacked steel or puts a new bolt in a broken bolted joint; an axe and a board mend
+        /// split timber. Broken tacks and welds need the welder in the shop.
+        /// </summary>
+        bool AimJoint(OnFootPlayer me, Camera cam, PickupTruck t, Blueprint bp, Tool tool)
+        {
+            var look = LocalLook(cam, t);
+            BuildJoint best = null; float near = 0.14f;
+            foreach (var j in bp.joints)
+            {
+                bool broken = j.kind == JointKind.Broken;
+                if (!broken && !(tool == Tool.Wrench && Joinery.Boltable(bp, j))) continue;
+                Vector3 to = j.at - look.origin;
+                float along = Vector3.Dot(to, look.direction);
+                if (along < 0f) continue;
+                float d = (to - look.direction * along).magnitude;
+                if (d < near && Reachable(me, cam, t.transform.TransformPoint(j.at), WorkReach)) { near = d; best = j; }
+            }
+            if (best == null) return false;
+            offFrom = t; offJoint = best;
+            string where = $"{BuildRules.NameOf(bp.ById(best.a))} to {BuildRules.NameOf(bp.ById(best.b)).ToLowerInvariant()}";
+            string busy = LiveBuild.Busy(t);
+            if (best.kind != JointKind.Broken) { jointDo = BuildOp.Kind.Bolt; jointSay = $"{where}, tacked"; offWhy = busy; return true; }
+            jointDo = BuildOp.Kind.Fix;
+            bool wood = Joinery.Wooden(bp, best);
+            jointSay = $"{where}, {(wood ? "split" : "broken")}";
+            if (!Joinery.FieldFix(bp, best)) offWhy = "Broken weld: weld it back at the shop";
+            else if (wood && tool != Tool.Axe) offWhy = "Take your axe and a board to it";
+            else if (wood && MaterialStock.Kg(MatKind.Timber) < BoardKg) offWhy = $"Needs a board: {BoardKg:0} kg of timber";
+            else if (!wood && tool != Tool.Wrench) offWhy = "A new bolt goes in with the wrench";
+            else offWhy = busy;
+            return true;
         }
 
         void AimBeam(OnFootPlayer me, Camera cam)
@@ -203,6 +248,7 @@ namespace Offroad.Salvage
             if (Beaming) { BeamUpdate(me, input, press, second); return true; }
             if (snapped) primaryWas = input.Primary;   // looking away with the button still down isn't a click
             if (waiting) return true;
+            if (offJoint != null && Carrying == null) return JointUpdate(input, press, dt);
             bool on = snapped && Carrying != null, off = offPart != null && Carrying == null;
             if (!on && !off) { turning = 0f; return false; }
             if (!input.Primary) { turning = 0f; return false; }   // (letting go of something grabbed is dealt with elsewhere)
@@ -227,11 +273,43 @@ namespace Offroad.Salvage
             return true;
         }
 
+
+        /// <summary>Holding the button on a joint: a wrench turning a bolt in, or an axe knocking a board over a split.</summary>
+        bool JointUpdate(InputReader input, bool press, float dt)
+        {
+            if (!input.Primary) { turning = 0f; return false; }
+            if (offWhy != null) { if (press) Notice.Show(offWhy); turning = 0f; return true; }
+            if (!press && turning <= 0f) return true;   // held since before you looked here
+            working = true;
+            bool wood = jointDo == BuildOp.Kind.Fix && Joinery.Wooden(BlueprintOf(offFrom), offJoint);
+            float speed = wood ? 1f : BoltTuning.Speed(Offroad.Crafting.Workbench.BestTool);
+            turning += dt * speed / (wood ? CutSeconds : BoltSeconds);
+            Vector3 at = offFrom.transform.TransformPoint(offJoint.at);
+            if ((boltClick -= dt) <= 0f)
+            {
+                boltClick = wood ? 0.45f : 0.14f / speed;
+                if (wood) { Sfx.At("chop", at, 0.5f, Random.Range(1.2f, 1.4f), 4f); Wilderness.Chips.Burst(at, Wilderness.Chips.Wood, 3, 1.5f); }
+                else Sfx.At("ratchet", at, 0.6f, 1f, 3f);
+            }
+            if (turning < 1f) return true;
+            turning = 0f;
+            var t = offFrom; var j = offJoint; var kind = jointDo;
+            if (wood && !MaterialStock.Take(MatKind.Timber, BoardKg)) { Notice.Show($"Needs a board: {BoardKg:0} kg of timber"); return true; }
+            waiting = true;
+            LiveBuild.Ask(t, new BuildOp { kind = kind, spot = true, part = new PartPlacement(PartIds.Tube, j.at, 1f) }, (ok, why, _) =>
+            {
+                waiting = false;
+                if (!ok) { if (wood) MaterialStock.Add(MatKind.Timber, BoardKg); if (why != null) Notice.Show(why); return; }
+                Sfx.At("clink", at, 0.7f, 0.9f, 3f);
+                Notice.Show(kind == BuildOp.Kind.Bolt ? "Bolted: stronger than a tack, and a wrench mends it anywhere" : wood ? "A board over the split: it'll hold" : "A new bolt in: it'll hold");
+            });
+            return true;
+        }
         void BoltOn(OnFootPlayer me, Vector3 at)
         {
             var lp = Carrying; var t = buildOn;
             waiting = true;
-            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition), help = LiftingHelp(me) }, (ok, why, _) =>
+            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = new Vector3(0f, buildTurns * 90f, 0f) }, help = LiftingHelp(me) }, (ok, why, _) =>
             {
                 waiting = false;
                 if (!ok) { Notice.Show(why); return; }
@@ -360,7 +438,7 @@ namespace Offroad.Salvage
                     if (partGhost.TryGetComponent<LODGroup>(out var lod)) DestroyImmediate(lod);
                 }
                 partGhost.SetActive(true);
-                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation);
+                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation * Quaternion.Euler(0f, buildTurns * 90f, 0f));
                 Tint(partGhost, buildWhy == null);
             }
             else if (partGhost != null) partGhost.SetActive(false);
@@ -458,7 +536,13 @@ namespace Offroad.Salvage
                 return $"{beamWhy ?? $"{click}: {len:0.00} m, {kg:0.0} of {MaterialStock.Kg(mat):0} kg"}\n{keys}";
             }
             if (snapped && Carrying != null)
-                return $"{Carrying.Spec?.name} ({VehiclePart.Describe(Carrying.condition)})\n" + (buildWhy ?? (HasWrench ? $"Hold {button}: bolt it on here.   {use}  put it down" : "You need a wrench to bolt it on"));
+                return $"{Carrying.Spec?.name} ({VehiclePart.Describe(Carrying.condition)})\n" + (buildWhy ?? (HasWrench ? $"Hold {button}: bolt it on here.   {use}  put it down" + (BuildRules.RuleOf(Carrying.Spec)?.mount == Mount.OnBeam ? $".   {turnKey}  turn it" : "") : "You need a wrench to bolt it on"));
+            if (offJoint != null && Carrying == null && offFrom != null)
+            {
+                if (cam != null) Dot(cam, offFrom.transform.TransformPoint(offJoint.at));
+                string doing = jointDo == BuildOp.Kind.Bolt ? "bolt it (stronger than a tack, and mends anywhere)" : Joinery.Wooden(BlueprintOf(offFrom), offJoint) ? $"knock a board over it ({BoardKg:0} kg of timber)" : "put a new bolt in";
+                return $"{jointSay}\n" + (offWhy ?? $"Hold {button}: {doing}");
+            }
             if (offPart != null && Carrying == null && HasWrench)
             {
                 if (cam != null) Dot(cam, offFrom.transform.TransformPoint(offPart.IsTube ? (offPart.position + offPart.end) * 0.5f : offPart.position + Vector3.up * 0.3f));

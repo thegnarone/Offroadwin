@@ -22,7 +22,8 @@ namespace Offroad.Garage
     /// </summary>
     public partial class GarageBuilder
     {
-        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch, Winch, Bed, Tank }
+        /// <summary>What you draw or place with. The part tools all work alike, by the held part's mount rule; Part is any kind without a tool of its own.</summary>
+        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch, Winch, Bed, Tank, Part }
         public enum DrawView { Free, Top, Side }
 
         /// <summary>The stand (or a machine started on it) is up: the draw builder is in charge, not the slot panel.</summary>
@@ -42,6 +43,25 @@ namespace Offroad.Garage
         static float GridTop => Lim.top;
 
         DrawTool dTool = DrawTool.Tube;
+
+        static readonly Dictionary<PartKind, DrawTool> toolOf = new Dictionary<PartKind, DrawTool>
+        {
+            [PartKind.Axle] = DrawTool.Axle, [PartKind.Wheel] = DrawTool.Wheel, [PartKind.Springs] = DrawTool.Springs, [PartKind.Seat] = DrawTool.Seat,
+            [PartKind.Engine] = DrawTool.Engine, [PartKind.Winch] = DrawTool.Winch, [PartKind.Plate] = DrawTool.Bed, [PartKind.Tank] = DrawTool.Tank,
+        };
+        static DrawTool ToolFor(PartKind k) => toolOf.TryGetValue(k, out var t) ? t : DrawTool.Part;
+        bool PartTool => dTool != DrawTool.Tube && dTool != DrawTool.Erase && dTool != DrawTool.Stretch;
+        /// <summary>How the part in hand goes on (from its mount rule), or null when you hold no part.</summary>
+        Mount? HoldMount
+        {
+            get
+            {
+                if (!PartTool) return null;
+                var s = dPart != null ? PartCatalog.Get(dPart) : null;
+                PartKind? k = s != null ? s.kind : toolOf.Where(kv => kv.Value == dTool).Select(kv => (PartKind?)kv.Key).FirstOrDefault();
+                return k.HasValue ? MountRules.For(k.Value)?.mount : null;
+            }
+        }
         string dPart;
         int tubeSize = 1;
         bool mirror = true;
@@ -319,9 +339,10 @@ namespace Offroad.Garage
         {
             var spec = PartCatalog.Get(id);
             if (spec == null || PartsBin.Count(id) == 0) { Notice.Show("None of those in the bin"); return false; }
-            if (!BuildRules.Fits(bp, id, at, Help, out var why)) { Notice.Show(why); return false; }
+            int quarters = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? dTurns : 0;
+            if (!BuildRules.Fits(bp, id, at, quarters, Help, out var why)) { Notice.Show(why); return false; }
             bool rolled = VehicleFactory.HasDolly(bp);
-            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f), help = Help };
+            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f) { turn = new Vector3(0f, quarters * 90f, 0f) }, help = Help };
             return AskBoard(spec.name, op, () => { op.part.condition = PartsBin.Take(id); return true; }, () => PartsBin.Put(id, op.part.condition), _ =>
             {
                 Joined($"{spec.name} bolted on" + (rolled && !VehicleFactory.HasDolly(bp) ? ". Off the dolly: it stands on its own wheels now" : ""), new[] { at });
@@ -408,6 +429,8 @@ namespace Offroad.Garage
                 case KeyCode.Delete: case KeyCode.Backspace: if (hoverIndex >= 0) RemoveAt(hoverIndex); e.Use(); break;
                 case KeyCode.T: TestDrive(); e.Use(); break;
                 case KeyCode.R: SetDrawTool(dTool == DrawTool.Stretch ? DrawTool.Tube : DrawTool.Stretch); e.Use(); break;
+                case KeyCode.F: if (HoldMount == Mount.OnBeam) { dTurns = (dTurns + 1) % 4; e.Use(); } break;
+                case KeyCode.V: stressView = !stressView; Notice.Show(stressView ? "Stress view: how hard each joint works in a hard landing. Green is easy, red gives first" : "Stress view off"); e.Use(); break;
             }
         }
 
@@ -475,7 +498,7 @@ namespace Offroad.Garage
         void PlaceHovered()
         {
             if (!hoverValid) { if (hoverWhy != null) Notice.Show(hoverWhy); return; }
-            if (dTool == DrawTool.Axle)
+            if (HoldMount == Mount.Rails)
             {
                 if (dPart == null) return;
                 AddPart(dPart, new Vector3(0f, 0f, hoverPt.z));
@@ -486,7 +509,55 @@ namespace Offroad.Garage
         /// <summary>The part in hand would go here as far as pointing goes: now the rules have their say (the same ones your hands follow).</summary>
         void Ruled(Vector3 at)
         {
-            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, Help, out hoverWhy)) hoverValid = false;
+            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, HoldMount == Mount.OnBeam ? dTurns : 0, Help, out hoverWhy)) hoverValid = false;
+        }
+
+        /// <summary>Where the part in hand would go, found the way its mount rule says (rails, an axle end, an axle, a beam).</summary>
+        void PartHover(Camera cam, Vector2 m)
+        {
+            var mount = HoldMount;
+            if (dPart == null) hoverWhy = "Pick one from the bin";
+            switch (mount)
+            {
+                case Mount.Rails:
+                {
+                    if (!MouseOnPlane(cam, m, out var raw)) return;
+                    float z = Mathf.Round(raw.z / 0.05f) * 0.05f;
+                    foreach (var p in bp.parts.Where(p => p.IsTube)) foreach (float ez in new[] { p.position.z, p.end.z }) if (Mathf.Abs(ez - raw.z) < 0.08f) z = ez;
+                    hoverPt = new Vector3(0f, RailY, z);
+                    hoverValid = dPart != null;
+                    Ruled(new Vector3(0f, 0f, z));
+                    break;
+                }
+                case Mount.Hub:
+                {
+                    var hubs = FreeHubs();
+                    float best = 60f;
+                    foreach (var h in hubs) { float d = Vector2.Distance(Screen2(cam, h + Vector3.up * 0.3f), m); if (d < best) { best = d; hoverPt = h; hoverValid = true; } }
+                    if (!hoverValid) hoverWhy = hubs.Count == 0 ? "These go on axle ends: put an axle on first" : "Point at a glowing axle end";
+                    Ruled(hoverPt);
+                    break;
+                }
+                case Mount.OnAxle:
+                {
+                    float best = 60f;
+                    foreach (var a in BuildRules.Mounted(bp, Mount.Rails))
+                    {
+                        float d = Vector2.Distance(Screen2(cam, a.position + Vector3.up * 0.3f), m);
+                        if (d < best) { best = d; hoverPt = new Vector3(0f, 0f, a.position.z); hoverValid = true; }
+                    }
+                    if (!hoverValid) hoverWhy = "These go on an axle: point at one";
+                    Ruled(hoverPt);
+                    break;
+                }
+                case Mount.OnBeam:
+                {
+                    if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
+                    hoverValid = dPart != null;
+                    Ruled(hoverPt);
+                    break;
+                }
+            }
         }
 
         /// <summary>Works out what the mouse is on for the current tool, and whether it would fit there.</summary>
@@ -507,50 +578,10 @@ namespace Offroad.Garage
                     hoverValid = !hasStart || TubeOk(startPt, hoverPt, out hoverWhy);
                     break;
                 }
-                case DrawTool.Axle:
-                {
-                    if (!MouseOnPlane(cam, m, out var raw)) return;
-                    float z = Mathf.Round(raw.z / 0.05f) * 0.05f;
-                    foreach (var p in bp.parts.Where(p => p.IsTube)) foreach (float ez in new[] { p.position.z, p.end.z }) if (Mathf.Abs(ez - raw.z) < 0.08f) z = ez;
-                    hoverPt = new Vector3(0f, RailY, z);
-                    hoverValid = dPart != null;
-                    if (dPart == null) hoverWhy = "Pick an axle from the bin";
-                    Ruled(new Vector3(0f, 0f, z));
+                case DrawTool.Axle: case DrawTool.Wheel: case DrawTool.Springs: case DrawTool.Seat: case DrawTool.Engine:
+                case DrawTool.Winch: case DrawTool.Bed: case DrawTool.Tank: case DrawTool.Part:
+                    PartHover(cam, m);
                     break;
-                }
-                case DrawTool.Wheel:
-                {
-                    var hubs = FreeHubs();
-                    float best = 60f;
-                    foreach (var h in hubs) { float d = Vector2.Distance(Screen2(cam, h + Vector3.up * 0.3f), m); if (d < best) { best = d; hoverPt = h; hoverValid = true; } }
-                    if (!hoverValid) hoverWhy = hubs.Count == 0 ? "Wheels go on axle ends: put an axle on first" : "Point at a glowing axle end";
-                    Ruled(hoverPt);
-                    break;
-                }
-                case DrawTool.Springs:
-                {
-                    float best = 60f;
-                    foreach (var a in Own(PartKind.Axle))
-                    {
-                        float d = Vector2.Distance(Screen2(cam, a.position + Vector3.up * 0.3f), m);
-                        if (d < best && !Own(PartKind.Springs).Any(s => Mathf.Abs(s.position.z - a.position.z) < 0.3f)) { best = d; hoverPt = new Vector3(0f, 0f, a.position.z); hoverValid = true; }
-                    }
-                    if (!hoverValid) hoverWhy = "Springs go on an axle: point at one without springs";
-                    Ruled(hoverPt);
-                    break;
-                }
-                case DrawTool.Seat:
-                case DrawTool.Engine:
-                case DrawTool.Winch:
-                case DrawTool.Bed:
-                case DrawTool.Tank:
-                {
-                    if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
-                    hoverValid = dPart != null;
-                    if (dPart == null) hoverWhy = "Pick one from the bin";
-                    Ruled(hoverPt);
-                    break;
-                }
                 case DrawTool.Stretch:
                     hoverValid = NearestEnd(cam, m, out hoverPt);
                     hoverIndex = -1;
@@ -693,8 +724,8 @@ namespace Offroad.Garage
             SetTubeGhost(ref ghostA, tube, startPt, hoverPt, mat);
             SetTubeGhost(ref ghostB, tube && mirror && BuildRules.HasTwin(startPt, hoverPt), Mirror(startPt), Mirror(hoverPt), mat);
 
-            string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine || dTool == DrawTool.Winch || dTool == DrawTool.Bed || dTool == DrawTool.Tank ? dPart : null;
-            bool showLook = lookId != null && (hoverValid || hoverWhy != null) && !orbiting && hoverPt != Vector3.zero || lookId != null && dTool == DrawTool.Wheel && hoverValid;
+            string lookId = PartTool ? dPart : null;
+            bool showLook = lookId != null && (hoverValid || hoverWhy != null) && !orbiting && hoverPt != Vector3.zero || lookId != null && HoldMount == Mount.Hub && hoverValid;
             if (drawLook != null && (drawLookId != lookId || !showLook)) { Destroy(drawLook); drawLook = null; }
             if (showLook && drawLook == null)
             {
@@ -704,8 +735,8 @@ namespace Offroad.Garage
             }
             if (drawLook != null)
             {
-                Vector3 at = dTool == DrawTool.Axle ? new Vector3(0f, 0f, hoverPt.z) : hoverPt;
-                drawLook.transform.SetPositionAndRotation(ToWorld(at), onLift.transform.rotation);
+                Vector3 at = HoldMount == Mount.Rails ? new Vector3(0f, 0f, hoverPt.z) : hoverPt;
+                drawLook.transform.SetPositionAndRotation(ToWorld(at), onLift.transform.rotation * Quaternion.Euler(0f, HoldMount == Mount.OnBeam ? dTurns * 90f : 0f, 0f));
                 foreach (var rr in drawLook.GetComponentsInChildren<Renderer>()) { var all = rr.sharedMaterials; System.Array.Fill(all, mat); rr.sharedMaterials = all; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
             }
         }
@@ -777,10 +808,78 @@ namespace Offroad.Garage
             if (Notice.Visible) GUI.Box(new Rect(Screen.width * 0.5f - 300, DTopBarH + 10f, 600, 30), Notice.Text, panel);
         }
 
+
+        // ------------------------------------------------------------------ joints and the stress view
+
+        bool stressView;
+        /// <summary>Quarter turns for a part that bolts to a beam (F).</summary>
+        int dTurns;
+        /// <summary>Showing how hard each joint works (V).</summary>
+        public bool StressView { get => stressView; set => stressView = value; }
+        List<Joinery.Load> loads = new List<Joinery.Load>();
+        float loadsAt = -1f;
+
+        /// <summary>How hard each joint works, worked out a few times a second (not every frame).</summary>
+        List<Joinery.Load> Loads()
+        {
+            if (Time.unscaledTime - loadsAt > 0.25f || Time.unscaledTime < loadsAt) { loadsAt = Time.unscaledTime; loads = Joinery.Loads(bp); }
+            return loads;
+        }
+
+        static Color KindColour(JointKind k) => k switch
+        {
+            JointKind.Weld => new Color(0.95f, 0.95f, 1f, 0.95f),
+            JointKind.Tack => new Color(1f, 0.62f, 0.2f, 0.95f),
+            JointKind.Bolt => new Color(0.55f, 0.75f, 0.95f, 0.95f),
+            _ => new Color(1f, 0.2f, 0.2f, 1f),
+        };
+
+        /// <summary>Green (easy) through yellow to red (gives first), for how hard a joint works.</summary>
+        static Color StressColour(float r) => r < 0.5f ? Color.Lerp(new Color(0.3f, 0.9f, 0.45f), new Color(1f, 0.9f, 0.3f), r / 0.5f)
+                                             : Color.Lerp(new Color(1f, 0.9f, 0.3f), new Color(1f, 0.2f, 0.2f), Mathf.Clamp01((r - 0.5f) / 0.5f));
+
+        /// <summary>Every joint as a small mark in its kind's colour; in the stress view, a bigger one by how hard it works.</summary>
+        void DrawJointMarks(Camera cam, Texture glowTex)
+        {
+            if (bp.joints.Count == 0) return;
+            if (!stressView)
+            {
+                foreach (var j in bp.joints)
+                {
+                    Vector2 p = Screen2(cam, j.at);
+                    float r = j.kind == JointKind.Broken ? 9f : 4f;
+                    GUI.color = KindColour(j.kind);
+                    GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
+                }
+                return;
+            }
+            Joinery.Load? worst = null;
+            foreach (var l in Loads())
+            {
+                float ratio = l.Ratio(Joinery.ViewKnock);
+                Vector2 p = Screen2(cam, l.joint.at);
+                float r = Mathf.Lerp(6f, 16f, Mathf.Clamp01(ratio));
+                GUI.color = StressColour(ratio);
+                GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
+                if (l.canFail && (worst == null || ratio > worst.Value.Ratio(Joinery.ViewKnock))) worst = l;
+            }
+            foreach (var j in bp.joints) if (j.kind == JointKind.Broken) { Vector2 p = Screen2(cam, j.at); GUI.color = KindColour(j.kind); GUI.DrawTexture(new Rect(p.x - 9f, p.y - 9f, 18f, 18f), glowTex); }
+            GUI.color = Color.white;
+            if (worst != null)
+            {
+                var w = worst.Value;
+                Vector2 p = Screen2(cam, w.joint.at);
+                float pct = w.Ratio(Joinery.ViewKnock) * 100f;
+                string fix = w.joint.kind == JointKind.Tack ? "weld or bolt it" : w.joint.kind == JointKind.Bolt ? "weld it, or brace what hangs on it" : "brace what hangs on it";
+                GUI.Box(new Rect(p.x + 10f, p.y - 14f, 372f, 46f), GUIContent.none, panel);
+                GUI.Label(new Rect(p.x + 16f, p.y - 10f, 360f, 40f), $"Weakest: {Joinery.Called(w.joint.kind)}, {pct:0}% of its strength in a hard landing\n" + (pct > 100f ? $"It'll give: {fix}" : "It holds"), rowSmall);
+            }
+        }
         void DrawWorldMarks(Camera cam)
         {
             if (Event.current.type != EventType.Repaint) return;
             var glowTex = Glow;
+            DrawJointMarks(cam, glowTex);
             // Snap spots: tube ends and middles, the one under the mouse bigger.
             if (dTool == DrawTool.Tube && !StretchActive)
                 foreach (var s in BuildRules.Joints(bp))
@@ -799,7 +898,7 @@ namespace Offroad.Garage
                 GUI.DrawTexture(new Rect(p.x - 8f, p.y - 8f, 16f, 16f), glowTex);
             }
             // Axle clamp spots, free hubs, axles taking springs.
-            if (dTool == DrawTool.Axle && hoverPt != Vector3.zero)
+            if (HoldMount == Mount.Rails && hoverPt != Vector3.zero)
             {
                 AxleFits(hoverPt.z, out _, out var clamps);
                 foreach (var c in clamps)
@@ -809,7 +908,7 @@ namespace Offroad.Garage
                     GUI.DrawTexture(new Rect(p.x - 11f, p.y - 11f, 22f, 22f), glowTex);
                 }
             }
-            if (dTool == DrawTool.Wheel)
+            if (HoldMount == Mount.Hub)
                 foreach (var h in FreeHubs())
                 {
                     Vector2 p = Screen2(cam, h + Vector3.up * 0.3f);
@@ -952,17 +1051,7 @@ namespace Offroad.Garage
 
             // Parts from the bin, by job.
             Rect view = new Rect(14f, y, DBinW - 12f, Screen.height - y - 70f);
-            var groups = new (string title, PartKind kind, DrawTool tool)[]
-            {
-                ("RUNNING GEAR  ·  axles", PartKind.Axle, DrawTool.Axle),
-                ("wheels", PartKind.Wheel, DrawTool.Wheel),
-                ("springs and shocks (optional)", PartKind.Springs, DrawTool.Springs),
-                ("DRIVER AND POWER  ·  seats", PartKind.Seat, DrawTool.Seat),
-                ("engines", PartKind.Engine, DrawTool.Engine),
-                (FuelSystem.Needed ? "fuel tanks" : "fuel tanks (optional)", PartKind.Tank, DrawTool.Tank),
-                ("EXTRAS  ·  winches (optional)", PartKind.Winch, DrawTool.Winch),
-                ("beds for loads (optional)", PartKind.Plate, DrawTool.Bed),
-            };
+            var groups = MountRules.Kinds.Select(k => (title: k == PartKind.Tank && !FuelSystem.Needed ? MountRules.For(k).heading + " (optional)" : MountRules.For(k).heading, kind: k, tool: ToolFor(k))).ToArray();
             float contentH = 0f;
             foreach (var g in groups) contentH += 22f + Mathf.Max(1, PartsBin.Ids().Count(id => PartCatalog.Get(id)?.kind == g.kind)) * 54f;
             drawBinScroll = GUI.BeginScrollView(view, drawBinScroll, new Rect(0, 0, view.width - 18f, contentH));
@@ -971,7 +1060,7 @@ namespace Offroad.Garage
             {
                 GUI.Label(new Rect(6f, cy, view.width - 24f, 20f), g.title.ToUpperInvariant(), head); cy += 22f;
                 var ids = PartsBin.Ids().Where(id => PartCatalog.Get(id)?.kind == g.kind).ToList();
-                if (ids.Count == 0) { GUI.Label(new Rect(10f, cy, view.width - 30f, 40f), (g.kind == PartKind.Winch || g.kind == PartKind.Plate ? "None yet: make one at the workbench" : "None in the bin: salvage some"), dim); cy += 54f; continue; }
+                if (ids.Count == 0) { GUI.Label(new Rect(10f, cy, view.width - 30f, 40f), (MountRules.For(g.kind).optional && g.kind != PartKind.Springs && g.kind != PartKind.Tank ? "None yet: make one at the workbench" : "None in the bin: salvage some"), dim); cy += 54f; continue; }
                 foreach (var id in ids)
                 {
                     var spec = PartCatalog.Get(id);
@@ -1056,8 +1145,10 @@ namespace Offroad.Garage
                 "M: mirror on/off    Tab: tube size\n" +
                 "Ctrl: no snapping    Right-click: take off\n" +
                 "R or Shift+drag an end: stretch a tube\n" +
+                "F: turn the part in hand    V: stress view\n" +
+                "Dots: orange tacked, blue bolted, white welded, red broken\n" +
                 "Ctrl+Z / Ctrl+Y: undo / redo";
-            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 200f), keys, rowSmall);
+            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 240f), keys, rowSmall);
         }
 
         void DrawBottomBar()
@@ -1076,7 +1167,8 @@ namespace Offroad.Garage
             GUI.Label(new Rect(x, y + 10f, 170f, 22f), lvl, keyVal); x += 172f;
             if (Btn("E  ▲", 58f)) { if (view == DrawView.Side) sideX = Mathf.Min(GridHalfX, sideX + GridStep); else level = Mathf.Min(7, level + 1); }
             x += 8f;
-            if (Btn(mirror ? "M  Mirror: on" : "M  Mirror: off", 140f, mirror)) mirror = !mirror;
+            if (Btn(mirror ? "M  Mirror: on" : "M  Mirror: off", 128f, mirror)) mirror = !mirror;
+            if (Btn("V  Stress", 96f, stressView)) stressView = !stressView;
             x += 8f;
             if (Btn("Undo", 64f)) Undo();
             if (Btn("Redo", 64f)) Redo();

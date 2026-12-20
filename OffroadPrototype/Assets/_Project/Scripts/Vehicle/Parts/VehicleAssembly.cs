@@ -105,7 +105,9 @@ namespace Offroad.Vehicle.Parts
             if (bp == null || gone < 0 || gone >= bp.parts.Count) return false;
             var part = parts.Find(p => p != null && p.index == gone);
             if (part == null) return false;
+            int id = bp.parts[gone].id;
             bp.parts.RemoveAt(gone);
+            bp.joints.RemoveAll(j => j.Has(id));
             blueprintJson = bp.ToJson();
             parts.Remove(part);
             foreach (var p in parts) if (p != null && p.index > gone) p.index--;
@@ -117,6 +119,29 @@ namespace Offroad.Vehicle.Parts
             truck.ApplyBody();
             if (TryGetComponent(out WoodStress wood)) wood.Forget();
             return true;
+        }
+
+        /// <summary>
+        /// The build is now `after`, which is this one less the pieces in `gone` (that fell off): those go, the rest stay
+        /// exactly where they are, with no rebuild.
+        /// </summary>
+        public void Drop(Blueprint after, List<PartPlacement> gone)
+        {
+            foreach (var g in gone)
+            {
+                var part = parts.Find(p => p != null && p.placementId == g.id);
+                if (part == null) continue;
+                parts.Remove(part);
+                part.gameObject.SetActive(false);
+                Destroy(part.gameObject);
+            }
+            foreach (var p in parts) if (p != null) { int i = after.parts.FindIndex(x => x.id == p.placementId); if (i >= 0) p.index = i; }
+            blueprintJson = after.ToJson();
+            ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out _);
+            var truck = GetComponent<PickupTruck>();
+            truck.mass = mass; truck.centerOfMass = com; truck.inertia = inertia;
+            truck.ApplyBody();
+            if (TryGetComponent(out WoodStress wood)) wood.Forget();
         }
 
         public VehiclePart Find(PartKind kind)

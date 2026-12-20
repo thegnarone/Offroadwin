@@ -129,7 +129,7 @@ namespace Offroad.Tests
                 }
                 Debug.Log($"[Craft] aboard: {cart.Cargo.Count} things, {cart.Load:0} kg; body {cart.Part.Body.mass:0} kg. Then: {cart.WhyNot(Thing(PartIds.MicroEngine, cart.transform.position + Vector3.up * 5f + Vector3.right * 3f))}");
                 Assert.That(cart.Load, Is.LessThanOrEqualTo(Handcart.MaxLoad));
-                Assert.That(cart.Cargo.Count, Is.GreaterThanOrEqualTo(4));
+                Assert.That(cart.Cargo.Count, Is.GreaterThanOrEqualTo(3), "an engine and a couple more (the new, fuller part looks pile a little higher)");
                 yield return Fixed(1f);
                 cp = cart.transform.position;
                 yield return Shot(cam, cp + new Vector3(2.4f, 1.9f, -2.2f), cp + Vector3.up * 0.7f, "craft_loaded");

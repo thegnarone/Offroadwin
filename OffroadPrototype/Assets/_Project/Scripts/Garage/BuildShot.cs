@@ -72,6 +72,9 @@ namespace Offroad.Garage
             gb.DrawTube(new Vector3(-0.5f, 1.5f, -0.75f), new Vector3(0.5f, 1.5f, -0.75f));
             gb.SetView(GarageBuilder.DrawView.Free);
             yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8_done");
+            gb.StressView = true;
+            yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8b_stress");
+            gb.StressView = false;
             GarageBuilder.FakeMouse = null;
             gb.TestDrive();
             yield return new WaitForSeconds(2.5f);

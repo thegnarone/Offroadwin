@@ -9,15 +9,15 @@ using UnityEngine;
 namespace Offroad.Vehicle.Parts
 {
     /// <summary>
-    /// A machine that's only tacked together drives fine, until it's knocked about: a hard enough landing or crash shakes
-    /// a beam off. Only ones nothing hangs on (a brace, a bar, a bit of roll cage), so it never leaves you with three
-    /// wheels. Steel lands on the ground to be picked up again. Weld it and this stops.
+    /// A drawn machine feels every knock. A hard enough landing or crash makes the joint working hardest for its
+    /// strength give (tacks first, welds hardly ever; see Building.Joinery). Beams that hung on it alone fall off and land
+    /// on the ground to be picked up again; the running gear never does, so it never leaves you with three wheels.
     /// </summary>
     public class TackStress : MonoBehaviour
     {
         /// <summary>F2 dial: 1 = normal, higher = tacks hold better.</summary>
-        public static float Hold = 1f;
-        const float Jolt = 75f, Knock = 4.5f;   // m/s2 felt by the whole machine; m/s taken off it in a crash
+        public static float Hold { get => Joinery.Hold; set => Joinery.Hold = value; }
+        const float Feel = 40f, Crash = 0.05f;   // m/s2 below which nothing is checked; a crash felt as its speed change over this many seconds
 
         Rigidbody rb; PickupTruck truck; VehicleAssembly assembly;
         Vector3 lastV, lastP, felt;
@@ -39,40 +39,46 @@ namespace Offroad.Vehicle.Parts
             if (moved) calm = Mathf.Max(calm, 1f);
             if (calm > 0f) { calm -= dt; felt = Vector3.zero; return; }
             felt = Vector3.Lerp(felt, jolt, dt / 0.05f);
-            if (felt.magnitude > Jolt * Mathf.Max(Hold, 0.05f)) due = true;
-            if (due) { due = false; ShakeOff(); }
+            if (felt.magnitude > Feel) due = Mathf.Max(due, felt.magnitude);
+            if (due > 0f) { float k = due; due = 0f; ShakeOff(k); }
         }
 
-        bool due;
+        float due;
         // (Taken off in the next physics step: nothing may be pulled apart in the middle of a collision.)
         void OnCollisionEnter(Collision hit)
         {
-            if (calm <= 0f && !rb.isKinematic && hit.impulse.magnitude / rb.mass > Knock * Mathf.Max(Hold, 0.05f)) due = true;
+            if (calm <= 0f && !rb.isKinematic) { float k = hit.impulse.magnitude / rb.mass / Crash; if (k > Feel) due = Mathf.Max(due, k); }
         }
 
-        /// <summary>One loose beam drops off. False if there's none to lose.</summary>
-        public bool ShakeOff()
+        /// <summary>
+        /// A knock this hard (m/s2): the joint working hardest for its strength gives, if any is past its limit. A broken
+        /// joint stays on the build to be fixed; beams that hung on it alone fall off. False if everything held.
+        /// </summary>
+        public bool ShakeOff(float knock)
         {
             calm = 2.5f;   // one at a time
             var bp = assembly.Blueprint;
             if (bp == null) return false;
-            var loose = new List<int>();
-            for (int i = 0; i < bp.parts.Count; i++) if (BuildRules.Spare(bp, bp.parts[i])) loose.Add(i);
-            if (loose.Count == 0) return false;
-            int gone = loose[Random.Range(0, loose.Count)];
-            var p = bp.parts[gone];
-            Vector3 mid = transform.TransformPoint((p.position + p.end) * 0.5f);
-            if (!assembly.Shed(gone)) return false;
+            var worst = Joinery.Weakest(bp, knock);
+            if (worst == null) return false;
+            var j = worst.Value.joint;
+            Vector3 at = transform.TransformPoint(j.at);
+            var fell = Joinery.Break(bp, j);
+            assembly.Drop(bp, fell);
             Lost++;
-            if (p.IsWood) { Sfx.At("crack", mid, 0.9f, 1.2f, 5f); Wilderness.Chips.Burst(mid, Wilderness.Chips.Wood, 20, 3.5f); }
-            else
+            bool wood = bp.ById(j.a)?.IsWood == true || bp.ById(j.b)?.IsWood == true || fell.Exists(p => p.IsWood);
+            if (wood) { Sfx.At("crack", at, 0.9f, 1.2f, 5f); Wilderness.Chips.Burst(at, Wilderness.Chips.Wood, 20, 3.5f); }
+            else Sfx.At("clunk", at, 1f, 1.3f, 5f);
+            foreach (var p in fell)
             {
-                Sfx.At("clunk", mid, 1f, 1.3f, 5f);
-                var lp = Bundles.Spawn(MatKind.Steel, p.TubeKg, mid + Vector3.up * 0.25f, transform.rotation);
+                Vector3 mid = transform.TransformPoint((p.position + p.end) * 0.5f);
+                var lp = Bundles.Spawn(p.Mat, p.TubeKg, mid + Vector3.up * 0.25f, transform.rotation);
                 lp.Body.linearVelocity = rb.linearVelocity * 0.7f + Vector3.up * 2f + Random.insideUnitSphere;
                 Grinder.Announce(lp);
             }
-            if (truck.hasDriver) Notice.Show(p.IsWood ? "A timber shook off! It was only tacked on" : "Clang! A bar shook off. It was only tacked on");
+            if (truck.hasDriver)
+                Notice.Show(fell.Count > 0 ? (wood ? "Crack! A timber joint split and a piece fell off" : $"Clang! A {Joinery.Called(j.kind)} joint let go and a bar fell off")
+                                           : (wood ? "Crack! A timber joint split. Fix it with an axe and a board" : $"A {Joinery.Called(j.kind)} joint let go. Weld it back at the shop"));
             GarageBuilder.TellChanged(truck);
             return true;
         }
