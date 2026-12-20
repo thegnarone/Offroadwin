@@ -8,8 +8,8 @@ namespace Offroad.Vehicle.Parts
     {
         public string partId;
         [Range(0f, 1f)] public float condition = 1f;
-        /// <summary>Its place in the blueprint's list (the same on every PC).</summary>
-        public int index;
+        /// <summary>Its place in the blueprint's list (the same on every PC), and its own number there (PartPlacement.id).</summary>
+        public int index, placementId;
 
         public PartSpec Spec => PartCatalog.Get(partId);
         /// <summary>Set for parts whose weight depends on how they were made (a drawn tube): else the catalog's.</summary>
@@ -21,8 +21,15 @@ namespace Offroad.Vehicle.Parts
         /// <summary>What it holds right now (petrol), on top of its own weight.</summary>
         [System.NonSerialized] public float loadKg;
         public float MassKg => (massOverride >= 0f ? massOverride : Spec != null ? Spec.massKg : 0f) + loadKg;
-        public Vector3 MassCenter => massOverride >= 0f ? centerOverride : Spec != null ? Spec.massCenter : Vector3.zero;
-        public Vector3 MassSize => massOverride >= 0f ? sizeOverride : Spec != null ? Spec.massSize : Vector3.zero;
+        public Vector3 MassCenter => massOverride >= 0f ? centerOverride : Spec != null ? transform.localRotation * Spec.massCenter : Vector3.zero;
+        public Vector3 MassSize => massOverride >= 0f ? sizeOverride : Spec != null ? Turned(transform.localRotation, Spec.massSize) : Vector3.zero;
+        /// <summary>The box a size spans once turned (for quarter turns, the sides just swap).</summary>
+        static Vector3 Turned(Quaternion q, Vector3 s)
+        {
+            if (q == Quaternion.identity) return s;
+            Vector3 x = q * new Vector3(s.x, 0f, 0f), y = q * new Vector3(0f, s.y, 0f), z = q * new Vector3(0f, 0f, s.z);
+            return new Vector3(Mathf.Abs(x.x) + Mathf.Abs(y.x) + Mathf.Abs(z.x), Mathf.Abs(x.y) + Mathf.Abs(y.y) + Mathf.Abs(z.y), Mathf.Abs(x.z) + Mathf.Abs(y.z) + Mathf.Abs(z.z));
+        }
 
         /// <summary>A plain word for the condition, for the HUD.</summary>
         public static string Describe(float c) => c >= 0.9f ? "like new" : c >= 0.7f ? "good" : c >= 0.5f ? "worn" : c >= 0.3f ? "tired" : "junk";
@@ -39,7 +46,24 @@ namespace Offroad.Vehicle.Parts
         /// <summary>The number its parts' wear was rolled from (kept so a rebuild in the garage rolls the same).</summary>
         public int seed;
 
+        /// <summary>A fresh copy of the blueprint, yours to change.</summary>
         public Blueprint Blueprint => string.IsNullOrEmpty(blueprintJson) ? null : Blueprint.FromJson(blueprintJson);
+
+        string peeked; Blueprint peek; int changes;
+        /// <summary>
+        /// The blueprint to look at, without copying: read it, never change it (change a copy from Blueprint, then
+        /// rebuild). Parsed once per change, so it's cheap to ask every frame.
+        /// </summary>
+        public Blueprint Peek
+        {
+            get
+            {
+                if (!ReferenceEquals(peeked, blueprintJson)) { peeked = blueprintJson; peek = string.IsNullOrEmpty(peeked) ? null : Blueprint.FromJson(peeked); changes++; }
+                return peek;
+            }
+        }
+        /// <summary>Goes up by one each time the build changes (as far as anyone has looked): a cheap way to tell.</summary>
+        public int Changes { get { _ = Peek; return changes; } }
 
         /// <summary>Total weight, balance point, rotational inertia and the outline of the parts, in the vehicle's own space.</summary>
         public void ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out Bounds outline)

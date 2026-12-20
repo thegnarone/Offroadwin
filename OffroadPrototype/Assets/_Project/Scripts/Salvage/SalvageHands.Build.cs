@@ -261,7 +261,7 @@ namespace Offroad.Salvage
                 Sfx.At("clink", at, 0.7f, 0.9f, 3f);
                 if (off.IsTube)
                 {
-                    var mat = TubeSizes.MatOf(off.Diameter);
+                    var mat = off.Mat;
                     float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
                     MaterialStock.Add(mat, kg);
                     string what = MaterialStock.Name(mat).ToLowerInvariant();

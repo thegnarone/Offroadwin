@@ -182,10 +182,12 @@ namespace Offroad.Vehicle.Parts
                 var go = new GameObject($"Part: {spec.name}");
                 go.transform.SetParent(root.transform, false);
                 go.transform.localPosition = pl.position;
+                if (!pl.IsTube && pl.turn != Vector3.zero) go.transform.localRotation = Quaternion.Euler(pl.turn);
                 var vp = go.AddComponent<VehiclePart>();
                 vp.partId = spec.id;
                 vp.condition = condition;
                 vp.index = i;
+                vp.placementId = pl.id;
                 if (pl.IsTube)
                 {
                     Vector3 d = pl.end - pl.position;

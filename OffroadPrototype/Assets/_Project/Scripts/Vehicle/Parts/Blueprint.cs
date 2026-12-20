@@ -11,21 +11,32 @@ namespace Offroad.Vehicle.Parts
     [Serializable]
     public class PartPlacement
     {
+        /// <summary>
+        /// This piece's own number on this build, for as long as it's on it: what other pieces, joints and messages
+        /// call it by. Never reused while the build lives (0 = not numbered yet: the blueprint does it, see Stamp).
+        /// </summary>
+        public int id;
         public string part;
         public Vector3 position;
+        /// <summary>How it's turned from its usual way round (degrees about x, y, z). Beams ignore it: their ends say it.</summary>
+        public Vector3 turn;
         /// <summary>0 = scrap, 1 = like new. Below 0 means "roll it when the vehicle is built" (salvage).</summary>
         public float condition = -1f;
         /// <summary>A drawn tube: its far end (position is the near end). Unused by other parts.</summary>
         public Vector3 end;
         /// <summary>A drawn tube: its outside diameter in metres (0 = the standard 42 mm).</summary>
         public float size;
+        /// <summary>A drawn beam: what it's made of, "steel" or "timber" (blank in old saves: the size said).</summary>
+        public string material;
         /// <summary>Welded on for good, rather than bolted or tacked.</summary>
         public bool welded;
         public float Diameter => size > 0f ? size : TubeSizes.Standard;
-        /// <summary>A drawn tube: its weight, from length and size.</summary>
-        public float TubeKg => Length * TubeSizes.KgPerMetre(Diameter);
+        /// <summary>A drawn tube: its weight, from length, size and what it's made of.</summary>
+        public float TubeKg => Length * TubeSizes.KgPerMetre(Diameter, IsWood);
         /// <summary>A drawn length of timber, not steel.</summary>
-        public bool IsWood => IsTube && TubeSizes.IsWood(Diameter);
+        public bool IsWood => IsTube && (string.IsNullOrEmpty(material) ? TubeSizes.IsWood(Diameter) : material == TubeSizes.Timber);
+        /// <summary>A drawn beam: the stock it comes from and goes back to.</summary>
+        public Offroad.Garage.MatKind Mat => IsWood ? Offroad.Garage.MatKind.Timber : Offroad.Garage.MatKind.Steel;
         public bool IsTube => part == PartIds.Tube;
         public float Length => (end - position).magnitude;
 
@@ -46,6 +57,14 @@ namespace Offroad.Vehicle.Parts
     [Serializable]
     public class Blueprint
     {
+        /// <summary>
+        /// How blueprints are written now. 0: saves from before there was a number (no part ids, material by size).
+        /// 2: every part numbered, beams say what they're made of. Old ones are brought up to date as they load.
+        /// </summary>
+        public const int Current = 2;
+        public int version;
+        /// <summary>The number the next new part gets.</summary>
+        public int nextId = 1;
         public string name = "Vehicle";
         public string displayName = "Vehicle";
         public Color paint = Color.white;
@@ -59,8 +78,32 @@ namespace Offroad.Vehicle.Parts
             return this;
         }
 
-        public string ToJson() => JsonUtility.ToJson(this);
-        public static Blueprint FromJson(string json) => JsonUtility.FromJson<Blueprint>(json);
+        /// <summary>
+        /// Bring it up to date: number any part that has no number yet (or shares one, as a copied-in part can), and
+        /// write down what each beam is made of. Done in list order, so every PC numbers the same blueprint the same.
+        /// </summary>
+        public Blueprint Stamp()
+        {
+            parts ??= new List<PartPlacement>();
+            int top = 0;
+            foreach (var p in parts) if (p != null && p.id > top) top = p.id;
+            if (nextId <= top) nextId = top + 1;
+            var seen = new HashSet<int>();
+            foreach (var p in parts)
+            {
+                if (p == null) continue;
+                if (p.id <= 0 || !seen.Add(p.id)) { p.id = nextId++; seen.Add(p.id); }
+                if (p.IsTube && string.IsNullOrEmpty(p.material)) p.material = TubeSizes.IsWood(p.Diameter) ? TubeSizes.Timber : TubeSizes.Steel;
+            }
+            version = Current;
+            return this;
+        }
+
+        /// <summary>The piece with this number, or null.</summary>
+        public PartPlacement ById(int id) => id > 0 ? parts.Find(p => p.id == id) : null;
+
+        public string ToJson() => JsonUtility.ToJson(Stamp());
+        public static Blueprint FromJson(string json) => JsonUtility.FromJson<Blueprint>(json)?.Stamp();
         public Blueprint Copy() => FromJson(ToJson());
     }
 
@@ -238,10 +281,12 @@ namespace Offroad.Vehicle.Parts
         public static readonly float[] All = { 0.032f, 0.042f, 0.06f, 0.08f, 0.12f };
         public static readonly string[] Names = { "Light 32 mm", "Standard 42 mm", "Heavy 60 mm", "Timber 80 mm", "Beam 120 mm" };
         public static readonly string[] Jobs = { "braces, light", "most of a frame", "strong rails, heavy", "cheap, snaps easily", "stout, still wood" };
+        public const string Steel = "steel", Timber = "timber";
         public static bool IsWood(float d) => d > 0.07f;
         public static Offroad.Garage.MatKind MatOf(float d) => IsWood(d) ? Offroad.Garage.MatKind.Timber : Offroad.Garage.MatKind.Steel;
         /// <summary>Weight by the metre, which is also what it costs. Timber is a square, at 480 kg a cubic metre.</summary>
-        public static float KgPerMetre(float d) => IsWood(d) ? d * d * 480f : PartCatalog.TubeKgPerMetre * d / Standard;
+        public static float KgPerMetre(float d) => KgPerMetre(d, IsWood(d));
+        public static float KgPerMetre(float d, bool wood) => wood ? d * d * 480f : PartCatalog.TubeKgPerMetre * d / Standard;
         /// <summary>Newtons in the middle that snap a sound timber of this size and length (bending strength about 60 MPa: good timber, and for a knock that is over quickly).</summary>
         public static float SnapsAt(float d, float length) => 4f * 60e6f * d * d * d / 6f / Mathf.Max(length, 0.3f);
         public static int IndexOf(float d) { int best = 1; for (int i = 0; i < All.Length; i++) if (Mathf.Abs(All[i] - d) < Mathf.Abs(All[best] - d)) best = i; return best; }

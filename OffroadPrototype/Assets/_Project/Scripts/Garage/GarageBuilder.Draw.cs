@@ -342,7 +342,7 @@ namespace Offroad.Garage
                 if (off == null || onLift == null) return;
                 if (off.IsTube)
                 {
-                    var mat = TubeSizes.MatOf(off.Diameter);
+                    var mat = off.Mat;
                     float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
                     MaterialStock.Add(mat, kg);
                     Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()} saved, the rest is offcuts"

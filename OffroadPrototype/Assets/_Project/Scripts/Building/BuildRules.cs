@@ -61,7 +61,8 @@ namespace Offroad.Building
 
         public static IEnumerable<PartPlacement> Own(Blueprint bp, PartKind kind) => bp.parts.Where(p => !PartIds.IsDolly(p.part) && PartCatalog.Get(p.part)?.kind == kind);
         public static bool Same(Vector3 a, Vector3 b) => (a - b).sqrMagnitude < 1e-4f;
-        public static bool Same(PartPlacement a, PartPlacement b) => a.part == b.part && Same(a.position, b.position) && (!a.IsTube || Same(a.end, b.end));
+        /// <summary>The same piece: by its number when both have one, else by what and where it is.</summary>
+        public static bool Same(PartPlacement a, PartPlacement b) => a.id > 0 && b.id > 0 ? a.id == b.id : a.part == b.part && Same(a.position, b.position) && (!a.IsTube || Same(a.end, b.end));
         public static Vector3 Mirror(Vector3 p) => new Vector3(-p.x, p.y, p.z);
         /// <summary>Whether a beam has another side to be copied to (one lying across the middle doesn't).</summary>
         public static bool HasTwin(Vector3 a, Vector3 b) => !(Same(Mirror(a), a) && Same(Mirror(b), b)) && !(Same(Mirror(a), b) && Same(Mirror(b), a));
@@ -378,7 +379,7 @@ namespace Offroad.Building
                 if (!lim.Holds(a) || !lim.Holds(b)) return "That is off the stand";
                 if (len < MinTube - 0.001f) return "Too short: a beam needs at least 10 cm";
                 if (len > MaxTube + 0.001f) return $"Too long: {MaxTube:0.0} m at most in one piece";
-                float kg = (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
+                float kg = (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter, p.IsWood);
                 if (p.IsWood) timberKg += kg; else steelKg += kg;
             }
             return null;
@@ -443,7 +444,7 @@ namespace Offroad.Building
             {
                 case BuildOp.Kind.Add:
                     if (!Fits(bp, p.part, p.position, op.help, out why)) return false;
-                    bp.parts.Add(new PartPlacement(p.part, p.position, p.condition));
+                    bp.parts.Add(new PartPlacement(p.part, p.position, p.condition) { turn = p.turn });
                     break;
                 case BuildOp.Kind.Beam:
                 {
@@ -451,8 +452,9 @@ namespace Offroad.Building
                     bool twin = op.mirrored && HasTwin(p.position, p.end);
                     if (why == null && twin) why = WhyNotBeam(bp, Mirror(p.position), Mirror(p.end), lim);
                     if (why != null) return false;
-                    bp.parts.Add(new PartPlacement(PartIds.Tube, p.position, 1f) { end = p.end, size = p.size });
-                    if (twin) bp.parts.Add(new PartPlacement(PartIds.Tube, Mirror(p.position), 1f) { end = Mirror(p.end), size = p.size });
+                    string stuff = string.IsNullOrEmpty(p.material) ? (TubeSizes.IsWood(p.Diameter) ? TubeSizes.Timber : TubeSizes.Steel) : p.material;
+                    bp.parts.Add(new PartPlacement(PartIds.Tube, p.position, 1f) { end = p.end, size = p.size, material = stuff });
+                    if (twin) bp.parts.Add(new PartPlacement(PartIds.Tube, Mirror(p.position), 1f) { end = Mirror(p.end), size = p.size, material = stuff });
                     break;
                 }
                 case BuildOp.Kind.TakeOff:

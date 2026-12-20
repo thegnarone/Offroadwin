@@ -214,7 +214,7 @@ namespace Offroad.Building
             if (asm == null || string.IsNullOrEmpty(asm.blueprintJson)) return 0;
             if (counted.TryGetValue(asm.blueprintJson, out int n)) return n;
             if (counted.Count > 40) counted.Clear();
-            return counted[asm.blueprintJson] = BuildRules.Tacked(asm.Blueprint);
+            return counted[asm.blueprintJson] = BuildRules.Tacked(asm.Peek);
         }
 
         void Arc(float dt)
