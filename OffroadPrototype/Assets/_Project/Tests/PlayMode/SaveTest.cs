@@ -66,6 +66,7 @@ namespace Offroad.Tests
                 var axe = ToolPickup.All.Find(t => t.tool == Tool.Axe);
                 if (axe != null) Object.Destroy(axe.gameObject);
                 Workbench.HandBits = 1;
+                Offroad.Yard.YardJobs.Set(Offroad.Yard.YardJobs.Job.Grinder | Offroad.Yard.YardJobs.Job.Roof);
 
                 // ---- a vehicle of your own, out in the yard, with something strapped on ----
                 foreach (var id in new[] { PartIds.MicroFrontAxle, PartIds.MicroRearAxle, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.MicroWheel, PartIds.BucketSeat, PartIds.MicroEngine, PartIds.LogBed }) PartsBin.Put(id, 0.8f);
@@ -161,6 +162,8 @@ namespace Offroad.Tests
                 Assert.That(MaterialStock.Kg(MatKind.Steel), Is.EqualTo(steel).Within(0.05f));
                 Assert.That(PartsBin.Count(PartIds.MicroWheel), Is.EqualTo(wheels));
                 Assert.That(Hotbar.Has(Tool.Axe), Is.True); Assert.That(Hotbar.Has(Tool.Shovel), Is.False);
+                Assert.That(Offroad.Yard.YardJobs.Done, Is.EqualTo(Offroad.Yard.YardJobs.Job.Grinder | Offroad.Yard.YardJobs.Job.Roof), "the yard is as mended as you left it");
+                Assert.That(Grinder.Seized, Is.False); Assert.That(GameObject.Find("Yard: roof mended"), Is.Not.Null);
                 Assert.That(ToolPickup.All.Any(t => t.tool == Tool.Axe), Is.False); Assert.That(ToolPickup.All.Any(t => t.tool == Tool.Shovel), Is.True);
                 Assert.That(Workbench.BestTool, Is.EqualTo(HandTool.Ratchet));
                 Assert.That(ScrapPiles.HeightAt(hole), Is.EqualTo(holeY).Within(0.01f), "the hole");

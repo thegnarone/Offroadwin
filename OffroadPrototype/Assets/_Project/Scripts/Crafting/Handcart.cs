@@ -163,6 +163,8 @@ namespace Offroad.Crafting
             for (int i = 0; i < n; i++)
             {
                 if (hits[i].distance >= near || hits[i].normal.y < 0.5f || hits[i].collider.transform.IsChildOf(notMe) || hits[i].collider.transform.IsChildOf(notYou)) continue;
+                var body = hits[i].collider.attachedRigidbody;
+                if (body != null && !body.isKinematic && body.mass < 400f) continue;   // junk in the way is shoved aside, not climbed
                 near = hits[i].distance; best = hits[i]; any = true;
             }
             return any;
@@ -185,7 +187,7 @@ namespace Offroad.Crafting
             OnFootPlayer.Face = fwd;
             Vector3 axle = you + fwd * 1.2f, up = Vector3.up;
             axle.y = you.y;
-            if (GroundAt(axle, transform, me.transform, out var g)) { axle.y = Mathf.Clamp(g.point.y, you.y - 0.9f, you.y + 0.9f); up = Vector3.Slerp(Vector3.up, g.normal, 0.7f); }
+            if (GroundAt(axle, transform, me.transform, out var g)) { axle.y = Mathf.Clamp(g.point.y, you.y - 0.9f, you.y + 0.9f); up = Vector3.RotateTowards(Vector3.up, Vector3.Slerp(Vector3.up, g.normal, 0.7f), 25f * Mathf.Deg2Rad, 0f); }
             float slope = (axle.y - you.y) / 1.2f;
             Vector3 along = (fwd + Vector3.up * slope).normalized;
             var rot = Quaternion.LookRotation(along, up) * Quaternion.Euler(6f, 0f, 0f);   // legs off the ground

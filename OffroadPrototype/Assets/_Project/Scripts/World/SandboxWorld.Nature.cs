@@ -16,6 +16,8 @@ namespace Offroad.World
         NatureView nature;
         NatureView.Kind[] pines, snowPines, broadleaf, goldLeaf, deadTrees, rocks, logs;
         Mesh[] rockShapes;
+        NatureView.Kind[] crags;
+        static Material cragStone;
         Transform natureRoot;
         Offroad.Wilderness.Wild wild;
         readonly Dictionary<int, GameObject> trunks = new Dictionary<int, GameObject>();
@@ -55,11 +57,18 @@ namespace Offroad.World
                 var log = P(NatureMeshes.Log(i), "DeadWood");
                 logs[i] = nature.AddKind("Log", 40f, 40f, new[] { log }, null);
             }
-            rocks = new NatureView.Kind[6]; rockShapes = new Mesh[rocks.Length];
+            // The big rock in the cliffs is the same stone seen larger, so its pattern does not repeat all over it.
+            if (cragStone == null)
+            {
+                cragStone = new Material(NatureView.Mat("Stone")) { name = "Crag stone" };
+                cragStone.SetFloat("_TexWorldScale", cragStone.GetFloat("_TexWorldScale") * 0.3f);
+            }
+            rocks = new NatureView.Kind[6]; rockShapes = new Mesh[rocks.Length]; crags = new NatureView.Kind[rocks.Length];
             for (int i = 0; i < rocks.Length; i++)
             {
                 rockShapes[i] = NatureMeshes.Rock(i, 2);
                 rocks[i] = nature.AddKind("Rock", 26f, 190f, new[] { P(NatureMeshes.Rock(i, 4), "Stone") }, new[] { P(rockShapes[i], "Stone") });
+                crags[i] = nature.AddKind("Crag", 26f, 190f, new[] { new NatureView.Part(NatureMeshes.Rock(i, 4), cragStone) }, new[] { new NatureView.Part(rockShapes[i], cragStone) });
             }
         }
 
@@ -142,7 +151,7 @@ namespace Offroad.World
         }
 
         /// <summary>Share of 13 m squares with a tree, by leg.</summary>
-        static readonly float[] TreeShare = { 0.045f, 0.06f, 0.34f, 0.12f, 0.11f, 0.015f, 0.17f, 0.08f };
+        static readonly float[] TreeShare = { 0.055f, 0.07f, 0.4f, 0.17f, 0.14f, 0.015f, 0.22f, 0.1f };
 
         /// <summary>Where trees gather: 0 in the clearings, 1 in the thick of it.</summary>
         static float Clump(float x, float z) =>

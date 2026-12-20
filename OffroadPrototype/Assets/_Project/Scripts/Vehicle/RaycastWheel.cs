@@ -26,6 +26,10 @@ namespace Offroad.Vehicle
         [Tooltip("Sideways grip per radian of slip angle, as a multiple of load (set by the tread when the truck fits tyres).")]
         public float corneringStiffness = 9f;
 
+        /// <summary>How far from round it is (m): a home-made wooden wheel bobs as it turns, worse the faster it goes.</summary>
+        [System.NonSerialized] public float outOfRound;
+        float turned;
+
         /// <summary>Tread pattern fitted by the truck. Null = all-terrain baseline.</summary>
         [System.NonSerialized] public TyreTread Tread;
 
@@ -128,6 +132,8 @@ namespace Offroad.Vehicle
             Vector3 mount = transform.position;
             float maxDist = CastAbove + travel + radius + 0.15f;
 
+            float round = radius;
+            if (outOfRound > 0f) { turned = Mathf.Repeat(turned + Omega * dt, Mathf.PI * 2f); round = radius + outOfRound * Mathf.Sin(turned); }
             float bestL = float.MaxValue;
             Vector3 pointSum = Vector3.zero, normalSum = Vector3.zero;
             int contactCount = 0;
@@ -145,7 +151,7 @@ namespace Offroad.Vehicle
                 ls[k] = float.MaxValue;
                 if (CastNearest(origin, -up, maxDist, out RaycastHit hit))
                 {
-                    float drop = Mathf.Sqrt(radius * radius - a * a);
+                    float drop = Mathf.Sqrt(round * round - a * a);
                     ls[k] = hit.distance - CastAbove - drop;
                     hs[k] = hit;
                     if (ls[k] < bestL) { bestL = ls[k]; bestCollider = hit.collider; }
@@ -249,6 +255,14 @@ namespace Offroad.Vehicle
             hardHit = Mathf.Max(Ease(0.6f, 1f, x / travel), hardHit - dt / 0.5f);
             float firm = 1f + SoakUp * hardHit * (v > 0f ? 0.6f : 1.4f);
             float damper = (v > 0f ? bumpDamping : reboundDamping) * Mathf.Clamp(v, -4f, 4f) * DampingScale * dampingBoost * firm;
+            // Standing still, never more than would stop this corner moving in one step: on a light home-made frame the firm
+            // shocks overshot every step, and it buzzed on the spot.
+            float still = 1f - Mathf.Clamp01((rb.linearVelocity.magnitude - 0.8f) / 0.8f);
+            if (still > 0f)
+            {
+                float cap = 0.5f * MassAt(ContactPoint, n) * Mathf.Abs(v) / dt;
+                damper = Mathf.Lerp(damper, Mathf.Clamp(damper, -cap, cap), still);
+            }
 
             float f = Mathf.Max(0f, spring + damper);
             float upDot = Mathf.Max(Vector3.Dot(n, up), 0.4f);

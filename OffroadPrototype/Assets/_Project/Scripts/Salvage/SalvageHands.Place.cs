@@ -110,7 +110,8 @@ namespace Offroad.Salvage
             bool click = input != null && input.Primary && !primaryWas;
             primaryWas = input != null && input.Primary;
             UpdateMarker();
-            if (click && !grabbed) LoadOrPutDown();
+            // With a jerry can at a pump or a vehicle, the button pours instead (E still puts it down).
+            if (click && !grabbed && fuelJob == FuelJob.None) LoadOrPutDown();
         }
 
         /// <summary>Set it down: on the spot, gently, if there is one.</summary>

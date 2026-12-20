@@ -13,7 +13,7 @@ namespace Offroad.Saving
     public class SaveData
     {
         /// <summary>The layout of this file.</summary>
-        public int version = 1;
+        public int version = 2;
         /// <summary>Which map it was played on (SaveGame.World). A newer map keeps your garage but not your holes.</summary>
         public int world;
         public string savedAt;
@@ -24,6 +24,8 @@ namespace Offroad.Saving
         public float facing;
         public string driving;
         public int tools, hands;
+        /// <summary>Which of the yard's jobs are done (YardJobs.Job).</summary>
+        public int jobs;
         public List<Stock> stock = new List<Stock>();
         public List<Bin> bin = new List<Bin>();
         public List<Car> cars = new List<Car>();
@@ -39,10 +41,13 @@ namespace Offroad.Saving
         public List<int> gone = new List<int>();
         public List<Piece> pieces = new List<Piece>();
         public int nextId;
+        /// <summary>Petrol taken out of wrecks.</summary>
+        public List<Drain> drained = new List<Drain>();
 
         [Serializable] public class Stock { public string what; public float kg; }
         [Serializable] public class Bin { public string part; public List<float> worn; }
-        [Serializable] public class Car { public string name, blueprint; public int seed; public Vector3 pos; public Quaternion rot; }
+        [Serializable] public class Car { public string name, blueprint; public int seed; public Vector3 pos; public Quaternion rot; public float[] fuel; }
+        [Serializable] public class Drain { public int wreck; public float litres; }
         [Serializable] public class Strip { public int wreck, point, id; }
 
         /// <summary>A loose thing that has been moved or made.</summary>

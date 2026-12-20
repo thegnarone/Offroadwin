@@ -64,10 +64,12 @@ namespace Offroad.Tests
                 Assert.That(Workbench.BestTool, Is.EqualTo(HandTool.Wrench));
                 me.Teleport(new Vector3(640f, g + 1f, 480f), 0f);
                 Assert.That(Workbench.Near(me.transform.position), Is.False);
-                me.Teleport(new Vector3(655f, g + 0.1f, 528.5f), 0f);
-                Look(new Vector3(655f, g + 1.1f, 530.5f));
+                me.Teleport(SandboxTown.Home(655f, g + 0.1f, 528.5f), 0f);
+                Look(SandboxTown.Home(655f, g + 1.1f, 530.5f));
                 yield return Fixed(0.4f);
                 yield return ScrapBuildShot.Take(cam, "craft_bench");
+                yield return Press();
+                Assert.That(Offroad.Tools.Hotbar.Has(Tool.Wrench), Is.True, "E at the bench takes the wrench lying on it");
                 yield return Press();
                 Assert.That(Workbench.IsOpen, Is.True, "E at the bench opens it");
                 Assert.That(VehicleSwitcher.Busy, Is.True);
@@ -139,12 +141,17 @@ namespace Offroad.Tests
                 yield return Press();
                 Assert.That(hands.Carrying, Is.SameAs(cart.Part), "E at the handles takes hold");
                 Vector3 from = cart.transform.position;
+                // Junk in the way gets shoved along: the cart doesn't try to climb it.
+                Thing(PartIds.BucketSeat, Ground(from + cart.transform.forward * 4f) + Vector3.up * 0.4f).transform.rotation = Quaternion.Euler(0f, 30f, 40f);
                 input.ScriptMove = new Vector2(0f, 1f);
                 float lean = 0f, gap = 0f;
                 for (float t = 0f; t < 5f; t += Time.fixedDeltaTime)
                 {
                     cam.transform.SetPositionAndRotation(me.transform.position + new Vector3(0f, 2f, -3f), Quaternion.identity);
-                    lean = Mathf.Max(lean, Vector3.Angle(cart.transform.up, Vector3.up));
+                    float now = Vector3.Angle(cart.transform.up, Vector3.up);
+                    if (now > 20f && lean <= 20f)
+                        Debug.Log($"[Craft] leaning {now:0} at {t:0.00} s, {cart.Part.Body.position}; touching: " + string.Join(", ", Physics.OverlapBox(cart.Part.Body.position + Vector3.up * 1f, new Vector3(0.8f, 1f, 1.3f)).Where(c => !c.transform.IsChildOf(cart.transform)).Select(c => $"{c.name} {c.transform.position}")));
+                    lean = Mathf.Max(lean, now);
                     gap = Mathf.Max(gap, Vector3.Distance(cart.transform.position, me.transform.position));
                     yield return new WaitForFixedUpdate();
                 }
@@ -160,7 +167,7 @@ namespace Offroad.Tests
                 hands.PutDown();
                 yield return null;
                 int engines = PartsBin.Count(PartIds.MicroEngine), count = cart.Cargo.Count;
-                cart.Part.Body.position = new Vector3(662f, g + 0.06f, 526f); cart.transform.position = cart.Part.Body.position;
+                cart.Part.Body.position = SandboxTown.Home(662f, g + 0.06f, 526f); cart.transform.position = cart.Part.Body.position;
                 cart.Part.Body.linearVelocity = Vector3.zero;
                 yield return Fixed(1.2f + count * 0.5f + 1.5f);
                 Assert.That(cart.Cargo.Count, Is.Zero, "everything went in");

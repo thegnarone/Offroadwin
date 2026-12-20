@@ -111,7 +111,7 @@ namespace Offroad.Salvage
             // Bare hands (or whatever you're holding: you put it away to pick something up).
             if (aimPart != null && aimWreck == null && aimPart.StrappedTo == null && aimPart.HeldBy < 0 && !aimPart.Stuck && aimPart.VehicleUnder() == null)
             {
-                if (press) { PickUp(aimPart); grabbed = true; }
+                if (press) { PickUp(aimPart); grabbed = !IsCan(aimPart); }   // a can stays in your hand, so the button can pour
                 return true;
             }
             if (aimGround && aimPart == null && aimWreck == null && (bar.Current == Tool.Hands || bar.Current == Tool.Wrench)) return Sweep(me, dt, press);

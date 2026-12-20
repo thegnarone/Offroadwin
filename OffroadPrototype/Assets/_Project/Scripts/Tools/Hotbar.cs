@@ -20,7 +20,7 @@ namespace Offroad.Tools
     {
         public const int Count = 6;
         public static Hotbar Instance { get; private set; }
-        static readonly bool[] owned = { true, true, false, false, false, false };
+        static readonly bool[] owned = { true, false, false, false, false, false };
 
         public Tool Current { get; private set; }
         /// <summary>Working with it right now (it swings).</summary>
@@ -39,8 +39,8 @@ namespace Offroad.Tools
             if (Instance != null && !quiet) Instance.Pick(t);
         }
 
-        /// <summary>Hands and a wrench (the game), or everything (the sandbox).</summary>
-        public static void Reset(bool everything) { for (int i = 0; i < Count; i++) owned[i] = everything || i < 2; if (Instance != null) Instance.Current = Tool.Hands; }
+        /// <summary>Bare hands (the game: the wrench is in the toolbox in the garage), or everything (the sandbox).</summary>
+        public static void Reset(bool everything) { for (int i = 0; i < Count; i++) owned[i] = everything || i < 1; if (Instance != null) Instance.Current = Tool.Hands; }
 
         /// <summary>The tools you have, one bit each (for saving).</summary>
         public static int OwnedBits { get { int b = 0; for (int i = 0; i < Count; i++) if (owned[i]) b |= 1 << i; return b; } set { for (int i = 0; i < Count; i++) owned[i] = i == 0 || (value & 1 << i) != 0; } }

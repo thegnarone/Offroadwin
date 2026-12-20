@@ -93,6 +93,7 @@ namespace Offroad.Vehicle.Parts
             var assembly = root.GetComponent<VehicleAssembly>();
             int seed = assembly != null ? assembly.seed : 0;
             root.GetComponent<Winch>()?.Release();
+            if (root.TryGetComponent(out FuelSystem fuel)) fuel.Keep();
             for (int i = root.transform.childCount - 1; i >= 0; i--)
             {
                 var child = root.transform.GetChild(i).gameObject;
@@ -189,6 +190,7 @@ namespace Offroad.Vehicle.Parts
                 {
                     Vector3 d = pl.end - pl.position;
                     float dia = pl.Diameter;
+                    vp.wood = pl.IsWood ? dia : 0f;
                     vp.massOverride = pl.TubeKg;
                     vp.centerOverride = d * 0.5f;
                     vp.sizeOverride = new Vector3(Mathf.Abs(d.x) + dia, Mathf.Abs(d.y) + dia, Mathf.Abs(d.z) + dia);
@@ -295,6 +297,14 @@ namespace Offroad.Vehicle.Parts
             truck.bodyLength = box.size.z;
             truck.dragArea = 0.5f * box.size.x * Mathf.Max(1f, box.max.y - 0.3f);
 
+            if (assembly.parts.Exists(p => p.IsWood))
+            {
+                if (!root.TryGetComponent<WoodStress>(out var stress)) stress = root.AddComponent<WoodStress>();
+                stress.Forget();
+            }
+
+            FuelSystem.On(truck);
+
             // ---- Winch and tow point ----
             // Every vehicle has a winch component (it is also how ropes find things to tie to); without a
             // winch part its own rope is 0 m long.
@@ -311,6 +321,7 @@ namespace Offroad.Vehicle.Parts
             else if (hitch != null) Object.DestroyImmediate(hitch);
             if (anchorSpike != null) root.AddComponent<EarthAnchor>().spike = anchorSpike;
 
+            truck.Locked = onDolly;
             rig.Build(paint);
             Debug.Log($"[Parts] built {bp.name}: {assembly.parts.Count} parts, {mass:0} kg, balance {com.z:0.00} m forward, {com.y:0.00} m up");
             return truck;
@@ -361,6 +372,15 @@ namespace Offroad.Vehicle.Parts
             pivot.transform.SetParent(mount.transform, false);
             w.visual = pivot.transform;
             float outward = Mathf.Sign(hub.x);
+            if (wspec.id == PartIds.WheelWood)
+            {
+                w.outOfRound = Mathf.Lerp(0.022f, 0.011f, wpart.condition);
+                var look = Offroad.Salvage.PartLooks.Make(wspec.id, wpart.condition);
+                foreach (var c in look.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
+                look.transform.SetParent(pivot.transform, false);
+                look.transform.localPosition = new Vector3(0f, -r, 0f);
+                return w;
+            }
             Prim(pivot.transform, "Tyre", PrimitiveType.Cylinder, Vector3.zero, new Vector3(r * 2f, width * 0.5f, r * 2f), PartMaterials.Rubber, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Rim", PrimitiveType.Cylinder, new Vector3(outward * 0.012f, 0, 0), new Vector3(r * 1.25f, width * 0.5f + 0.004f, r * 1.25f), PartMaterials.SteelWheel, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Cap", PrimitiveType.Cylinder, new Vector3(outward * 0.02f, 0, 0), new Vector3(r * 0.45f, width * 0.5f + 0.008f, r * 0.45f), PartMaterials.Metal, new Vector3(0, 0, 90f));

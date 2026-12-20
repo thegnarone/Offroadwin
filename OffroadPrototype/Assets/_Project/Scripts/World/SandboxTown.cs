@@ -13,13 +13,26 @@ namespace Offroad.World
         const float G = SandboxLayout.Base; // ground height everywhere in town
 
         // The garage lift in the open left bay: drive on, press B, build (GarageBuilder).
-        public const float LiftX = 658f, LiftZ = 524f, Ground = SandboxLayout.Base;
+        public const float Ground = SandboxLayout.Base;
+        const float TownLiftX = 658f, TownLiftZ = 524f;
+        static readonly Rect TownPad = Rect.MinMaxRect(664.5f, 508.5f, 671.5f, 515.4f);
+
+        // Which garage is yours: the junkyard's in the game you start from nothing, the one in town everywhere else. The
+        // yard's is laid out the same inside, so everything in it is the town's spot moved over by Shift.
+        public static bool AtYard => Offroad.Player.VehicleSwitcher.ScratchStart;
+        public static Vector3 Shift => AtYard ? new Vector3(SandboxYard.ShiftX, 0f, SandboxYard.ShiftZ) : Vector3.zero;
+        /// <summary>A spot given where it is in the town garage, in the garage that is yours.</summary>
+        public static Vector3 Home(float x, float y, float z) => new Vector3(x, y, z) + Shift;
+        static Rect Moved(Rect r) { Vector3 s = Shift; return new Rect(r.x + s.x, r.y + s.z, r.width, r.height); }
+
+        public static float LiftX => TownLiftX + Shift.x;
+        public static float LiftZ => TownLiftZ + Shift.z;
         /// <summary>The bay a vehicle has to be in to go up on the lift.</summary>
-        public static readonly Rect LiftBay = new Rect(655.5f, 517f, 5f, 12.5f);
+        public static Rect LiftBay => Moved(new Rect(655.5f, 517f, 5f, 12.5f));
         /// <summary>Salvage left at rest here goes into the parts bin: in front of the closed right bay.</summary>
-        public static readonly Rect PartsPad = Rect.MinMaxRect(664.5f, 508.5f, 671.5f, 515.4f);
+        public static Rect PartsPad => Moved(TownPad);
         /// <summary>Inside the garage shed (salvage dropped in here counts too).</summary>
-        public static readonly Rect GarageFloor = Rect.MinMaxRect(652.3f, 516.3f, 675.7f, 531.7f);
+        public static Rect GarageFloor => AtYard ? SandboxYard.Floor : Rect.MinMaxRect(652.3f, 516.3f, 675.7f, 531.7f);
 
         static Transform root;
         static Material siding, roofMetal, concrete, brick, cream, teal, glass, dark, red, white, yellow, lineWhite, pole, wood, rubber, rollDoor, green;
@@ -52,7 +65,7 @@ namespace Offroad.World
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
             MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
             MapPoints.AddArea("Parts shop", "Closed for now.", 708f, 505f, 748f, 528f, 2);
-            MapPoints.AddArea("Fuel station", "Pumps don't work yet.", 650f, 458f, 692f, 495f, 2);
+            MapPoints.AddArea("Fuel station", "Bring a jerry can and hold the button at a pump.", 650f, 458f, 692f, 495f, 2);
             MapPoints.AddArea("Diner", "Closed for now.", 708f, 468f, 752f, 495f, 2);
         }
 
@@ -84,19 +97,19 @@ namespace Offroad.World
             Tyres(g, new Vector3(654f, G, 524f), 5);
             Tyres(g, new Vector3(654f, G, 522.8f), 3);
             // The lift: two yellow posts, floor pads and a hose reel. Nothing on it collides with a truck driving in.
-            foreach (float px in new[] { LiftX - 2.25f, LiftX + 2.25f })
+            foreach (float px in new[] { TownLiftX - 2.25f, TownLiftX + 2.25f })
             {
-                Box(g, "Lift post", new Vector3(px, G + 1.6f, LiftZ), new Vector3(0.28f, 3.2f, 0.32f), yellow);
-                Box(g, "Lift arm", new Vector3(px + (px < LiftX ? 0.45f : -0.45f), G + 0.06f, LiftZ), new Vector3(0.9f, 0.08f, 0.16f), dark, collide: false);
+                Box(g, "Lift post", new Vector3(px, G + 1.6f, TownLiftZ), new Vector3(0.28f, 3.2f, 0.32f), yellow);
+                Box(g, "Lift arm", new Vector3(px + (px < TownLiftX ? 0.45f : -0.45f), G + 0.06f, TownLiftZ), new Vector3(0.9f, 0.08f, 0.16f), dark, collide: false);
             }
-            Wall(g, LiftX - 1.1f, LiftX + 1.1f, LiftZ - 2.6f, LiftZ + 2.6f, 0f, 0.025f, yellow, collide: false);
-            Wall(g, LiftX - 1.0f, LiftX + 1.0f, LiftZ - 2.5f, LiftZ + 2.5f, 0f, 0.03f, dark, collide: false);
+            Wall(g, TownLiftX - 1.1f, TownLiftX + 1.1f, TownLiftZ - 2.6f, TownLiftZ + 2.6f, 0f, 0.025f, yellow, collide: false);
+            Wall(g, TownLiftX - 1.0f, TownLiftX + 1.0f, TownLiftZ - 2.5f, TownLiftZ + 2.5f, 0f, 0.03f, dark, collide: false);
             // PARTS IN pad out front of the closed bay: drop salvage here and it goes in the parts bin.
-            Wall(g, PartsPad.xMin, PartsPad.xMax, PartsPad.yMin, PartsPad.yMax, 0f, 0.028f, yellow, collide: false);
-            Wall(g, PartsPad.xMin + 0.15f, PartsPad.xMax - 0.15f, PartsPad.yMin + 0.15f, PartsPad.yMax - 0.15f, 0f, 0.032f, concrete, collide: false);
+            Wall(g, TownPad.xMin, TownPad.xMax, TownPad.yMin, TownPad.yMax, 0f, 0.028f, yellow, collide: false);
+            Wall(g, TownPad.xMin + 0.15f, TownPad.xMax - 0.15f, TownPad.yMin + 0.15f, TownPad.yMax - 0.15f, 0f, 0.032f, concrete, collide: false);
             Sign(g, "PARTS IN", new Vector3(668f, G + 3.4f, z0 - 0.05f), 3.4f, S180: false, ink: new Color(0.12f, 0.1f, 0.05f), board: new Color(0.98f, 0.78f, 0.15f));
             // The scrap grinder beside the pad: parts dropped in its hopper come out as material bundles.
-            Offroad.Salvage.Grinder.Build(g, new Vector3(674.3f, G, 511.5f));
+            if (!AtYard) Offroad.Salvage.Grinder.Build(g, new Vector3(674.3f, G, 511.5f));
             // Floor inside is a little darker concrete.
             Wall(g, x0 + t, x1 - t, z0 + t, z1 - t, -0.05f, 0.02f, concrete, collide: false);
         }
@@ -121,6 +134,9 @@ namespace Offroad.World
             Tyres(g, new Vector3(710.5f, G, 515.5f), 4);
             Wall(g, 729.5f, 730.7f, 514.5f, 515.7f, 0f, 0.14f, wood);
         }
+
+        /// <summary>Where the petrol pumps stand.</summary>
+        public static readonly Vector3[] Pumps = { new Vector3(668f, G + 1f, 485f), new Vector3(668f, G + 1f, 487f), new Vector3(674f, G + 1f, 485f), new Vector3(674f, G + 1f, 487f) };
 
         static void FuelStation()
         {
@@ -287,7 +303,7 @@ namespace Offroad.World
         }
 
         /// <summary>A painted board with block letters. Faces south (seen from the south) unless S180, then north.</summary>
-        static void Sign(Transform parent, string text, Vector3 centre, float width, bool S180, Color ink, Color board)
+        internal static GameObject Sign(Transform parent, string text, Vector3 centre, float width, bool S180, Color ink, Color board)
         {
             var tex = PixelFont.Render(text, ink, board);
             float height = width * tex.height / tex.width;
@@ -299,6 +315,7 @@ namespace Offroad.World
             go.transform.rotation = Quaternion.Euler(0f, S180 ? 180f : 0f, 0f);
             go.transform.localScale = new Vector3(width, height, 1f);
             go.GetComponent<MeshRenderer>().sharedMaterial = Surfaces.Picture("Sign " + text, tex);
+            return go;
         }
 
         static void MakeMaterials()

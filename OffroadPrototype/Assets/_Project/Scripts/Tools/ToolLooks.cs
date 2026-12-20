@@ -138,20 +138,19 @@ namespace Offroad.Tools
         public void Take()
         {
             Hotbar.Give(tool);
+            if (tool == Tool.Wrench) Notice.Show("The old toolbox: one wrench, a dried-up biro and a mouse nest. It's a start");
+            Offroad.Audio.Sfx.At("pickup", transform.position, 0.5f);
             Destroy(gameObject);
         }
 
-        /// <summary>Where they were left: a shovel at the farm dump, an axe in a block by the wood, a pickaxe among the stones.</summary>
+        /// <summary>Where they were left: a wrench on the bench, a shovel by the garage door, an axe in the chopping block, a pickaxe among the stones.</summary>
         public static void EnsureAll()
         {
             if (!VehicleSwitcher.ScratchStart || All.Count > 0) return;
             Vector3 On(float x, float z, float up) { var p = new Vector3(x, 0f, z); p.y = ScrapPiles.HeightAt(p) + up; return p; }
-            Put(Tool.Shovel, On(833.5f, 563.5f, 0.82f), Quaternion.Euler(172f, 30f, 0f));
-            float bx = SandboxWorld.WoodX - 20f, bz = SandboxWorld.WoodZ + 33f;
-            var block = ItemMesh.Make("Chopping block", m => { m.Cyl(new Vector3(0f, 0.2f, 0f), 0.5f, 0.4f, NatureView.Mat("Trunk")); m.Cyl(new Vector3(0f, 0.2f, 0f), 0.46f, 0.415f, NatureView.Mat("DeadWood")); });
-            ItemMesh.RoundCollider(block, new Vector3(0f, 0.2f, 0f), 0.25f, 0.4f);
-            block.transform.position = On(bx, bz, 0f);
-            Put(Tool.Axe, On(bx, bz, 0.745f) + Vector3.back * 0.454f, Quaternion.Euler(115f, 0f, 0f));   // the edge bites 5 cm into the block
+            Put(Tool.Wrench, new Vector3(804.75f, SandboxTown.Ground + 1.02f, 545.95f), Quaternion.Euler(0f, 35f, 0f) * Quaternion.Euler(90f, 0f, 0f));
+            Put(Tool.Shovel, On(812.1f, 531.78f, 0.97f), Quaternion.Euler(193f, 0f, 0f));   // leaning on the garage wall
+            Put(Tool.Axe, On(SandboxYard.Block.x, SandboxYard.Block.z, 0.745f) + Vector3.back * 0.454f, Quaternion.Euler(115f, 0f, 0f));   // the edge bites 5 cm into the block
             Put(Tool.Pickaxe, On(SandboxWorld.WoodX - 58f, SandboxWorld.WoodZ + 17f, 0.62f), Quaternion.Euler(165f, 70f, 8f));
             // The torch is a long way out: on the ground by the break in the crashed cargo plane (only the valley has it).
             var plane = new Vector3(ValleyLayout.Plane.x - 7.8f, 0f, ValleyLayout.Plane.y - 3.7f);

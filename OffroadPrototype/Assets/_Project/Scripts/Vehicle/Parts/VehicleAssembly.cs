@@ -15,7 +15,12 @@ namespace Offroad.Vehicle.Parts
         /// <summary>Set for parts whose weight depends on how they were made (a drawn tube): else the catalog's.</summary>
         [System.NonSerialized] public float massOverride = -1f;
         [System.NonSerialized] public Vector3 centerOverride, sizeOverride;
-        public float MassKg => massOverride >= 0f ? massOverride : Spec != null ? Spec.massKg : 0f;
+        /// <summary>Side of a drawn timber (m), 0 for anything else.</summary>
+        [System.NonSerialized] public float wood;
+        public bool IsWood => wood > 0f;
+        /// <summary>What it holds right now (petrol), on top of its own weight.</summary>
+        [System.NonSerialized] public float loadKg;
+        public float MassKg => (massOverride >= 0f ? massOverride : Spec != null ? Spec.massKg : 0f) + loadKg;
         public Vector3 MassCenter => massOverride >= 0f ? centerOverride : Spec != null ? Spec.massCenter : Vector3.zero;
         public Vector3 MassSize => massOverride >= 0f ? sizeOverride : Spec != null ? Spec.massSize : Vector3.zero;
 

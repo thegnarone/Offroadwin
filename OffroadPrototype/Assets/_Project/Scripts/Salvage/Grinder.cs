@@ -41,17 +41,17 @@ namespace Offroad.Salvage
         void OnDestroy() { if (Instance == this) Instance = null; }
 
         /// <summary>Builds the grinder with its back to the garage wall, at ground point `at`.</summary>
-        public static Grinder Build(Transform parent, Vector3 at)
+        public static Grinder Build(Transform parent, Vector3 at, bool onPosts = false)
         {
             var go = new GameObject("Grinder");
             go.transform.SetParent(parent, false);
             go.transform.position = at;
             var gr = go.AddComponent<Grinder>();
-            gr.MakeLook();
+            gr.MakeLook(onPosts);
             return gr;
         }
 
-        void MakeLook()
+        void MakeLook(bool onPosts)
         {
             var frame = Surfaces.Worn("Grinder frame", new Color(0.25f, 0.27f, 0.28f), 0.35f, 0.6f, Surfaces.Bump.Grime, 0.7f);
             var paint = Surfaces.Worn("Grinder paint", new Color(0.12f, 0.42f, 0.22f), 0.35f, 0.2f, Surfaces.Bump.Grime, 0.6f);
@@ -87,8 +87,10 @@ namespace Offroad.Salvage
             Destroy(sign.GetComponent<Collider>());
             sign.name = "Sign: GRINDER";
             sign.transform.SetParent(transform, false);
-            sign.transform.localPosition = new Vector3(0f, 2.6f, 4.4f);
-            float w = 2.2f;
+            // ...or on two posts of its own, where there is no wall.
+            sign.transform.localPosition = onPosts ? new Vector3(0f, 2.25f, 0.95f) : new Vector3(0f, 2.6f, 4.4f);
+            if (onPosts) foreach (float px in new[] { -0.6f, 0.6f }) Block("Sign post", new Vector3(px, 1.25f, 0.99f), new Vector3(0.07f, 2.5f, 0.07f), frame, true);
+            float w = onPosts ? 1.5f : 2.2f;
             sign.transform.localScale = new Vector3(w, w * tex.height / tex.width, 1f);
             sign.GetComponent<Renderer>().sharedMaterial = Surfaces.Picture("Sign GRINDER", tex);
 
@@ -118,8 +120,19 @@ namespace Offroad.Salvage
             return Mathf.Abs(p.x) < Inner * 0.5f + 0.15f && Mathf.Abs(p.z) < Inner * 0.5f + 0.15f && p.y > FloorY - 0.1f && p.y < FloorY + 1.2f;
         }
 
+        /// <summary>Rusted solid: nothing gets ground until somebody frees it up (YardJobs).</summary>
+        public static bool Seized;
+        LoosePart told;
+
         void FixedUpdate()
         {
+            if (Seized)
+            {
+                Grinding = null; grindTime = 0f;
+                foreach (var lp in LoosePart.All)
+                    if (lp != told && Grindable(lp)) { told = lp; Notice.Show("The grinder is rusted solid. Free it up first"); break; }
+                return;
+            }
             // Keep grinding the same part while it stays put; otherwise look for one.
             if (Grinding == null || !Grindable(Grinding)) { Grinding = null; grindTime = 0f; }
             if (Grinding == null)
@@ -127,7 +140,7 @@ namespace Offroad.Salvage
                     if (Grindable(lp)) { Grinding = lp; grindTime = 0f; Notice.Show($"Grinding the {lp.Spec?.name}..."); break; }
         }
 
-        bool Grindable(LoosePart lp) => lp != null && !lp.Delivered && !lp.IsBundle && !lp.Stuck && lp.Cart == null && lp.partId != Offroad.Crafting.Crafted.Cart && !lp.Remote && lp.HeldBy < 0 && lp.StrappedTo == null && InHopper(lp);
+        bool Grindable(LoosePart lp) => lp != null && !lp.Delivered && !lp.IsBundle && !lp.Stuck && lp.Cart == null && lp.partId != Offroad.Crafting.Crafted.Cart && lp.partId != Offroad.Crafting.Crafted.Sled && !lp.Remote && lp.HeldBy < 0 && lp.StrappedTo == null && InHopper(lp);
 
         void Update()
         {

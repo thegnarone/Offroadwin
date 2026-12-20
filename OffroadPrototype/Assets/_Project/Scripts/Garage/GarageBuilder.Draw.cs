@@ -21,7 +21,7 @@ namespace Offroad.Garage
     /// </summary>
     public partial class GarageBuilder
     {
-        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch, Winch, Bed }
+        public enum DrawTool { Tube, Axle, Wheel, Springs, Seat, Engine, Erase, Stretch, Winch, Bed, Tank }
         public enum DrawView { Free, Top, Side }
 
         /// <summary>The stand (or a machine started on it) is up: the draw builder is in charge, not the slot panel.</summary>
@@ -153,7 +153,7 @@ namespace Offroad.Garage
         IEnumerable<PartPlacement> Own(PartKind kind) =>
             bp.parts.Where(p => !PartIds.IsDolly(p.part) && PartCatalog.Get(p.part)?.kind == kind);
 
-        float SteelUsed => bp.parts.Where(p => p.IsTube).Sum(p => p.TubeKg);
+        float SteelUsed => bp.parts.Where(p => p.IsTube && !p.IsWood).Sum(p => p.TubeKg);
         float TubeMetres => bp.parts.Where(p => p.IsTube).Sum(p => p.Length);
 
         /// <summary>The build's own weight and balance point, from its parts (not the dolly).</summary>
@@ -308,16 +308,20 @@ namespace Offroad.Garage
         }
 
         public bool DrawTube(Vector3 a, Vector3 b) => AddTube(a, b, out _);
+        /// <summary>Choose what to draw with (an index into TubeSizes).</summary>
+        public void PickTube(int size) => tubeSize = Mathf.Clamp(size, 0, TubeSizes.All.Length - 1);
 
         bool TubeOk(Vector3 a, Vector3 b, out string why)
         {
             float len = (b - a).magnitude;
-            float kg = len * PartCatalog.TubeKgPerMetre * TubeSizes.All[tubeSize] / TubeSizes.Standard;
+            float kg = len * TubeSizes.KgPerMetre(TubeSizes.All[tubeSize]);
+            var mat = TubeSizes.MatOf(TubeSizes.All[tubeSize]);
+            string stuff = MaterialStock.Name(mat).ToLowerInvariant();
             bool both = mirror && MirrorDiffers(a, b);
             if (both) kg *= 2f;
             why = len < MinTube ? "Too short"
                 : len > MaxTube ? $"Too long: {MaxTube:0.0} m at most in one piece"
-                : MaterialStock.Kg(MatKind.Steel) < kg ? $"Not enough steel: needs {kg:0.0} kg, you have {MaterialStock.Kg(MatKind.Steel):0.0} kg (grind scrap for more)"
+                : MaterialStock.Kg(mat) < kg ? $"Not enough {stuff}: needs {kg:0.0} kg, you have {MaterialStock.Kg(mat):0.0} kg ({(mat == MatKind.Timber ? "saw logs at the workbench" : "grind scrap")} for more)"
                 : bp.parts.Any(p => p.IsTube && ((p.position - a).sqrMagnitude < 1e-4f && (p.end - b).sqrMagnitude < 1e-4f || (p.position - b).sqrMagnitude < 1e-4f && (p.end - a).sqrMagnitude < 1e-4f)) ? "There's a tube there already"
                 : null;
             return why == null;
@@ -342,8 +346,8 @@ namespace Offroad.Garage
                 kg += t2.TubeKg;
                 joins.Add(Mirror(a)); joins.Add(Mirror(b));
             }
-            MaterialStock.Take(MatKind.Steel, kg);
-            return Commit($"Tube on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of steel", joins);
+            MaterialStock.Take(TubeSizes.MatOf(dia), kg);
+            return Commit($"{(t1.IsWood ? "Timber" : "Tube")} on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of {MaterialStock.Name(TubeSizes.MatOf(dia)).ToLowerInvariant()}", joins);
         }
 
         /// <summary>Bolt a part from the bin at a spot (and its mirror twin, for wheels).</summary>
@@ -369,10 +373,10 @@ namespace Offroad.Garage
             var spec = PartCatalog.Get(p.part);
             Remember("take off " + (spec?.name ?? p.part));
             bp.parts.RemoveAt(index);
-            if (p.IsTube) MaterialStock.Add(MatKind.Steel, p.TubeKg);
+            if (p.IsTube) MaterialStock.Add(TubeSizes.MatOf(p.Diameter), p.TubeKg);
             else if (spec != null && spec.kind != PartKind.Driveshaft) PartsBin.Put(p.part, Mathf.Max(0f, p.condition));
             Normalise();
-            bool ok = Apply(p.IsTube ? "Tube off: the steel goes back on the rack" : $"{spec?.name} off, back in the bin");
+            bool ok = Apply(p.IsWood ? "Timber off: back on the pile" : p.IsTube ? "Tube off: the steel goes back on the rack" : $"{spec?.name} off, back in the bin");
             Sfx.At("clink", onLift.transform.position + Vector3.up, 0.6f, 0.9f, 3f);
             return ok;
         }
@@ -554,12 +558,13 @@ namespace Offroad.Garage
                 case DrawTool.Engine:
                 case DrawTool.Winch:
                 case DrawTool.Bed:
+                case DrawTool.Tank:
                 {
                     if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
-                    var kind = dTool == DrawTool.Seat ? PartKind.Seat : dTool == DrawTool.Winch ? PartKind.Winch : dTool == DrawTool.Bed ? PartKind.Plate : PartKind.Engine;
-                    hoverValid = dPart != null && !Own(kind).Any();
+                    var kind = dTool == DrawTool.Seat ? PartKind.Seat : dTool == DrawTool.Winch ? PartKind.Winch : dTool == DrawTool.Bed ? PartKind.Plate : dTool == DrawTool.Tank ? PartKind.Tank : PartKind.Engine;
+                    hoverValid = dPart != null && (kind == PartKind.Tank ? Own(kind).Count() < 4 : !Own(kind).Any());
                     if (dPart == null) hoverWhy = "Pick one from the bin";
-                    else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : kind == PartKind.Winch ? "a winch" : kind == PartKind.Plate ? "a bed" : "an engine")} already (right-click it to take it off)";
+                    else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : kind == PartKind.Winch ? "a winch" : kind == PartKind.Plate ? "a bed" : kind == PartKind.Tank ? "four tanks" : "an engine")} already (right-click it to take it off)";
                     break;
                 }
                 case DrawTool.Stretch:
@@ -703,7 +708,7 @@ namespace Offroad.Garage
             SetTubeGhost(ref ghostA, tube, startPt, hoverPt, mat);
             SetTubeGhost(ref ghostB, tube && mirror && MirrorDiffers(startPt, hoverPt), Mirror(startPt), Mirror(hoverPt), mat);
 
-            string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine || dTool == DrawTool.Winch || dTool == DrawTool.Bed ? dPart : null;
+            string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine || dTool == DrawTool.Winch || dTool == DrawTool.Bed || dTool == DrawTool.Tank ? dPart : null;
             bool showLook = lookId != null && (hoverValid || hoverWhy != null) && !orbiting && hoverPt != Vector3.zero || lookId != null && dTool == DrawTool.Wheel && hoverValid;
             if (drawLook != null && (drawLookId != lookId || !showLook)) { Destroy(drawLook); drawLook = null; }
             if (showLook && drawLook == null)
@@ -859,15 +864,15 @@ namespace Offroad.Garage
             if (dTool == DrawTool.Tube && hasStart)
             {
                 float len = (hoverPt - startPt).magnitude;
-                float kg = len * PartCatalog.TubeKgPerMetre * TubeSizes.All[tubeSize] / TubeSizes.Standard * (mirror && MirrorDiffers(startPt, hoverPt) ? 2f : 1f);
-                text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg steel" + (mirror && MirrorDiffers(startPt, hoverPt) ? "  (x2 mirrored)" : "");
+                float kg = len * TubeSizes.KgPerMetre(TubeSizes.All[tubeSize]) * (mirror && MirrorDiffers(startPt, hoverPt) ? 2f : 1f);
+                text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg {MaterialStock.Name(TubeSizes.MatOf(TubeSizes.All[tubeSize])).ToLowerInvariant()}" + (mirror && MirrorDiffers(startPt, hoverPt) ? "  (x2 mirrored)" : "");
             }
             else if (dTool == DrawTool.Tube && hoverSnapped && !stretching && TubeEnds().Any(s => Same(s, hoverPt)))
             { text = "Drag: new tube from here     Shift+drag: stretch this end"; good = true; }
             else if (hoverIndex >= 0 && (dTool == DrawTool.Erase || dTool == DrawTool.Tube))
             {
                 var p = bp.parts[hoverIndex];
-                text = (p.IsTube ? $"Tube {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
+                text = (p.IsTube ? $"{(p.IsWood ? "Timber" : "Tube")} {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
                 good = true;
             }
             else if (dTool == DrawTool.Stretch) text = stretching ? null : hoverValid ? "Drag this end to stretch the tube (or move the joint)" : "Point at a tube end";
@@ -900,7 +905,9 @@ namespace Offroad.Garage
             if (!Own(PartKind.Seat).Any()) return "A seat: pick it, then click a crossmember to bolt it on.";
             step = 5; tool = DrawTool.Engine; kind = PartKind.Engine;
             if (!Own(PartKind.Engine).Any()) return "An engine: pick it, then click a crossmember (near the back balances best).";
-            step = 6; tool = dTool; kind = null;
+            step = 6; tool = DrawTool.Tank; kind = PartKind.Tank;
+            if (FuelSystem.Needed && !Own(PartKind.Tank).Any()) return "A fuel tank: pick it, then click a tube to bolt it on. Then pour some petrol in from a jerry can.";
+            tool = dTool; kind = null;
             done = true;
             return "Ready! Press T to test drive it off the stand. Or keep tinkering: roll hoop, springs, heavier tube.";
         }
@@ -940,8 +947,8 @@ namespace Offroad.Garage
 
             // Steel and the tube sizes.
             float steel = MaterialStock.Kg(MatKind.Steel);
-            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), "FRAME  ·  draw with steel tube", head); y += 20f;
-            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), $"Steel: {steel:0.0} kg   (enough for {steel / PartCatalog.TubeKgPerMetre:0.0} m)", steel < 3f ? bad : keyVal); y += 22f;
+            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), "FRAME  ·  draw with steel or timber", head); y += 20f;
+            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), $"Steel {steel:0.0} kg     Timber {MaterialStock.Kg(MatKind.Timber):0.0} kg", steel < 3f && MaterialStock.Kg(MatKind.Timber) < 3f ? bad : keyVal); y += 22f;
             for (int i = 0; i < TubeSizes.All.Length; i++)
             {
                 bool sel = dTool == DrawTool.Tube && tubeSize == i;
@@ -950,7 +957,7 @@ namespace Offroad.Garage
                 var ic = PartIcons.Get(PartIds.Tube, TubeSizes.All[i]);
                 if (ic != null) GUI.DrawTexture(new Rect(b.x + 3f, b.y + 3f, 38f, 38f), ic);
                 GUI.Label(new Rect(b.x + 48f, b.y + 3f, b.width - 50f, 20f), TubeSizes.Names[i], row);
-                GUI.Label(new Rect(b.x + 48f, b.y + 22f, b.width - 50f, 20f), $"{PartCatalog.TubeKgPerMetre * TubeSizes.All[i] / TubeSizes.Standard:0.0} kg/m" + (i == 0 ? "  braces, light" : i == 1 ? "  most of a frame" : "  strong rails, heavy"), rowSmall);
+                GUI.Label(new Rect(b.x + 48f, b.y + 22f, b.width - 50f, 20f), $"{TubeSizes.KgPerMetre(TubeSizes.All[i]):0.0} kg/m  {TubeSizes.Jobs[i]}", rowSmall);
                 if (GUI.Button(b, GUIContent.none, GUIStyle.none)) { SetDrawTool(DrawTool.Tube); tubeSize = i; }
                 y += 48f;
             }
@@ -965,6 +972,7 @@ namespace Offroad.Garage
                 ("springs and shocks (optional)", PartKind.Springs, DrawTool.Springs),
                 ("DRIVER AND POWER  ·  seats", PartKind.Seat, DrawTool.Seat),
                 ("engines", PartKind.Engine, DrawTool.Engine),
+                (FuelSystem.Needed ? "fuel tanks" : "fuel tanks (optional)", PartKind.Tank, DrawTool.Tank),
                 ("EXTRAS  ·  winches (optional)", PartKind.Winch, DrawTool.Winch),
                 ("beds for loads (optional)", PartKind.Plate, DrawTool.Bed),
             };
@@ -989,6 +997,7 @@ namespace Offroad.Garage
                     GUI.Box(new Rect(b.x + b.width - 44f, b.y + 6f, 38f, 22f), "x" + PartsBin.Count(id), tag);
                     string line = spec.axle != null ? (spec.axle.steering ? "steers  " : "") + (spec.axle.driven ? "driven  " : "") + $"{spec.massKg:0} kg"
                                 : spec.engine != null ? $"{SpecHp(spec.engine):0} hp  {spec.massKg:0} kg"
+                                : spec.kind == PartKind.Tank ? $"{spec.tank.Litres:0} litres  {spec.massKg:0} kg"
                                 : $"{spec.massKg:0} kg  {VehiclePart.Describe(PartsBin.Best(id))}";
                     GUI.Label(new Rect(b.x + 54f, b.y + 24f, b.width - 58f, 22f), line, rowSmall);
                     if (GUI.Button(b, new GUIContent("", spec.job), GUIStyle.none)) SetDrawTool(g.tool, id);

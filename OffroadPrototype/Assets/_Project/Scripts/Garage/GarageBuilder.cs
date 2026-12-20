@@ -26,11 +26,13 @@ namespace Offroad.Garage
         public static bool Open => Instance != null && Instance.open;
         /// <summary>A vehicle was rebuilt here from a changed blueprint (co-op tells the others).</summary>
         public static event Action<PickupTruck> Rebuilt;
+        /// <summary>Something outside the garage changed what a vehicle is made of (a beam snapped): co-op tells the others.</summary>
+        public static void TellChanged(PickupTruck t) => Rebuilt?.Invoke(t);
 
         const float LiftHeight = 1.15f;
-        static readonly Vector3 BayOut = new Vector3(SandboxTown.LiftX, 0f, 520f);       // on the floor, facing out
-        static readonly Vector3 TestSpot = new Vector3(SandboxTown.LiftX, 0f, 505.5f);   // out front, facing the street
-        static readonly Vector3 WaitSpot = new Vector3(666f, 0f, 509f);                  // your truck while a trailer is up
+        static Vector3 BayOut => SandboxTown.Home(658f, 0f, 520f);       // on the floor, facing out
+        static Vector3 TestSpot => SandboxTown.Home(658f, 0f, 505.5f);   // out front, facing the street
+        static Vector3 WaitSpot => SandboxTown.Home(666f, 0f, 509f);                  // your truck while a trailer is up
 
         bool open;
         PickupTruck myTruck, onLift, testing;
@@ -123,6 +125,7 @@ namespace Offroad.Garage
             if (sw.player == null) return;
             Vector3 p = sw.player.transform.position;
             if (!SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z)) && !SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) return;
+            if (!Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) { Notice.Show("You need a wrench to build anything. Try the toolbox on the bench"); return; }
             PickupTruck target = null;
             foreach (var t in FindObjectsByType<PickupTruck>()) if (!t.isTrailer && InBay(t)) { target = t; break; }
             if (target == null) { var st = Stands(); if (st.Count > 0) target = st[0]; }
@@ -138,7 +141,7 @@ namespace Offroad.Garage
             if (hide)
             {
                 Vector3 p = sw.player.transform.position;
-                if (SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) sw.player.Teleport(new Vector3(663f, SandboxTown.Ground + 0.1f, 512.5f), 0f);
+                if (SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) sw.player.Teleport(SandboxTown.Home(663f, SandboxTown.Ground + 0.1f, 512.5f), 0f);
                 walkerHidden = sw.player.gameObject.activeSelf;
                 sw.player.gameObject.SetActive(false);
             }
@@ -219,7 +222,7 @@ namespace Offroad.Garage
         }
 
         /// <summary>Where the build stand waits, inside the garage by the closed bay.</summary>
-        public static readonly Vector3 StandHome = new Vector3(668f, 0f, 525f);
+        public static Vector3 StandHome => StarterTrucks.StandSpot;
 
         /// <summary>A build that started on the dolly stand (still on it, or turned into a buggy).</summary>
         public static bool IsStand(PickupTruck v) => v != null && v.name.StartsWith("Stand ");

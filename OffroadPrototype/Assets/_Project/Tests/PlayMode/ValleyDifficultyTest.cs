@@ -172,12 +172,29 @@ namespace Offroad.Tests
             return bz;
         }
 
+        /// <summary>A rock or tree where the truck was put down: it would be standing on it, which says nothing about the land.</summary>
+        string InTheWay()
+        {
+            foreach (var c in Physics.OverlapBox(truck.transform.position + Vector3.up * 0.9f, new Vector3(1.1f, 0.6f, 2.2f), truck.transform.rotation, ~0, QueryTriggerInteraction.Ignore))
+                if (!(c is TerrainCollider) && !c.transform.IsChildOf(truck.transform)) return $"{c.name} ({c.bounds.size.x:0.0} x {c.bounds.size.y:0.0} x {c.bounds.size.z:0.0} m)";
+            return null;
+        }
+
         IEnumerator Run(float x, float z, bool track)
         {
             truck.driveMode = DriveMode.FourHigh;
             float yaw = 90f;
-            truck.TeleportTo(new Vector3(x, DeformableTerrain.HeightAt(new Vector3(x, 0f, z), 0f) + 0.6f, z), yaw);
             input.ScriptThrottle = 0f; input.ScriptSteer = 0f; input.ScriptBrake = 0f;
+            for (int back = 0; ; back++)
+            {
+                truck.TeleportTo(new Vector3(x, DeformableTerrain.HeightAt(new Vector3(x, 0f, z), 0f) + 0.6f, z), yaw);
+                yield return Wait(0.05f);
+                string on = InTheWay();
+                if (on == null) break;
+                Debug.Log($"[Difficulty] start ({x:0}, {z:0}) is on top of {on}" + (back < 6 ? ": starting 3 m further back" : ": giving up looking"));
+                if (back == 6) break;
+                x -= 3f;
+            }
             yield return Wait(1.5f);
             var rb = truck.Body;
             float far = 0f, still = 0f, slow = 0f;

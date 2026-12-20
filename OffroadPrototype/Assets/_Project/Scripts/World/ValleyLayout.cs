@@ -355,7 +355,9 @@ namespace Offroad.World
             float away = 0.35f + 0.65f * SandboxLayout.Smooth(0f, 280f, outside);
             crest *= ease * near;
             gully *= rough;
-            return BarrierHeight(x, z, ease) + (hills + ridges * rough + benches) * near * away + bumps * Mathf.Lerp(0.15f + ByLeg(TrackRough, x), 1f, ease) * away - gully * ByLeg(GullyDepth, x) * away;
+            float untamed = Untamed(x, z, l.riverZ, trackD);
+            float land = Ledges(x, z, (hills + ridges * rough + benches) * near * away, untamed);
+            return BarrierHeight(x, z, ease) + land + bumps * Mathf.Lerp(0.15f + ByLeg(TrackRough, x), 1f, ease) * away - gully * ByLeg(GullyDepth, x) * away - Ravine(x, z, gn, untamed);
         }
 
         static float RiverDistance(float z, in Line l) => Mathf.Abs(z - l.riverZ) / Mathf.Sqrt(1f + l.riverSlope * l.riverSlope);
@@ -443,6 +445,7 @@ namespace Offroad.World
                 // One bank cut steep, the other sloping, changing along the river; even at the crossings.
                 float uneven = 1f + SandboxLayout.Noise(x / 170f, z > rz ? 2.5f : 6.5f, 123) * 1.3f;
                 bankRun *= Mathf.Lerp(uneven, 1f, AtCrossing(x));
+                bankRun = CutBank(x, z > rz, bankRun, drop, trackD);
                 if (riverD < rw + bankRun)
                 {
                     float surface = floor - drop;

@@ -58,6 +58,7 @@ namespace Offroad.World
             PlacePosts();
             PlaceDrop2Props();
             SandboxTown.Build(transform);
+            SandboxYard.Build(transform);
             AddWater();
             if (valley) BuildValley();
             else AddEdgeWalls();
@@ -81,6 +82,8 @@ namespace Offroad.World
             public Vector2 origin;
             public float size, baseY, sizeY;
             public int heightRes, alphaRes;
+            /// <summary>Metres between height points of a coarser tile to the west, east, south and north (0 = no coarser one there).</summary>
+            public Vector4 coarser;
             /// <summary>Valley land: steep ground shows rock and the cliffs' ledges grow over. Off for the proving ground, whose ramps stay plain.</summary>
             public bool wild;
             public Sampler sample;
@@ -145,6 +148,16 @@ namespace Offroad.World
             deform.rebuildSource = tile => Fill(data, spec);
         }
 
+        static float AlongCoarse(TileSpec spec, float x, float z, bool northSouth, float step)
+        {
+            float start = northSouth ? spec.origin.y : spec.origin.x, t = ((northSouth ? z : x) - start) / step, a = Mathf.Floor(t + 1e-4f);
+            float p = start + a * step, q = p + step;
+            float ha, hb;
+            if (northSouth) { spec.sample(x, p, out ha, out _); spec.sample(x, q, out hb, out _); }
+            else { spec.sample(p, z, out ha, out _); spec.sample(q, z, out hb, out _); }
+            return Mathf.Lerp(ha, hb, t - a);
+        }
+
         /// <summary>Writes the layout's heights and paint into a tile's terrain data; returns its soil map.</summary>
         static byte[] Fill(TerrainData data, TileSpec spec)
         {
@@ -167,6 +180,9 @@ namespace Offroad.World
                     for (int x = 0; x < res; x++)
                     {
                         sample(origin.x + x * cell, wz, out float h, out _);
+                        // Beside a coarser tile this edge follows that tile's straight runs, so no crack shows between them.
+                        if (x == 0 && spec.coarser.x > 0f || x == res - 1 && spec.coarser.y > 0f) h = AlongCoarse(spec, origin.x + x * cell, wz, true, x == 0 ? spec.coarser.x : spec.coarser.y);
+                        else if (z0 + j == 0 && spec.coarser.z > 0f || z0 + j == res - 1 && spec.coarser.w > 0f) h = AlongCoarse(spec, origin.x + x * cell, wz, false, z0 + j == 0 ? spec.coarser.z : spec.coarser.w);
                         heights[j, x] = Mathf.Clamp01((h - baseY) * inv);
                     }
                 });
@@ -194,6 +210,17 @@ namespace Offroad.World
                     tex[z * ar + x] = (byte)t;
                 }
             });
+
+            // Too steep to hold any earth: bare rock.
+            if (spec.wild)
+                Parallel.For(1, ar - 1, z =>
+                {
+                    for (int x = 1; x < ar - 1; x++)
+                    {
+                        float sx = high[z * ar + x + 1] - high[z * ar + x - 1], sz = high[(z + 1) * ar + x] - high[(z - 1) * ar + x];
+                        if (sx * sx + sz * sz > 4f * acell * acell * 1.1f) { soil[z * ar + x] = (byte)SandboxLayout.S.Rock; tex[z * ar + x] = (byte)SandboxLayout.T.Rock; }
+                    }
+                });
 
             // Paint: a 3x3 blur of the layer choice, so borders are soft.
             for (int z0 = 0; z0 < ar; z0 += Band)
@@ -307,6 +334,7 @@ namespace Offroad.World
             if (x > 550f && x < 920f && z > 90f && z < 430f) return false;            // ford, wet zone, gravel
             if (x > 550f && x < 910f && z > 580f && z < 905f) return false;           // jump park
             if (x > 635f && x < 765f && z > 440f && z < 560f) return false;           // town
+            if (SandboxLayout.InYard(x, z, 6f)) return false;                         // the junkyard
             return true;
         }
 
@@ -568,6 +596,7 @@ namespace Offroad.World
             MapPoints.AddArea("Hill climb", "Dirt ramps on the south face, rock ramps on the east face: 15°, 25°, 35°, 45°.", 60f, 590f, 420f, 830f, 0);
             RegisterDrop2Places();
             SandboxTown.RegisterPlaces();
+            SandboxYard.RegisterPlaces();
         }
 
         void RegisterDrop2Places()

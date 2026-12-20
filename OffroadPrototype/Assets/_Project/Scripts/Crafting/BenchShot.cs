@@ -32,9 +32,11 @@ namespace Offroad.Crafting
             var input = InputReader.Instance;
             input.Scripted = true;
             MaterialStock.Add(MatKind.Steel, 34f); MaterialStock.Add(MatKind.Logs, 70f); MaterialStock.Add(MatKind.Rubber, 7f); MaterialStock.Add(MatKind.Copper, 2f);
-            sw.player.Teleport(new Vector3(655f, SandboxTown.Ground + 0.1f, 528.5f), 0f);
+            sw.player.Teleport(SandboxTown.Home(655f, SandboxTown.Ground + 0.1f, 528.5f), 0f);
             yield return new WaitForSeconds(1.5f);
             yield return Shot("bench_1_walk_up");
+            input.ScriptPressInteract();   // the wrench lying on it
+            yield return new WaitForSeconds(1f);
             input.ScriptPressInteract();
             yield return new WaitForSeconds(1.5f);
             Debug.Log($"[BenchShot] open: {Workbench.IsOpen}");
@@ -56,6 +58,18 @@ namespace Offroad.Crafting
             input.ScriptMove = new Vector2(0f, 1f);
             yield return new WaitForSeconds(2f);
             yield return Shot("bench_6_pushing");
+            input.ScriptMove = Vector2.zero;
+            if (SalvageHands.Instance.Carrying != null) SalvageHands.Instance.PutDown();
+            if (SandboxTown.AtYard)
+            {
+                sw.player.Teleport(new Vector3(838.4f, SandboxTown.Ground + 0.45f, 547.6f), -25f);
+                yield return new WaitForSeconds(1.5f);
+                yield return Shot("yard_house");
+                sw.player.Teleport(new Vector3(809f, SandboxTown.Ground + 0.1f, 527f), 0f);
+                yield return new WaitForSeconds(1.5f);
+                yield return Shot("yard_garage");
+            }
+            foreach (var l in FindObjectsByType<Light>()) if (l.type == LightType.Point) Debug.Log($"[BenchShot] lamp {l.name} at {l.transform.position}: {l.intensity:0}");
             Debug.Log("[BenchShot] done");
             Application.Quit();
         }

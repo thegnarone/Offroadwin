@@ -5,7 +5,7 @@ using Offroad.Vehicle.Parts;
 namespace Offroad.Garage
 {
     /// <summary>The raw materials of the game. Only some are made yet (by the grinder); the rest come later.</summary>
-    public enum MatKind { Dirt, Gravel, Sand, Rock, Logs, Steel, Aluminium, Rubber, Copper, Plastic }
+    public enum MatKind { Dirt, Gravel, Sand, Rock, Logs, Steel, Aluminium, Rubber, Copper, Plastic, Timber }
 
     /// <summary>
     /// Raw materials you own, in kilograms: what bundles turn into when they reach the garage, and what the
@@ -56,6 +56,7 @@ namespace Offroad.Garage
         {
             if (s == null) return new (MatKind, float)[0];
             if (s.made != null) return s.made;
+            if (s.id == PartIds.PlankBed || s.id == PartIds.WheelWood) return new[] { (MatKind.Timber, 0.92f), (MatKind.Steel, 0.08f) };
             if (s.id == PartIds.Counterweight) return new[] { (MatKind.Rock, 0.9f), (MatKind.Steel, 0.1f) };
             switch (s.kind)
             {
@@ -65,6 +66,7 @@ namespace Offroad.Garage
                 case PartKind.Seat: return new[] { (MatKind.Steel, 0.4f), (MatKind.Plastic, 0.4f), (MatKind.Rubber, 0.2f) };
                 case PartKind.Skin: return new[] { (MatKind.Steel, 0.85f), (MatKind.Plastic, 0.15f) };
                 case PartKind.Plate: return s.id == PartIds.TrailerDeck ? new[] { (MatKind.Logs, 0.8f), (MatKind.Steel, 0.2f) } : new[] { (MatKind.Steel, 1f) };
+                case PartKind.Tank: return new[] { (MatKind.Steel, 1f) };
                 case PartKind.Springs: return new[] { (MatKind.Steel, 0.9f), (MatKind.Rubber, 0.1f) };
                 default: return new[] { (MatKind.Steel, 1f) };
             }

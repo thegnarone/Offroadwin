@@ -47,8 +47,8 @@ namespace Offroad.Player
         /// can drive are ones you built yourself on the garage stand. The sandbox keeps its micro truck.
         /// </summary>
         public static bool ScratchStart;
-        /// <summary>Where you start on foot in the game loop: in town, near the first scrap pile.</summary>
-        public static readonly Vector3 ScratchSpot = new Vector3(640f, 0f, 472f);
+        /// <summary>Where you start on foot in the game loop: on the road, looking at the gate of the yard you just bought.</summary>
+        public static Vector3 ScratchSpot => Offroad.World.SandboxYard.Arrive;
 
         /// <summary>In the game loop, only what you built can be driven.</summary>
         public static bool MayDrive(PickupTruck v) => !ScratchStart || (v != null && v.name.StartsWith("Stand "));
@@ -64,11 +64,14 @@ namespace Offroad.Player
 
         void Start()
         {
+            Busy = false;   // a new map starts with no screen open, however the last one was left
             Offroad.Garage.GarageBuilder.EnsureExists();
             Offroad.Salvage.SalvageHands.EnsureExists();
             Offroad.Tools.Hotbar.EnsureExists();
             Offroad.Tools.ToolPickup.EnsureAll();
             Offroad.Crafting.Workbench.EnsureExists();
+            Offroad.Yard.YardJobs.EnsureExists();
+            FuelSystem.Needed = ScratchStart;
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
             // Start in the truck the scene's camera was following, or the first one.
@@ -80,14 +83,16 @@ namespace Offroad.Player
             {
                 Offroad.Garage.PartsBin.Restore(new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<float>>());   // nothing in the bin yet
                 Offroad.Garage.MaterialStock.Reset();
+                Offroad.Salvage.SalvageHands.Drained.Clear();
+                Offroad.Crafting.Crafted.PutFirstCan();
             }
             if (ScratchStart)
             {
                 Vector3 at = ScratchSpot;
                 at.y = Offroad.Terrain.DeformableTerrain.At(at) != null ? Offroad.Terrain.DeformableTerrain.HeightAt(at) + 0.1f : (first != null ? first.transform.position.y : 1f);
-                player.Teleport(at, 230f);
+                player.Teleport(at, 0f);
                 GetOut();
-                Offroad.UI.Notice.Show("No truck yet. Strip the scrap piles, carry the parts to the garage, build something on the stand (B inside).");
+                Offroad.UI.Notice.Show("So this is the yard you bought. It looked better in the photo. See what's in the garage");
             }
             else if (StartOnFoot && first != null)
             {
@@ -130,23 +135,32 @@ namespace Offroad.Player
         /// <summary>Once what you built has driven out of the garage, there's an empty stand for the next one.</summary>
         void NextStand()
         {
+            // With a second bay there are two places for one.
+            if (StandAt(Offroad.Vehicle.Parts.StarterTrucks.StandSpot, first: true)) return;
+            if (Offroad.Yard.YardJobs.Has(Offroad.Yard.YardJobs.Job.SecondBay)) StandAt(Offroad.World.SandboxYard.SecondStand, first: false);
+        }
+
+        /// <summary>Put an empty stand here if nothing you built is in the way. The first spot waits until you have built something.</summary>
+        bool StandAt(Vector3 spot, bool first)
+        {
             int builds = 0;
             foreach (var v in vehicles)
             {
                 if (!Offroad.Garage.GarageBuilder.IsStand(v)) continue;
                 builds++;
-                Vector3 gap = v.transform.position - Offroad.Vehicle.Parts.StarterTrucks.StandSpot;
-                if (new Vector2(gap.x, gap.z).magnitude < 7f) return;
+                Vector3 gap = v.transform.position - spot;
+                if (new Vector2(gap.x, gap.z).magnitude < (first ? 7f : 4f)) return false;
             }
-            if (builds == 0 || builds >= MostBuilds) return;
+            if (builds == 0 || builds >= MostBuilds) return false;
             for (int n = 2; n <= MostBuilds; n++)
             {
                 string name = "Stand " + n;
                 if (vehicles.Exists(v => v != null && v.name == name)) continue;
-                var s = Offroad.Vehicle.Parts.StarterTrucks.MakeStand(name);
+                var s = Offroad.Vehicle.Parts.StarterTrucks.MakeStand(name, spot);
                 if (s != null) Register(s);
-                return;
+                return s != null;
             }
+            return false;
         }
 
         /// <summary>Asked first when E is pressed on foot (carrying parts); true means it used the press.</summary>
@@ -339,7 +353,11 @@ namespace Offroad.Player
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
-        static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => AutoInstall();
+        static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            FuelSystem.Needed = ScratchStart;   // a new map starts by its own rules, whatever the last one used
+            AutoInstall();
+        }
 
         static void AutoInstall()
         {

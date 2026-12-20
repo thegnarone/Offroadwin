@@ -37,9 +37,10 @@ namespace Offroad.Crafting
         public static bool IsMaking => Instance != null && Instance.making != null;
 
         /// <summary>The bench top, on the map.</summary>
-        public static readonly Rect Bench = Rect.MinMaxRect(653f, 529.5f, 657f, 531.5f);
+        public static Rect Bench { get { Vector3 s = SandboxTown.Shift; return new Rect(653f + s.x, 529.5f + s.z, 4f, 2f); } }
         static float G => SandboxTown.Ground;
-        static Vector3 Vice => new Vector3(656.3f, G + 1.02f, 529.85f);
+        static Vector3 TownVice => new Vector3(656.3f, G + 1.02f, 529.85f);
+        static Vector3 Vice => TownVice + SandboxTown.Shift;
 
         // ------------------------------------------------------------ bolting tools
 
@@ -66,7 +67,35 @@ namespace Offroad.Crafting
             id = part, icon = part, name = name, line = line, cost = cost, seconds = 3.5f, make = () => { PartsBin.Put(part, condition); Notice.Show($"{name} made: it's in your parts bin"); }
         };
 
-        static List<Recipe> tools, field, builds;
+        static Recipe ForFloor(string what, string name, string line, int count, float seconds, params (MatKind, float)[] cost) => new Recipe
+        {
+            id = what, icon = what, name = name, line = line, cost = cost, seconds = seconds, make = () =>
+            {
+                // On the garage floor, beside each other, wherever there is room.
+                Vector3 at = SandboxTown.Home(662.3f, G + 0.12f, 521.5f);
+                for (int i = 0; i < count; i++)
+                {
+                    for (int k = 0; k < 8 && Physics.CheckBox(at + Vector3.up * 0.45f, new Vector3(0.6f, 0.35f, 1f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore); k++) at.x += 1.3f;
+                    Crafted.Make(what, at, Quaternion.Euler(0f, 180f, 0f));
+                    at.x += 1.3f;
+                }
+                Notice.Show($"{name} made: on the garage floor");
+            }
+        };
+
+        /// <summary>Logs in, squared timber out. A quarter goes to sawdust.</summary>
+        public const float SawLogs = 40f, SawTimber = 30f;
+
+        static List<Recipe> tools, field, builds, saw;
+        public static List<Recipe> SawRecipes => saw ??= new List<Recipe>
+        {
+            new Recipe { id = "saw.timber", icon = "saw.timber", name = "Saw timber", line = $"{SawTimber:0} kg of beams to build with", cost = Cost((MatKind.Logs, SawLogs)), seconds = 3f, make = () => { MaterialStock.Add(MatKind.Timber, SawTimber); Notice.Show($"{SawTimber:0} kg of timber: draw with it on the stand"); } },
+            ForBin(PartIds.PlankBed, "Plank bed", "Light, with boards all round", 1f, (MatKind.Timber, 22f), (MatKind.Steel, 2f)),
+            new Recipe { id = PartIds.WheelWood, icon = PartIds.WheelWood, name = "Wooden wheels, a pair", line = "Wobbly, slow, nearly free", cost = Cost((MatKind.Timber, 18f), (MatKind.Steel, 2f)), seconds = 4f, make = () => { PartsBin.Put(PartIds.WheelWood, 1f); PartsBin.Put(PartIds.WheelWood, 1f); Notice.Show("Two wooden wheels made: they are in your parts bin"); } },
+            ForFloor(Crafted.Ramp, "Plank ramps, a pair", "Drive up onto things", 2, 4f, (MatKind.Timber, 44f)),
+            ForFloor(Crafted.Crib, "Cribbing, a pair", "Stack under a wheel to lift it", 2, 2.5f, (MatKind.Timber, 22f)),
+            ForFloor(Crafted.Sled, "Log sled", "Load it, then winch it home", 1, 4f, (MatKind.Timber, 44f), (MatKind.Steel, 2f)),
+        };
         public static List<Recipe> ToolRecipes => tools ??= new List<Recipe>
         {
             ForTool(Tool.Shovel, "Dig, and sack gravel and sand", (MatKind.Steel, 4f), (MatKind.Logs, 3f)),
@@ -80,20 +109,22 @@ namespace Offroad.Crafting
         {
             new Recipe { id = Crafted.Cart, icon = Crafted.Cart, name = "Handcart", line = $"Push up to {Handcart.MaxLoad:0} kg home on foot", cost = Cost((MatKind.Steel, 15f), (MatKind.Logs, 25f), (MatKind.Rubber, 6f)), seconds = 4f, make = MakeCart },
             new Recipe { id = Crafted.Mat, icon = Crafted.Mat, name = "Grip mats, a pair", line = "Lay them under stuck wheels", cost = Cost((MatKind.Rubber, 20f)), make = MakeMats },
+            ForFloor(Crafted.Can, "Jerry can", $"Carries {Crafted.CanLitres:0} litres of petrol", 1, 2.5f, (MatKind.Steel, 5f)),
         };
         public static List<Recipe> BuildRecipes => builds ??= new List<Recipe>
         {
+            ForBin(PartIds.TankFlat, "Car tank", "Forty litres and a bit", 0.9f, (MatKind.Steel, 10f)),
             ForBin(PartIds.LogBed, "Log bed", "Something to carry loads on", 1f, (MatKind.Logs, 60f), (MatKind.Steel, 5f)),
             ForBin(PartIds.BucketSeat, "Bucket seat", "Every machine needs one", 0.8f, (MatKind.Steel, 8f), (MatKind.Rubber, 3f)),
             ForBin(PartIds.SmallWinch, "Small winch", "Pulls you out, or things in", 0.9f, (MatKind.Steel, 25f), (MatKind.Copper, 8f)),
             ForBin(PartIds.SpringsHeavy, "Heavy springs, one axle", "Stiffer, for heavy loads", 0.9f, (MatKind.Steel, 22f), (MatKind.Rubber, 2f)),
         };
-        public static IEnumerable<Recipe> AllRecipes => ToolRecipes.Concat(FieldRecipes).Concat(BuildRecipes);
+        public static IEnumerable<Recipe> AllRecipes => ToolRecipes.Concat(FieldRecipes).Concat(BuildRecipes).Concat(SawRecipes);
 
         static void MakeCart()
         {
             // Beside the bench, facing the door, wherever there's room.
-            Vector3 at = new Vector3(662.3f, G + 0.06f, 526.6f);
+            Vector3 at = SandboxTown.Home(662.3f, G + 0.06f, 526.6f);
             for (int i = 0; i < 6 && Physics.CheckBox(at + Vector3.up * 0.7f, new Vector3(0.5f, 0.5f, 1f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore); i++) at.x += 1.25f;
             Crafted.Make(Crafted.Cart, at, Quaternion.Euler(0f, 180f, 0f));
             Notice.Show("Handcart made: it's by the bench. Load it up out there, park it in here and it unloads");
@@ -101,7 +132,7 @@ namespace Offroad.Crafting
 
         static void MakeMats()
         {
-            for (int i = 0; i < 2; i++) Crafted.Make(Crafted.Mat, new Vector3(660.4f + i * 0.8f, G + 0.15f + i * 0.1f, 529.6f), Quaternion.identity);
+            for (int i = 0; i < 2; i++) Crafted.Make(Crafted.Mat, SandboxTown.Home(660.4f + i * 0.8f, G + 0.15f + i * 0.1f, 529.6f), Quaternion.identity);
             Notice.Show("Two grip mats made: they're on the floor by the bench");
         }
 
@@ -189,9 +220,9 @@ namespace Offroad.Crafting
             if (input != null && Time.frameCount > openedAt + 1)
             {
                 if (input.InteractPressed || input.PadCancelPressed) { Close(); return; }
-                var cols = new[] { ToolRecipes, FieldRecipes, BuildRecipes };
-                if (input.MenuLeftPressed) col = (col + 2) % 3;
-                if (input.MenuRightPressed) col = (col + 1) % 3;
+                var cols = new[] { ToolRecipes, FieldRecipes, BuildRecipes, SawRecipes };
+                if (input.MenuLeftPressed) col = (col + 3) % 4;
+                if (input.MenuRightPressed) col = (col + 1) % 4;
                 if (input.MenuUpPressed) row--;
                 if (input.MenuDownPressed) row++;
                 row = Mathf.Clamp(row, 0, cols[col].Count - 1);
@@ -225,7 +256,7 @@ namespace Offroad.Crafting
                 var board = Surfaces.Worn("Pegboard", new Color(0.5f, 0.38f, 0.22f), 0.15f, 0f, Surfaces.Bump.Grime, 0.5f);
                 var wood = Surfaces.Worn("Bench handle", new Color(0.55f, 0.36f, 0.18f), 0.25f, 0f, Surfaces.Bump.Grime, 0.4f);
                 // The vice, at the front edge of the bench.
-                Vector3 v = Vice - Vector3.up * 0.02f;
+                Vector3 v = TownVice - Vector3.up * 0.02f;
                 m.Cyl(v + V(0f, 0.02f, 0f), 0.2f, 0.04f, blue);
                 m.Box(v + V(0f, 0.1f, 0.03f), V(0.14f, 0.16f, 0.16f), blue);
                 m.Box(v + V(0f, 0.12f, -0.11f), V(0.14f, 0.12f, 0.06f), blue);
@@ -243,20 +274,22 @@ namespace Offroad.Crafting
                 for (int i = 0; i < 4; i++) { float x = 655.4f + i * 0.2f; m.Bar(V(x, G + 2.3f, 531.62f), V(x, G + 2.16f, 531.62f), 0.035f, i % 2 == 0 ? blue : wood); m.Bar(V(x, G + 2.16f, 531.62f), V(x, G + 1.98f, 531.62f), 0.012f, steel); }
                 m.Turned(V(656.35f, G + 2.05f, 531.6f), black, V(90f, 0f, 0f), new Vector2(0.13f, -0.02f), new Vector2(0.2f, -0.02f), new Vector2(0.2f, 0.02f), new Vector2(0.13f, 0.02f), new Vector2(0.13f, -0.02f));
                 // A lamp on a cord.
-                m.Bar(V(655.6f, G + 4.2f, 530.2f), V(655.6f, G + 2.75f, 530.2f), 0.012f, black);
+                m.Bar(V(655.6f, G + 4.8f, 530.2f), V(655.6f, G + 2.75f, 530.2f), 0.012f, black);
                 m.Turned(V(655.6f, G + 2.6f, 530.2f), blue, Vector3.zero, new Vector2(0.24f, 0f), new Vector2(0.06f, 0.14f), new Vector2(0.03f, 0.18f));
                 m.Cyl(V(655.6f, G + 2.61f, 530.2f), 0.09f, 0.06f, PartMaterials.Lamp);
             });
             g.transform.SetParent(transform, false);
+            g.transform.position = SandboxTown.Shift;   // drawn where it stands in town
             var lamp = new GameObject("Bench lamp").AddComponent<Light>();
             lamp.transform.SetParent(transform, false);
-            lamp.transform.position = new Vector3(655.6f, G + 2.5f, 530.1f);
+            lamp.transform.position = SandboxTown.Home(655.6f, G + 2.5f, 530.1f);
             lamp.type = LightType.Point;
             lamp.color = new Color(1f, 0.86f, 0.66f);
             lamp.range = 9f;
             lamp.shadows = LightShadows.None;
             lamp.lightUnit = UnityEngine.Rendering.LightUnit.Lumen;
             lamp.intensity = 350000f;   // the camera is set for daylight, so a lamp needs daylight strength to show
+            Offroad.World.LampWake.On(lamp);
         }
 
         // ------------------------------------------------------------ on the screen
@@ -271,7 +304,7 @@ namespace Offroad.Crafting
 
         static readonly (MatKind mat, string from)[] Sources =
         {
-            (MatKind.Steel, "wrecks and scrap heaps"), (MatKind.Logs, "fell a tree, or planks"), (MatKind.Rubber, "tyres, in the grinder"),
+            (MatKind.Steel, "wrecks and scrap heaps"), (MatKind.Logs, "fell a tree, or planks"), (MatKind.Timber, "saw it from logs"), (MatKind.Rubber, "tyres, in the grinder"),
             (MatKind.Copper, "wire, motors, engines"), (MatKind.Aluminium, "engines, in the grinder"),
         };
 
@@ -288,8 +321,9 @@ namespace Offroad.Crafting
                 chip = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
                 go = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             }
-            const float cw = 384f, ch = 96f, gap = 10f, pad = 22f, top = 92f;
-            float w = cw * 3f + gap * 2f + pad * 2f, h = top + 6f * (ch + gap) + pad;
+            const float ch = 96f, gap = 10f, pad = 22f, top = 92f;
+            float cw = Mathf.Min(384f, (Ui.W - pad * 2f - gap * 3f - 8f) / 4f);
+            float w = cw * 4f + gap * 3f + pad * 2f, h = top + 6f * (ch + gap) + pad;
             float x = (Ui.W - w) * 0.5f, y = Mathf.Max(8f, (Ui.H - h) * 0.45f);
             Fill(new Rect(0f, 0f, Ui.W, Ui.H), new Color(0f, 0f, 0f, 0.35f));
             Fill(new Rect(x, y, w, h), Panel);
@@ -299,20 +333,21 @@ namespace Offroad.Crafting
             Column(0, x + pad, y, "TOOLS", ToolRecipes);
             Column(1, x + pad + cw + gap, y, "OUT IN THE FIELD", FieldRecipes);
             Column(2, x + pad + (cw + gap) * 2f, y, "FOR YOUR BUILDS", BuildRecipes);
+            Column(3, x + pad + (cw + gap) * 3f, y, "AT THE SAW", SawRecipes);
 
             // What you have, under the middle column, and where more comes from.
-            float sx = x + pad + cw + gap, sy = y + top + 2f * (ch + gap) + 12f;
+            float sx = x + pad + cw + gap, sy = y + top + FieldRecipes.Count * (ch + gap) + 10f;
             Text(new Rect(sx, sy, cw, 20f), "YOUR STOCK", head, Amber);
-            sy += 26f;
+            sy += 24f;
             foreach (var (m, from) in Sources)
             {
                 float kg = MaterialStock.Kg(m);
-                Fill(new Rect(sx, sy, cw, 34f), Card);
-                Fill(new Rect(sx, sy + 31f, cw * Mathf.Clamp01(kg / 100f), 3f), kg >= 1f ? Good : Dim);
-                Text(new Rect(sx + 12f, sy + 6f, 110f, 22f), MaterialStock.Name(m), name, kg >= 0.5f ? Ink : Dim);
-                Text(new Rect(sx + 116f, sy + 6f, 70f, 22f), $"{kg:0} kg", name, kg >= 0.5f ? Ink : Dim);
-                Text(new Rect(sx + 196f, sy + 8f, cw - 200f, 20f), from, line, Dim);
-                sy += 39f;
+                Fill(new Rect(sx, sy, cw, 32f), Card);
+                Fill(new Rect(sx, sy + 29f, cw * Mathf.Clamp01(kg / 100f), 3f), kg >= 1f ? Good : Dim);
+                Text(new Rect(sx + 12f, sy + 5f, 110f, 22f), MaterialStock.Name(m), name, kg >= 0.5f ? Ink : Dim);
+                Text(new Rect(sx + 116f, sy + 5f, 70f, 22f), $"{kg:0} kg", name, kg >= 0.5f ? Ink : Dim);
+                Text(new Rect(sx + 196f, sy + 7f, cw - 200f, 20f), from, line, Dim);
+                sy += 36f;
             }
             string e = InputReader.Button("E", "B", "A");
             Text(new Rect(sx, y + h - pad - 60f, cw, 22f), InputReader.Instance != null && InputReader.Instance.UsingPad ? "D-pad  choose      A  make it" : "Click a card to make it", line, Dim);

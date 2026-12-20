@@ -26,7 +26,7 @@ namespace Offroad.Salvage
                 case PartKind.Wheel:
                 {
                     var size = TyreCatalog.Sizes[Mathf.Clamp(spec.wheel.tyreSize, 0, TyreCatalog.Sizes.Length - 1)];
-                    var g = ItemMesh.Make(partId, m => Wheel(m, size.Radius, size.Width, spec.wheel.tyreTread));
+                    var g = ItemMesh.Make(partId, m => { if (partId == PartIds.WheelWood) WoodWheel(m, size.Radius, size.Width); else Wheel(m, size.Radius, size.Width, spec.wheel.tyreTread); });
                     ItemMesh.RoundCollider(g, V(0f, size.Radius, 0f), size.Radius, size.Width, V(0f, 0f, 90f));
                     return g;
                 }
@@ -55,6 +55,25 @@ namespace Offroad.Salvage
         static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
         static Vector2 P(float r, float y) => new Vector2(r, y);
         static readonly Vector3 AlongX = new Vector3(0f, 0f, 90f), AlongZ = new Vector3(90f, 0f, 0f);
+
+        /// <summary>Three thick boards cut to a rough round, two battens across them and a steel strap round the hub.</summary>
+        static void WoodWheel(ItemMesh m, float r, float w)
+        {
+            Vector3 c = V(0f, r, 0f);
+            var sawn = PartShapes.Sawn; float h = w * 0.5f;
+            m.Turned(c, sawn, AlongX, P(0f, -h), P(r * 0.93f, -h), P(r, -h * 0.7f), P(r, h * 0.7f), P(r * 0.93f, h), P(0f, h));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    m.Box(c + V(s * (h + 0.012f), 0f, k * r * 0.42f), V(0.026f, r * 1.5f, 0.07f), sawn);
+                    m.Box(c + V(s * (h + 0.002f), k * r * 0.33f, 0f), V(0.006f, 0.008f, r * 1.8f), PartMaterials.Black);   // gaps between the boards
+                    for (int e = -1; e <= 1; e += 2) m.Cyl(c + V(s * (h + 0.026f), e * r * 0.55f, k * r * 0.42f), 0.022f, 0.014f, PartMaterials.Steel, AlongX);
+                }
+                m.Cyl(c + V(s * (h + 0.015f), 0f, 0f), r * 0.42f, 0.035f, PartMaterials.Metal, AlongX);
+            }
+            m.Cyl(c, r * 0.2f, w + 0.09f, PartMaterials.Steel, AlongX);
+        }
 
         /// <summary>A tyre on a dished steel wheel, standing up, axle along x. Chunkier treads get bigger lugs.</summary>
         static void Wheel(ItemMesh m, float r, float w, int tread)

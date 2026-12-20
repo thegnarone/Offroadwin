@@ -21,7 +21,9 @@ namespace Offroad.Vehicle.Parts
         public float size;
         public float Diameter => size > 0f ? size : TubeSizes.Standard;
         /// <summary>A drawn tube: its weight, from length and size.</summary>
-        public float TubeKg => Length * PartCatalog.TubeKgPerMetre * Diameter / TubeSizes.Standard;
+        public float TubeKg => Length * TubeSizes.KgPerMetre(Diameter);
+        /// <summary>A drawn length of timber, not steel.</summary>
+        public bool IsWood => IsTube && TubeSizes.IsWood(Diameter);
         public bool IsTube => part == PartIds.Tube;
         public float Length => (end - position).magnitude;
 
@@ -224,12 +226,22 @@ namespace Offroad.Vehicle.Parts
 
 namespace Offroad.Vehicle.Parts
 {
-    /// <summary>The tube sizes you can draw with: light for braces, standard for most of it, heavy for rails.</summary>
+    /// <summary>
+    /// What you can draw with. Steel tube: light for braces, standard for most of it, heavy for rails. Sawn timber: square,
+    /// cheap and easy to come by, but it creaks, cracks and snaps where steel only bends. The size alone says which it is.
+    /// </summary>
     public static class TubeSizes
     {
         public const float Standard = 0.042f;
-        public static readonly float[] All = { 0.032f, 0.042f, 0.06f };
-        public static readonly string[] Names = { "Light 32 mm", "Standard 42 mm", "Heavy 60 mm" };
+        public static readonly float[] All = { 0.032f, 0.042f, 0.06f, 0.08f, 0.12f };
+        public static readonly string[] Names = { "Light 32 mm", "Standard 42 mm", "Heavy 60 mm", "Timber 80 mm", "Beam 120 mm" };
+        public static readonly string[] Jobs = { "braces, light", "most of a frame", "strong rails, heavy", "cheap, snaps easily", "stout, still wood" };
+        public static bool IsWood(float d) => d > 0.07f;
+        public static Offroad.Garage.MatKind MatOf(float d) => IsWood(d) ? Offroad.Garage.MatKind.Timber : Offroad.Garage.MatKind.Steel;
+        /// <summary>Weight by the metre, which is also what it costs. Timber is a square, at 480 kg a cubic metre.</summary>
+        public static float KgPerMetre(float d) => IsWood(d) ? d * d * 480f : PartCatalog.TubeKgPerMetre * d / Standard;
+        /// <summary>Newtons in the middle that snap a sound timber of this size and length (bending strength about 60 MPa: good timber, and for a knock that is over quickly).</summary>
+        public static float SnapsAt(float d, float length) => 4f * 60e6f * d * d * d / 6f / Mathf.Max(length, 0.3f);
         public static int IndexOf(float d) { int best = 1; for (int i = 0; i < All.Length; i++) if (Mathf.Abs(All[i] - d) < Mathf.Abs(All[best] - d)) best = i; return best; }
     }
 }

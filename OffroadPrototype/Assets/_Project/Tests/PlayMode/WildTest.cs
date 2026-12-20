@@ -83,8 +83,8 @@ namespace Offroad.Tests
             {
                 var wild = Wild.Instance;
                 Debug.Log($"[Wild] {wild.Things.Count} things: {wild.Things.Count(t => t.kind == WildKind.Tree)} trees, {wild.Things.Count(t => t.kind == WildKind.Log)} logs ({wild.Things.Count(t => t.kind == WildKind.Log && t.dead)} rotten), {wild.Things.Count(t => t.kind == WildKind.Rock)} rocks");
-                Assert.That(Hotbar.Has(Tool.Hands) && Hotbar.Has(Tool.Wrench), Is.True);
-                Assert.That(Hotbar.Has(Tool.Axe) || Hotbar.Has(Tool.Shovel) || Hotbar.Has(Tool.Pickaxe) || Hotbar.Has(Tool.Torch), Is.False, "you start with hands and a wrench");
+                Assert.That(Hotbar.Has(Tool.Hands), Is.True);
+                Assert.That(Hotbar.Has(Tool.Wrench) || Hotbar.Has(Tool.Axe) || Hotbar.Has(Tool.Shovel) || Hotbar.Has(Tool.Pickaxe) || Hotbar.Has(Tool.Torch), Is.False, "you start with bare hands");
                 Vector3 wood = Ground(new Vector3(SandboxWorld.WoodX, 0f, SandboxWorld.WoodZ));
                 yield return Shot(wood + new Vector3(-48f, 16f, 46f), wood, "wild_wood");
                 yield return Shot(wood + new Vector3(-62f, 5f, 24f), wood + new Vector3(-62f, 0f, 0f), "wild_stones");
@@ -94,9 +94,10 @@ namespace Offroad.Tests
                 {
                     Debug.Log($"[Wild] {pick.name} at {pick.transform.position}");
                     yield return Shot(ClearView(pick.Middle), pick.Middle, "wild_find_" + pick.tool);
-                    Assert.That(Physics.CheckSphere(pick.Middle + Vector3.up * 1.2f, 0.3f), Is.False, pick.name + " can be walked up to, not inside something");
+                    Vector3 open = pick.tool == Tool.Wrench || pick.tool == Tool.Shovel ? Vector3.back : Vector3.forward;   // the bench is behind the wrench, the garage wall behind the shovel
+                    Assert.That(Physics.CheckSphere(pick.Middle + open * 1.1f + Vector3.up * 0.5f, 0.3f), Is.False, pick.name + " can be walked up to, not inside something");
                     if (pick.tool == Tool.Torch) continue;
-                    Stand(pick.Middle, Vector3.forward, 1.1f);
+                    Stand(pick.Middle, open, 1.1f);
                     yield return null; yield return null;
                     input.ScriptPressInteract();
                     yield return null; yield return null;

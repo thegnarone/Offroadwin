@@ -31,7 +31,7 @@ namespace Offroad.Saving
     public class SaveGame : MonoBehaviour
     {
         /// <summary>Goes up by one whenever the map itself changes shape. Older saves keep the garage, not the ground.</summary>
-        public static int World = 1;
+        public static int World = 3;
         const string Magic = "OFFROADSAVE";
         const float Every = 120f;
 
@@ -178,7 +178,7 @@ namespace Offroad.Saving
             var d = new SaveData
             {
                 world = World, savedAt = DateTime.Now.ToString("d MMM yyyy, HH:mm"), hours = hours, nextId = LoosePart.NextId,
-                tools = Hotbar.OwnedBits, hands = Workbench.HandBits,
+                tools = Hotbar.OwnedBits, hands = Workbench.HandBits, jobs = (int)Offroad.Yard.YardJobs.Done,
             };
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
@@ -190,7 +190,7 @@ namespace Offroad.Saving
                 {
                     if (v == null || !GarageBuilder.IsStand(v)) continue;
                     var a = v.GetComponent<VehicleAssembly>();
-                    if (a != null) d.cars.Add(new SaveData.Car { name = v.name, blueprint = a.blueprintJson, seed = a.seed, pos = v.transform.position, rot = v.transform.rotation });
+                    if (a != null) d.cars.Add(new SaveData.Car { name = v.name, blueprint = a.blueprintJson, seed = a.seed, pos = v.transform.position, rot = v.transform.rotation, fuel = Offroad.Vehicle.FuelSystem.On(v).State });
                 }
             }
             foreach (var kv in MaterialStock.Snapshot()) if (kv.Value > 0.01f) d.stock.Add(new SaveData.Stock { what = kv.Key.ToString(), kg = kv.Value });
@@ -201,6 +201,7 @@ namespace Offroad.Saving
                     if (w.points[i].Removed) d.stripped.Add(new SaveData.Strip { wreck = w.index, point = i, id = w.points[i].looseId });
             if (Wild.Instance != null) d.wild.AddRange(Wild.Instance.History);
             d.gone.AddRange(gone);
+            foreach (var kv in SalvageHands.Drained) d.drained.Add(new SaveData.Drain { wreck = kv.Key, litres = kv.Value });
             foreach (var lp in LoosePart.All)
             {
                 if (lp == null || lp.Delivered || lp.Stuck) continue;
@@ -281,8 +282,11 @@ namespace Offroad.Saving
             foreach (var s in d.stock) if (Enum.TryParse(s.what, out MatKind m)) stock[m] = s.kg;
             MaterialStock.Restore(stock);
             PartsBin.Restore(d.bin.Where(b => PartCatalog.Get(b.part) != null).ToDictionary(b => b.part, b => b.worn));
+            // Saved before engines needed petrol: here is a tank, so nothing you built is left standing.
+            if (d.version < 2) PartsBin.Put(PartIds.TankFlat, 0.8f);
             Hotbar.OwnedBits = d.tools;
             Workbench.HandBits = d.hands;
+            Offroad.Yard.YardJobs.Set((Offroad.Yard.YardJobs.Job)d.jobs);
             foreach (var t in ToolPickup.All.ToList()) if (!d.lying.Contains((int)t.tool)) Destroy(t.gameObject);
         }
 
@@ -290,6 +294,8 @@ namespace Offroad.Saving
         {
             int me = SalvageHands.LocalPlayer();
             foreach (int id in d.gone) gone.Add(id);
+            SalvageHands.Drained.Clear();
+            foreach (var x in d.drained) SalvageHands.Drained[x.wreck] = x.litres;
             foreach (var s in d.stripped)
             {
                 var w = Wreck.All.Find(x => x.index == s.wreck);
@@ -321,7 +327,7 @@ namespace Offroad.Saving
                 var had = sw.Vehicles.FirstOrDefault(v => v != null && v.name == c.name);
                 // On a map that has changed they wait in a row by the garage.
                 bool stay = sameMap || SandboxTown.GarageFloor.Contains(new Vector2(c.pos.x, c.pos.z));
-                Vector3 pos = stay ? c.pos : new Vector3(683f + 4f * k++, 0f, 518f);
+                Vector3 pos = stay ? c.pos : (SandboxTown.AtYard ? SandboxYard.Row(k++) : new Vector3(683f + 4f * k++, 0f, 518f));
                 Quaternion rot = stay ? c.rot : Quaternion.Euler(0f, 180f, 0f);
                 if (had != null)
                 {
@@ -337,6 +343,7 @@ namespace Offroad.Saving
                     sw.Register(had);
                 }
                 had.hasDriver = false;
+                if (c.fuel != null && c.fuel.Length > 0) Offroad.Vehicle.FuelSystem.On(had).State = c.fuel;
                 if (stay) had.PutExactly(pos, rot); else had.TeleportTo(pos, 180f);
             }
             Physics.SyncTransforms();
@@ -352,7 +359,7 @@ namespace Offroad.Saving
             {
                 bool made = Crafted.Is(p.part);
                 if (!sameMap && !made) continue;
-                Vector3 pos = sameMap ? p.pos : new Vector3(662f + 1.2f * row++, SandboxTown.Ground + 0.1f, 526.5f);
+                Vector3 pos = sameMap ? p.pos : SandboxTown.Home(660.5f + 1.1f * (row % 5), SandboxTown.Ground + 0.1f + 0.5f * (row++ / 5), 527.2f);
                 Quaternion rot = sameMap ? p.rot : Quaternion.identity;
                 if (!byId.TryGetValue(p.id, out var lp))
                 {
@@ -364,6 +371,7 @@ namespace Offroad.Saving
                     if (!string.IsNullOrEmpty(p.label)) lp.label = p.label;
                     byId[p.id] = lp;
                 }
+                if (p.part == Crafted.Can) { lp.amount = p.amount; Crafted.WeighCan(lp); }
                 lp.Settle(pos, rot);
             }
             if (!sameMap) return;

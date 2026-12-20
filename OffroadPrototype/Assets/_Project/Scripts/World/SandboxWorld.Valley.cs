@@ -21,9 +21,7 @@ namespace Offroad.World
             {
                 var origin = new Vector2(ValleyLayout.TilesX0 + tx * ValleyLayout.TileSize, ValleyLayout.TilesZ0 + tz * ValleyLayout.TileSize);
                 if (origin.x == 0f && origin.y == 0f) continue;   // the sandbox's own four tiles are there
-                bool detail = origin.x >= 0f && origin.x < ValleyLayout.DetailEndX && origin.y >= 0f;
-                bool mid = !detail && origin.x >= ValleyLayout.DetailEndX && origin.x < 12000f && origin.y >= 0f && origin.y < 2000f;
-                int res = detail ? ValleyLayout.DetailHeightRes : mid ? ValleyLayout.MidHeightRes : ValleyLayout.RoughHeightRes;
+                int res = ResAt(origin, out bool detail, out bool mid);
                 HeightBand(origin, out float lo, out float hi);
                 MakeTile(parent, new TileSpec
                 {
@@ -32,10 +30,28 @@ namespace Offroad.World
                     baseY = lo, sizeY = hi - lo,
                     heightRes = res, alphaRes = detail ? ValleyLayout.DetailAlphaRes : mid ? ValleyLayout.MidAlphaRes : ValleyLayout.RoughAlphaRes,
                     sample = ValleyLayout.Sample, wild = true,
+                    coarser = new Vector4(Coarser(origin + Vector2.left * ValleyLayout.TileSize, res), Coarser(origin + Vector2.right * ValleyLayout.TileSize, res),
+                                          Coarser(origin + Vector2.down * ValleyLayout.TileSize, res), Coarser(origin + Vector2.up * ValleyLayout.TileSize, res)),
                 });
                 count++;
             }
             return count;
+        }
+
+        static int ResAt(Vector2 origin, out bool detail, out bool mid)
+        {
+            detail = origin.x >= 0f && origin.x < ValleyLayout.DetailEndX && origin.y >= 0f;
+            mid = !detail && origin.x >= ValleyLayout.DetailEndX && origin.x < 12000f && origin.y >= 0f && origin.y < 2000f;
+            return detail ? ValleyLayout.DetailHeightRes : mid ? ValleyLayout.MidHeightRes : ValleyLayout.RoughHeightRes;
+        }
+
+        /// <summary>Metres between a neighbour's height points if it is coarser than 'res', else 0 (also off the map and beside the sandbox).</summary>
+        static float Coarser(Vector2 origin, int res)
+        {
+            if (origin.x < ValleyLayout.TilesX0 || origin.y < ValleyLayout.TilesZ0) return 0f;
+            if (origin.x >= ValleyLayout.TilesX0 + ValleyLayout.TilesX * ValleyLayout.TileSize || origin.y >= ValleyLayout.TilesZ0 + ValleyLayout.TilesZ * ValleyLayout.TileSize) return 0f;
+            int there = ResAt(origin, out _, out _);
+            return there < res ? ValleyLayout.TileSize / (there - 1) : 0f;
         }
 
         /// <summary>The heights a tile spans, with room to dig below and a margin above.</summary>
@@ -61,7 +77,9 @@ namespace Offroad.World
             PlantTown();
             PlantValley();
             PlaceRocks();
+            PlaceEdges();
             PlaceLogs();
+            PlaceDeadfall();
             AddFalls(root);
             Debug.Log($"[Nature] {TreeCount} trees, {RockCount} rocks");
             PlaceLandmarks(root);

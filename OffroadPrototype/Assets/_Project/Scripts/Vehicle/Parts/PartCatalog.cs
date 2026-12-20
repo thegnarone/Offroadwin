@@ -4,7 +4,18 @@ using UnityEngine;
 
 namespace Offroad.Vehicle.Parts
 {
-    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material, Tube, Junk }
+    public enum PartKind { Frame, Axle, Wheel, Engine, Driveshaft, Seat, Plate, Winch, Hook, Skin, Springs, Tool, Material, Tube, Junk, Tank }
+    /// <summary>A fuel tank. What it holds comes from its inside, never a number typed in, so tanks of any size work out the same way.</summary>
+    public class TankStats
+    {
+        /// <summary>Outside size (m), and the middle of it from the bolt point.</summary>
+        public Vector3 size, middle;
+        /// <summary>Lying or standing round, rather than a box.</summary>
+        public bool round;
+        public const float Wall = 0.0015f;
+        public Vector3 Inside => size - Vector3.one * (Wall * 2f);
+        public float Litres { get { var i = Inside; return i.x * i.y * i.z * 1000f * (round ? Mathf.PI / 4f : 1f) * 0.95f; } }   // a little air at the top
+    }
 
     public static class PartIds
     {
@@ -38,6 +49,9 @@ namespace Offroad.Vehicle.Parts
         public const string TrailerDeck = "plate.trailer_deck";
         /// <summary>Made at the workbench: a load bed for your own builds.</summary>
         public const string LogBed = "plate.log_bed";
+        public const string PlankBed = "plate.plank_bed";
+        public const string TankSmall = "tank.small", TankFlat = "tank.flat", TankDrum = "tank.drum";
+        public const string WheelWood = "wheel.wood";
 
         // Salvaged from the dead full-size pickup in the field.
         public const string WheelPickup = "wheel.pickup_31";
@@ -122,6 +136,7 @@ namespace Offroad.Vehicle.Parts
         public AxleStats axle;
         public WheelStats wheel;
         public SpringStats springs;
+        public TankStats tank;
         /// <summary>Short words for the parts bin: the trade-off at a glance.</summary>
         public string blurb = "";
         /// <summary>What it is made of, as shares of its weight (scrap items; parts go by their kind, see Garage.Scrap).</summary>
@@ -154,6 +169,7 @@ namespace Offroad.Vehicle.Parts
             Add(new PartSpec
             {
                 id = PartIds.MicroFrame, name = "Micro ladder frame", kind = PartKind.Frame,
+                tank = new TankStats { size = new Vector3(0.5f, 0.2f, 0.4f), middle = new Vector3(-0.15f, 0.36f, -0.95f) },   // the one between its rails
                 job = "The skeleton everything else bolts to.",
                 massKg = 90f, massCenter = new Vector3(0f, MicroDims.FrameY, -0.25f), massSize = new Vector3(0.9f, 0.12f, 3.0f),
                 build = PartShapes.MicroFrame,
@@ -449,6 +465,36 @@ namespace Offroad.Vehicle.Parts
                 massKg = 48f, massCenter = new Vector3(0f, 0.08f, 0f), massSize = new Vector3(1.1f, 0.15f, 1.2f),
                 made = new[] { (Offroad.Garage.MatKind.Logs, 0.92f), (Offroad.Garage.MatKind.Steel, 0.08f) },
                 build = PartShapes.LogBed,
+            });
+            void AddTank(string id, string name, string blurb, float kg, Vector3 size, bool round)
+            {
+                var mid = new Vector3(0f, size.y * 0.5f, 0f);
+                Add(new PartSpec
+                {
+                    id = id, name = name, kind = PartKind.Tank, blurb = blurb,
+                    job = "Holds the petrol. Bigger goes further and weighs more when it is full.",
+                    massKg = kg, massCenter = mid, massSize = size,
+                    tank = new TankStats { size = size, middle = mid, round = round }, build = PartShapes.FuelTank,
+                });
+            }
+            AddTank(PartIds.TankSmall, "Mower tank", "Tiny and light. Short trips", 1.6f, new Vector3(0.3f, 0.18f, 0.2f), false);
+            AddTank(PartIds.TankFlat, "Car tank", "A day out", 7f, new Vector3(0.6f, 0.2f, 0.38f), false);
+            AddTank(PartIds.TankDrum, "Oil drum tank", "Goes for ever. Very heavy full", 17f, new Vector3(0.58f, 0.58f, 0.88f), true);
+            Add(new PartSpec
+            {
+                id = PartIds.PlankBed, name = "Plank bed", kind = PartKind.Plate,
+                job = "Carries light loads: set things on it and strap them down.", blurb = "Light and cheap, with boards to keep things in",
+                massKg = 24f, massCenter = new Vector3(0f, 0.09f, 0f), massSize = new Vector3(1.1f, 0.15f, 1.25f),
+                build = PartShapes.PlankBed,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.WheelWood, name = "Wooden wheel", kind = PartKind.Wheel,
+                job = "Rolls, more or less. Not quite round, not quick, and slippery on rock.",
+                blurb = "Free from a tree. Wobbles, grips badly, slow.",
+                massKg = 10f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(0.12f, 0.56f, 0.56f),
+                wheel = new WheelStats { tyreSize = TyreCatalog.WoodSize, tyreTread = TyreCatalog.WoodTread, pressureKPa = 300f, spinInertia = 0.45f },
+                build = PartShapes.Nothing,
             });
             Add(new PartSpec
             {

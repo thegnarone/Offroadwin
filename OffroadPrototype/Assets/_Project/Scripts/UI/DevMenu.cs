@@ -173,6 +173,9 @@ namespace Offroad.UI
             Add("Suspension", "arb.front", "Front anti-roll bar", 0f, 80000f, "0", () => t.frontAntiRoll, v => t.frontAntiRoll = v);
             Add("Suspension", "arb.rear", "Rear anti-roll bar", 0f, 80000f, "0", () => t.rearAntiRoll, v => t.rearAntiRoll = v);
             Add("Suspension", "susp.soak", "Soak up hard hits (0 = trampoline)", 0f, 1f, "0.00", () => RaycastWheel.SoakUp, v => RaycastWheel.SoakUp = v);
+            Add("Engine", "fuel.needed", "Vehicles need fuel (0 = no, 1 = yes)", 0f, 1f, "0", () => FuelSystem.Needed ? 1f : 0f, v => FuelSystem.Needed = v > 0.5f);
+            Add("Engine", "fuel.thirst", "Fuel burn x real life", 0f, 20f, "0.0", () => FuelSystem.Thirst, v => FuelSystem.Thirst = v);
+            Add("Suspension", "wood.tough", "Timber toughness x", 0.2f, 5f, "0.0", () => Offroad.Vehicle.Parts.WoodStress.Toughness, v => Offroad.Vehicle.Parts.WoodStress.Toughness = v);
             Add("Suspension", "susp.damp", "Shock absorbers x (lower = bouncier)", 0.4f, 2.5f, "0.00", () => RaycastWheel.DampingScale, v => RaycastWheel.DampingScale = v);
             Add("Suspension", "susp.settle", "Settle after a reset (s)", 0f, 3f, "0.0", () => PickupTruck.SettleSeconds, v => PickupTruck.SettleSeconds = v);
             Add("Suspension", "susp.still", "Extra damping when stopped x", 1f, 3f, "0.00", () => PickupTruck.StillDamping, v => PickupTruck.StillDamping = v);

@@ -134,7 +134,7 @@ namespace Offroad.Tests
             Assert.That(list[(int)(list.Count * 0.95f)], Is.LessThan(25f), label);
         }
 
-        static void Picture(string name, Vector3 from, Vector3 at)
+        public static void Picture(string name, Vector3 from, Vector3 at)
         {
             var cam = Camera.main;
             var keep = (cam.transform.position, cam.transform.rotation);

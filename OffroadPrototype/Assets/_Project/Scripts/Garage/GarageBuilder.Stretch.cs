@@ -75,7 +75,7 @@ namespace Offroad.Garage
 
         bool StretchOk(Vector3 from, Vector3 to, out string why, out float steelChange)
         {
-            steelChange = 0f; why = null;
+            steelChange = 0f; why = null; woodChange = 0f;
             if (Same(from, to)) { why = ""; return false; }
             foreach (var (i, a, b) in Stretched(from, to))
             {
@@ -83,11 +83,14 @@ namespace Offroad.Garage
                 float len = (b - a).magnitude;
                 if (len < MinTube) { why = "Too short: a tube needs at least 10 cm"; return false; }
                 if (len > MaxTube) { why = $"Too long: {MaxTube:0.0} m at most in one piece"; return false; }
-                steelChange += (len - p.Length) * PartCatalog.TubeKgPerMetre * p.Diameter / TubeSizes.Standard;
+                if (p.IsWood) woodChange += (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
+                else steelChange += (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
             }
             if (steelChange > MaterialStock.Kg(MatKind.Steel)) { why = $"Not enough steel: needs {steelChange:0.0} kg more"; return false; }
+            if (woodChange > MaterialStock.Kg(MatKind.Timber)) { why = $"Not enough timber: needs {woodChange:0.0} kg more"; return false; }
             return true;
         }
+        float woodChange;   // from the last StretchOk
 
         /// <summary>Move the joint at `from` to `to`: every tube ending there follows. False (and a notice) if it can't.</summary>
         public bool MoveJoint(Vector3 from, Vector3 to)
@@ -98,6 +101,7 @@ namespace Offroad.Garage
             Remember("stretch");
             float before = moved.Sum(m => bp.parts[m.index].Length);
             foreach (var (i, a, b) in moved) { bp.parts[i].position = a; bp.parts[i].end = b; }
+            if (woodChange > 0f) MaterialStock.Take(MatKind.Timber, woodChange); else MaterialStock.Add(MatKind.Timber, -woodChange);
             if (steel > 0f) MaterialStock.Take(MatKind.Steel, steel); else MaterialStock.Add(MatKind.Steel, -steel);
             float after = moved.Sum(m => bp.parts[m.index].Length);
             string say = moved.Count == 1 || (mirror && moved.Count == 2)

@@ -52,7 +52,7 @@ namespace Offroad.Audio
             if (partsCheck <= 0f) { partsCheck = 2f; cylinders = CountCylinders(); }
 
             // Engine: runs while someone drives it (you, or another player).
-            bool running = truck.hasDriver || truck.Remote;
+            bool running = (truck.hasDriver || truck.Remote) && !truck.engineDead;
             engine.cylinders = cylinders;
             engine.rpm = truck.EngineRpm;
             // The gas comes off for a gear change, which is most of what makes one sound like one.

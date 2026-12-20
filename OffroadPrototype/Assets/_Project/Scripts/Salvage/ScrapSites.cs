@@ -133,6 +133,7 @@ namespace Offroad.Salvage
         /// <summary>Is this ground taken by one of the finds? (Nothing is planted on it.)</summary>
         public static bool Near(float x, float z, float room)
         {
+            if (SandboxLayout.InYard(x, z, 2f + room)) return true;
             foreach (var s in All) if (Mathf.Abs(s.at.x - x) < 5f + room && Mathf.Abs(s.at.y - z) < 5f + room) return true;
             foreach (var s in HeapSpots) if (Mathf.Abs(s.at.x - x) < 5f + room && Mathf.Abs(s.at.y - z) < 5f + room) return true;
             foreach (var s in Spills) if (x > s.from.x - 3f - room && x < s.to.x + 3f + room && Mathf.Abs(s.from.y - z) < s.wide + 3f + room) return true;

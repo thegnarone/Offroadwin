@@ -43,6 +43,17 @@ namespace Offroad.UI
             GUI.color = Color.white;
             GUI.Label(new Rect(rx, ry + 14, rw, 18), $"{t.EngineRpm:0} rpm", unit);
 
+            // Petrol: a bar under the revs, amber when low, with how long is left while it leaks away.
+            if (FuelSystem.Needed && t.TryGetComponent(out FuelSystem fuel))
+            {
+                float cap = Mathf.Max(fuel.Capacity, 0.01f), part = Mathf.Clamp01(fuel.Litres / cap);
+                GUI.color = new Color(1f, 1f, 1f, 0.15f);
+                GUI.DrawTexture(new Rect(rx, y + 10, rw, 8), Texture2D.whiteTexture);
+                GUI.color = part < 0.15f ? new Color(1f, 0.45f, 0.2f) : new Color(0.55f, 0.85f, 0.45f);
+                GUI.DrawTexture(new Rect(rx, y + 10, rw * part, 8), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
+
             // Drive mode chips
             float cx = x + 330, cy = y + 10;
             Chip(new Rect(cx, cy, 40, 24), "2H", t.driveMode == DriveMode.TwoHigh);
@@ -57,6 +68,7 @@ namespace Offroad.UI
             bool towing = TrailerHitch.TowedByTruck(t) != null;
             string status = "";
             if (hb) status += "HANDBRAKE   ";
+            if (FuelSystem.Needed && t.TryGetComponent(out FuelSystem tank)) status += tank.Dry ? "NO FUEL   " : tank.Leaking ? $"FUEL LEAK {tank.Litres:0} L   " : $"FUEL {tank.Litres:0} L   ";
             if (towing) status += "TOWING   ";
             if (w != null && w.Hooked) status += w.Reel > 0 ? "WINCH IN   " : "WINCH ON   ";
             if (t.InWater > 0.02f) status += $"WATER {t.InWater:0.0} m";

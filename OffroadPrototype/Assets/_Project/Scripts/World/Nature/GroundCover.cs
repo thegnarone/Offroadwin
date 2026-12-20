@@ -17,7 +17,7 @@ namespace Offroad.World
 
         const float Cell = 16f, Reach = 88f, Full = 26f;
         const int PerCell = 700;
-        enum K { Grass, Dry, Reeds, Flowers, Bush, Sage, Stones, Count }
+        enum K { Grass, Dry, Reeds, Flowers, Bush, Sage, Stones, Sticks, Count }
         const int Kinds = (int)K.Count;
 
         class Square
@@ -57,6 +57,7 @@ namespace Offroad.World
             Look(K.Bush, bush, "Leaves");
             Look(K.Sage, bush, "Sage");
             Look(K.Stones, NatureMeshes.Rock(31, 1, 0.6f), "Stone");
+            Look(K.Sticks, NatureMeshes.Log(5), "DeadWood");
         }
 
         void Start()
@@ -133,7 +134,7 @@ namespace Offroad.World
                     float grow = big ? 1f : Mathf.Lerp(1.45f, 1f, share);   // the few left in the distance are a little bigger
                     if (count[k] + take > now[k].Length) System.Array.Resize(ref now[k], Mathf.Max(now[k].Length * 2, count[k] + take));
                     var to = now[k];
-                    bool sway = d < 24f && k != (int)K.Stones;
+                    bool sway = d < 24f && k < (int)K.Stones;
                     for (int i = 0; i < take; i++)
                     {
                         var m = list[i];
@@ -209,12 +210,14 @@ namespace Offroad.World
                 var p = new Vector3(x, 0f, z);
                 p.y = t.SampleHeight(p);
                 q.lowest = Mathf.Min(q.lowest, p.y); q.highest = Mathf.Max(q.highest, p.y);
+                // Under the trees, sticks take the place of some of the grass.
+                if (c > 0.86f && kind != K.Stones && soil != S.Snow && SandboxWorld.Woods(x, z) > 0.5f) { kind = K.Sticks; tall = wide = 0.07f + a * 0.22f; p.y += 0.12f * tall; }
                 if (Water.Depth(p) > (kind == K.Reeds ? 0.55f : kind == K.Stones ? 0.8f : 0.02f)) continue;
                 float k = 0.7f + c * 0.6f;
                 tall *= k; wide *= k;
                 if (flattened.Contains(Half(x, z)))
                 {
-                    if (kind == K.Stones) p.y -= tall * 0.25f; else tall *= 0.16f;
+                    if (kind >= K.Stones) p.y -= tall * 0.25f; else tall *= 0.16f;
                 }
                 float ca = Mathf.Cos(yaw) * wide, sa = Mathf.Sin(yaw) * wide;
                 var m = Matrix4x4.identity;

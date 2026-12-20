@@ -74,6 +74,7 @@ namespace Offroad.Salvage
             if (DeformableTerrain.At(new Vector3(500f, 0f, 500f)) != null) EnsureSites(src != null && src.GetComponent<PickupTruck>() != null ? src : null);
             // Scrap piles and buried junk all over the map (after the pickup, so it stays wreck 0).
             ScrapPiles.EnsureAll();
+            Offroad.World.SandboxYard.EnsureJunk();
             if (DeformableTerrain.At(new Vector3(500f, 0f, 500f)) != null) ScrapSites.EnsureLoose();
         }
 

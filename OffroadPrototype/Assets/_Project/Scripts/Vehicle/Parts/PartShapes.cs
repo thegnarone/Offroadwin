@@ -62,6 +62,7 @@ namespace Offroad.Vehicle.Parts
             if (len < 0.01f) return;
             float dia = pl.Diameter;
             Quaternion rot = Quaternion.FromToRotation(Vector3.up, d / len);
+            if (pl.IsWood) { Timber(b, d, len, dia); return; }
             var t = b.Cylinder("Tube", d * 0.5f, new Vector3(dia, len, dia), b.Paint != null ? b.Paint : PartMaterials.Tube);
             t.localRotation = rot;
             foreach (Vector3 e in new[] { Vector3.zero, d })
@@ -72,6 +73,66 @@ namespace Offroad.Vehicle.Parts
             var col = b.Solid("Tube", Vector3.zero, new Vector3(Mathf.Max(dia, 0.05f), Mathf.Max(dia, 0.05f), len));
             col.transform.localPosition = d * 0.5f;
             col.transform.localRotation = Quaternion.LookRotation(d / len, Mathf.Abs(d.y / len) > 0.95f ? Vector3.forward : Vector3.up);
+        }
+
+        static Material sawn;
+        public static Material Sawn => sawn != null ? sawn : sawn = Offroad.World.Surfaces.Worn("Sawn timber", new Color(0.62f, 0.46f, 0.28f), 0.1f, 0f, Offroad.World.Surfaces.Bump.Grime, 0.9f);
+
+        /// <summary>A square timber with a bolted steel plate at each end.</summary>
+        static void Timber(PartBuild b, Vector3 d, float len, float side)
+        {
+            Quaternion along = Quaternion.LookRotation(d / len, Mathf.Abs(d.y / len) > 0.95f ? Vector3.forward : Vector3.up);
+            b.Box("Timber", d * 0.5f, new Vector3(side, side, len), Sawn).localRotation = along;
+            foreach (float e in new[] { 0f, 1f })
+            {
+                Vector3 at = d * e + d / len * (e < 0.5f ? 0.05f : -0.05f);
+                b.Box("Plate", at, new Vector3(side + 0.012f, side * 0.6f, Mathf.Min(0.12f, len * 0.3f)), PartMaterials.Black).localRotation = along;
+                b.Box("Bolt", at, new Vector3(side + 0.035f, 0.022f, 0.022f), PartMaterials.Steel).localRotation = along;
+            }
+            var col = b.Solid("Timber", Vector3.zero, new Vector3(side, side, len));
+            col.transform.localPosition = d * 0.5f;
+            col.transform.localRotation = along;
+        }
+
+        static Material tankRed, drumBlue;
+
+        /// <summary>A fuel tank sitting on its bolt point: a strapped box, or an oil drum lying on two cradles.</summary>
+        public static void FuelTank(PartBuild b)
+        {
+            var t = b.spec.tank;
+            Vector3 s = t.size, m = t.middle;
+            if (tankRed == null) tankRed = Offroad.World.Surfaces.Worn("Tank red", new Color(0.5f, 0.09f, 0.06f), 0.35f, 0.1f, Offroad.World.Surfaces.Bump.Grime, 0.6f);
+            if (drumBlue == null) drumBlue = Offroad.World.Surfaces.Worn("Drum blue", new Color(0.1f, 0.2f, 0.36f), 0.35f, 0.1f, Offroad.World.Surfaces.Bump.Grime, 0.7f);
+            if (t.round)
+            {
+                b.Cylinder("Drum", m, new Vector3(s.x, s.z, s.y), drumBlue, new Vector3(90f, 0f, 0f));
+                foreach (float z in new[] { -0.48f, -0.17f, 0.17f, 0.48f }) b.Cylinder("Rib", m + Vector3.forward * (z * s.z), new Vector3(s.x + 0.02f, 0.02f, s.y + 0.02f), drumBlue, new Vector3(90f, 0f, 0f));
+                foreach (float z in new[] { -0.3f, 0.3f }) b.Box("Cradle", new Vector3(0f, 0.04f, z * s.z), new Vector3(s.x * 0.8f, 0.08f, 0.06f), PartMaterials.Black);
+                b.Cylinder("Cap", m + new Vector3(0f, s.y * 0.5f, s.z * 0.3f), new Vector3(0.08f, 0.04f, 0.08f), PartMaterials.Steel);
+            }
+            else
+            {
+                b.Box("Tank", m, new Vector3(s.x, s.y * 0.94f, s.z), s.x > 0.45f ? PartMaterials.Rust : tankRed);
+                b.Box("Seam", m, new Vector3(s.x + 0.02f, 0.012f, s.z + 0.02f), PartMaterials.Black);
+                foreach (float x in new[] { -0.3f, 0.3f }) b.Box("Strap", m + Vector3.right * (x * s.x), new Vector3(0.03f, s.y + 0.006f, s.z + 0.008f), PartMaterials.Metal);
+                b.Cylinder("Cap", m + new Vector3(s.x * 0.1f, s.y * 0.5f + 0.01f, 0f), new Vector3(0.06f, 0.04f, 0.06f), PartMaterials.Black);
+            }
+            b.Solid("Tank", m, s);
+        }
+
+        /// <summary>Sawn planks on two bearers with a low board all round: lighter than the log bed, and weaker.</summary>
+        public static void PlankBed(PartBuild b)
+        {
+            for (int s = -1; s <= 1; s += 2) b.Box("Bearer", new Vector3(0f, 0.035f, s * 0.42f), new Vector3(1.1f, 0.07f, 0.07f), Sawn);
+            for (int i = 0; i < 7; i++) b.Box("Plank", new Vector3(-0.48f + i * 0.16f, 0.085f, (i * 29 % 5 - 2) * 0.006f), new Vector3(0.15f, 0.03f, 1.24f), Sawn);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                b.Box("Side", new Vector3(s * 0.555f, 0.17f, 0f), new Vector3(0.03f, 0.14f, 1.26f), Sawn);
+                b.Box("End", new Vector3(0f, 0.17f, s * 0.625f), new Vector3(1.1f, 0.14f, 0.03f), Sawn);
+                for (int e = -1; e <= 1; e += 2) b.Box("Corner", new Vector3(s * 0.555f, 0.17f, e * 0.6f), new Vector3(0.04f, 0.1f, 0.08f), PartMaterials.Black);
+                b.Solid("Side", new Vector3(s * 0.555f, 0.17f, 0f), new Vector3(0.03f, 0.14f, 1.26f));
+            }
+            b.Solid("Bed", new Vector3(0f, 0.05f, 0f), new Vector3(1.12f, 0.1f, 1.25f));
         }
 
         static void Tube(PartBuild b, Vector3 a, Vector3 c, float t, Material m)

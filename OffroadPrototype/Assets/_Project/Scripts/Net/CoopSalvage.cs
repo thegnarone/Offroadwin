@@ -82,6 +82,7 @@ namespace Offroad.Net
             BuriedScrap.Freed += OnFreed;
             SetUpWildSync(server, client);
             SetUpMadeSync(server, client);
+            SetUpFuelSync(server, client);
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;
@@ -257,6 +258,7 @@ namespace Offroad.Net
             foreach (var m in serverFreed) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverWild) net.ServerManager.Broadcast(conn, m);
             foreach (var m in serverMade) net.ServerManager.Broadcast(conn, m);
+            SendFuelTo(conn);
             foreach (var m in serverParts.Values) net.ServerManager.Broadcast(conn, m);
         }
     }

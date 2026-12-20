@@ -135,6 +135,8 @@ namespace Offroad.Tests
             Assert.That(gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, -0.85f)), Is.True);
             Assert.That(gb.AddPart(PartIds.BucketSeat, new Vector3(0f, ry + 0.021f, -0.25f)), Is.True);
             Assert.That(gb.AddPart(PartIds.MicroEngine, new Vector3(0f, ry + 0.021f, -1.25f)), Is.True);
+            PartsBin.Put(PartIds.TankSmall, 0.8f);
+            Assert.That(gb.AddPart(PartIds.TankSmall, new Vector3(0f, ry + 0.021f, 1.25f)), Is.True);
             Assert.That(stand.displayName, Is.EqualTo("Buggy"));
             Assert.That(gb.LooseCount(), Is.EqualTo(0));
             Debug.Log("[Scrap] buggy parts: " + string.Join(", ", gb.CurrentBlueprint.parts.Select(p => p.part)));
@@ -147,6 +149,7 @@ namespace Offroad.Tests
             Assert.That(gb.TestDrive(), Is.True);
             if (chase != null) chase.enabled = false;
             yield return Fixed(1f);
+            FuelSystem.On(stand).Pour(10f);
             stand.hasDriver = true;
             Vector3 start = stand.transform.position;
             input.ScriptThrottle = 0.8f;
@@ -176,17 +179,21 @@ namespace Offroad.Tests
                 Assert.That(sw, Is.Not.Null);
                 Assert.That(sw.OnFoot, Is.True, "you start on foot");
                 Assert.That(GameObject.Find("Micro 1 (white)"), Is.Null, "no starter truck");
-                Assert.That(PartsBin.Ids().Count, Is.EqualTo(0), "nothing in the bin");
+                Assert.That(PartsBin.Ids().Any(), Is.False, "nothing in the bin");
                 Vector3 p = sw.player.transform.position;
-                Assert.That(Vector2.Distance(new Vector2(p.x, p.z), new Vector2(VehicleSwitcher.ScratchSpot.x, VehicleSwitcher.ScratchSpot.z)), Is.LessThan(2f), "in town");
+                Assert.That(Vector2.Distance(new Vector2(p.x, p.z), new Vector2(VehicleSwitcher.ScratchSpot.x, VehicleSwitcher.ScratchSpot.z)), Is.LessThan(2f), "at the yard gate");
                 Assert.That(Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None).All(t => t.name.StartsWith("Stand ")), Is.True, "no trucks or trailers but the stand");
                 var stand = GameObject.Find("Stand 1").GetComponent<PickupTruck>();
                 Assert.That(VehicleSwitcher.MayDrive(stand), Is.True);
                 // Walk into the garage and press B: the stand goes up on the lift.
-                sw.player.Teleport(new Vector3(663f, SandboxTown.Ground + 0.1f, 520f), 0f);
+                sw.player.Teleport(SandboxTown.Home(663f, SandboxTown.Ground + 0.1f, 520f), 0f);
                 yield return new WaitForFixedUpdate();
                 var input = InputReader.Instance;
                 input.Scripted = true;
+                input.ScriptBuild = true;
+                for (int i = 0; i < 5; i++) yield return null;
+                Assert.That(GarageBuilder.Open, Is.False, "not with bare hands");
+                Offroad.Tools.Hotbar.Give(Offroad.Tools.Tool.Wrench);
                 input.ScriptBuild = true;
                 for (int i = 0; i < 5; i++) yield return null;
                 var gb = GarageBuilder.Instance;

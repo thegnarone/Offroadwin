@@ -43,11 +43,11 @@ namespace Offroad.Vehicle.Parts
         }
 
         /// <summary>Where the garage dolly stand goes.</summary>
-        public static readonly Vector3 StandSpot = new Vector3(668f, 0f, 525f);
+        public static Vector3 StandSpot => Offroad.World.SandboxTown.AtYard ? Offroad.World.SandboxYard.Stand : new Vector3(668f, 0f, 525f);
 
-        public static PickupTruck MakeStand(string name)
+        public static PickupTruck MakeStand(string name, Vector3? at = null)
         {
-            Vector3 sp = StandSpot;
+            Vector3 sp = at ?? StandSpot;
             if (DeformableTerrain.At(sp) == null) return null;
             sp.y = DeformableTerrain.HeightAt(sp) + 0.3f;
             var s = VehicleFactory.Build(Blueprints.Stand(name), sp, Quaternion.Euler(0f, 180f, 0f), seed: 201);

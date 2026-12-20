@@ -208,6 +208,31 @@ namespace Offroad.Audio
                         f2.Run(rnd.Next(), 300f, 1f, Rate);
                         return f1.Band * Env(t, 0.12f) * 0.7f + f2.Low * Env(t, 0.05f);
                     });
+                case "splash":   // petrol glugging out of a can: a few round bubbles over a wet hiss
+                {
+                    float glug = 0f, ph = 0f;
+                    return Clip(name, 0.5f, (i, t) =>
+                    {
+                        float beat = Mathf.Repeat(t * 7.5f * v, 1f);
+                        glug = Mathf.Lerp(210f, 430f, beat) * v;
+                        ph += 2f * Mathf.PI * glug / Rate;
+                        f1.Run(rnd.Next(), 1500f, 1.2f, Rate);
+                        return (Mathf.Sin(ph) * Mathf.Exp(-beat * 4f) * 0.8f + f1.Band * 0.22f) * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.5f));
+                    });
+                }
+                case "radio":   // a voice that can't be made out, under static
+                {
+                    float ph = 0f;
+                    return Clip(name, 1.6f, (i, t) =>
+                    {
+                        float word = Mathf.Clamp01(Mathf.PerlinNoise(t * 9f, v * 7f) * 2.4f - 0.8f), pitch = 120f + 60f * Mathf.PerlinNoise(t * 4f, 3f);
+                        ph += pitch / Rate;
+                        f1.Run(Mathf.Repeat(ph, 1f) * 2f - 1f, 600f + 900f * Mathf.PerlinNoise(t * 7f, 11f), 4f, Rate);
+                        f2.Run(rnd.Next(), 2600f, 1.5f, Rate);
+                        float edge = Mathf.Min(1f, Mathf.Min(t / 0.03f, (1.6f - t) / 0.05f));
+                        return (f1.Band * word * 0.55f + f2.Band * (0.35f - 0.2f * word)) * edge * 0.7f;
+                    });
+                }
                 case "bird":   // a short slurred call
                 {
                     // Slurred whistles with a breath of overtone and echo off the trees.

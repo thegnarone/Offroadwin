@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Offroad.Player;
 using Offroad.Vehicle.Parts;
 using UnityEngine;
 
@@ -15,6 +16,8 @@ namespace Offroad.Salvage
             {
                 if (have.Contains(i + 1)) continue;
                 var s = ScrapSites.All[i];
+                // In the game there are no micro trucks about, dead or alive: you build your own.
+                if (s.kind == ScrapSites.Kind.Micro && VehicleSwitcher.ScratchStart) continue;
                 Vector3 at = ScrapPiles.Ground(s.at);
                 if (float.IsNaN(at.y)) continue;
                 Wreck w = s.kind switch

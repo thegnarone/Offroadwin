@@ -21,6 +21,7 @@ namespace Offroad.Garage
         /// <summary>The picture, or null if it hasn't been taken yet (it is queued).</summary>
         public static Texture2D Get(string partId, float diameter = 0f)
         {
+            if (partId == "saw.timber") { partId = PartIds.Tube; diameter = 0.12f; }
             string key = Key(partId, diameter);
             if (cache.TryGetValue(key, out var tex)) return tex;
             if (!wanted.Contains((partId, diameter))) wanted.Add((partId, diameter));
@@ -55,7 +56,7 @@ namespace Offroad.Garage
                     t.transform.localPosition = (a + b) * 0.5f;
                     t.transform.localRotation = Quaternion.FromToRotation(Vector3.up, d.normalized);
                     t.transform.localScale = new Vector3(dia, d.magnitude * 0.5f, dia);
-                    t.GetComponent<MeshRenderer>().sharedMaterial = TubeIconPaint;
+                    t.GetComponent<MeshRenderer>().sharedMaterial = TubeSizes.IsWood(diameter) ? PartShapes.Sawn : TubeIconPaint;
                 }
             }
             else look = PartLooks.Make(partId, 0.85f);

@@ -57,6 +57,8 @@ namespace Offroad.Vehicle
                             dryGrip = 0.92f, softBite = 1.18f, mudClean = 0.88f, rolling = 1.1f, cornering = 8f },
             new TyreTread { name = "Mud-terrain", description = "Huge open lugs that bite deep and fling mud out. Squirmy and slow on hard ground.",
                             dryGrip = 0.9f, softBite = 1.4f, mudClean = 1.0f, rolling = 1.25f, cornering = 7f },
+            new TyreTread { name = "Bare wood", description = "A slice of tree. It rolls.",
+                            dryGrip = 0.62f, softBite = 0.5f, mudClean = 0.5f, rolling = 2.6f, cornering = 5f },
         };
 
         public static readonly TyreSize[] Sizes =
@@ -71,10 +73,12 @@ namespace Offroad.Vehicle
             new TyreSize { name = "145R12 (micro stock)", diameterIn = 21.7f, widthIn = 5.7f, massKg = 11f },
             new TyreSize { name = "165R13 (micro)",       diameterIn = 23.2f, widthIn = 6.5f, massKg = 13f },
             new TyreSize { name = "25 x 8 R12 (micro)",   diameterIn = 25f,   widthIn = 8f,   massKg = 16f },
+            new TyreSize { name = "22 x 5 (wooden)",      diameterIn = 22f,   widthIn = 5f,   massKg = 10f },
         };
 
         public const int StockSize = 1;
         public const int StockTread = 2;
         public const int MicroStockSize = 6;
+        public const int WoodSize = 9, WoodTread = 5;
     }
 }

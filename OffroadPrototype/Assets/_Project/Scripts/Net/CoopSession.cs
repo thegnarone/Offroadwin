@@ -654,6 +654,7 @@ namespace Offroad.Net
             }
             if (!Connected) return;
             if (waitingFor != null && Time.unscaledTime - waitingSince > 3f) waitingFor = null;
+            StepFuel();
 
             var sw = Switcher;
             if (sw != null && (playerTimer += Time.unscaledDeltaTime) >= PlayerSendInterval)

@@ -110,6 +110,7 @@ namespace Offroad.World
             JumpZone(x, z, ref h, ref soil);
             ColdZone(x, z, ref h, ref soil);
             TownZone(x, z, ref h, ref soil);
+            YardZone(x, z, ref h, ref soil);
 
             height = h;
         }
@@ -450,6 +451,37 @@ namespace Offroad.World
             if (soil == S.Hardpack) soil = S.Grass;
         }
 
+        // ------------------------------------------------------------ the junkyard
+
+        // The run-down yard you start with in the game: flat, trodden dirt with weeds, on the north side of the road just
+        // east of town. SandboxYard puts the buildings and the junk on it.
+        public const float YardX0 = 796f, YardX1 = 876f, YardZ0 = 508f, YardZ1 = 574f;
+        public static bool InYard(float x, float z, float room = 0f) => x > YardX0 - room && x < YardX1 + room && z > YardZ0 - room && z < YardZ1 + room;
+
+        static void YardZone(float x, float z, ref float h, ref S soil)
+        {
+            // The way in from the road, and out of the back gate.
+            if (z >= 503f && z <= YardZ0 && x > 804f + Noise(z, 3f, 78) && x < 812.5f + Noise(z, 7f, 79)) { soil = S.Hardpack; return; }
+            if (!InYard(x, z)) return;
+            // Concrete under the buildings.
+            if (x > 801.8f && x < 818.2f && z > 531.2f && z < 548.2f) { h = Base; soil = S.Pavement; return; }
+            if (x > 834f && x < 843f && z > 543.6f && z < 552.5f) { h = Base; soil = S.Pavement; return; }
+            // Wheel tracks from gate to garage to back gate; weeds in the corners nobody walks; dirt everywhere else.
+            float track = Mathf.Min(x > 800f && x < 816f && z < 532f ? Mathf.Abs(x - 808f) - 3.5f : 99f, Far(x, z, 808f, 526f, 850f, 526f) - 3f);
+            track = Mathf.Min(track, Far(x, z, 850f, 526f, 878f, 554f) - 3f);
+            float weeds = Noise(x / 11f, z / 11f, 71) + 0.6f * Noise(x / 3.5f, z / 3.5f, 73), edge = Mathf.Min(Mathf.Min(x - YardX0, YardX1 - x), Mathf.Min(z - YardZ0, YardZ1 - z));
+            if (track + weeds * 1.5f < 0f) soil = S.Hardpack;
+            else soil = weeds + 0.35f * (1f - Smooth(0f, 9f, edge)) > 0.16f ? S.Grass : S.LooseDirt;
+        }
+
+        /// <summary>How far a spot is from a line between two others.</summary>
+        static float Far(float x, float z, float ax, float az, float bx, float bz)
+        {
+            float dx = bx - ax, dz = bz - az, t = Mathf.Clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
+            float px = ax + dx * t - x, pz = az + dz * t - z;
+            return Mathf.Sqrt(px * px + pz * pz);
+        }
+
         // Cold corner: a snow field with an 8 degree climb, and a flat ice pad.
         public const float SnowX0 = 100f, SnowX1 = 280f, SnowZ0 = 110f, SnowZ1 = 220f, SnowClimbZ0 = 160f, SnowClimbZ1 = 200f;
         public const float IceX0 = 310f, IceX1 = 430f, IceZ0 = 110f, IceZ1 = 220f;
@@ -482,6 +514,7 @@ namespace Offroad.World
             f *= 1f - RectMask(x, z, 560f, 590f, 900f, 900f, 30f);   // jump park
             f *= 1f - RectMask(x, z, 90f, 90f, 450f, 240f, 30f);     // cold corner
             f *= 1f - RectMask(x, z, TownX - TownHalf, TownZ - TownHalf, TownX + TownHalf, TownZ + TownHalf, 30f); // town
+            f *= 1f - RectMask(x, z, YardX0 - 1f, YardZ0 - 5f, YardX1 + 1f, YardZ1 + 1f, 22f); // junkyard
             return f;
         }
 

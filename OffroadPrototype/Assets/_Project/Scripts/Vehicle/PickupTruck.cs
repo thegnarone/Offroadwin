@@ -108,6 +108,8 @@ namespace Offroad.Vehicle
         // ---- Readouts ----
         public int Gear { get; private set; } = 1;     // -1 reverse, 1..10 forward
         public float EngineRpm { get; private set; }
+        /// <summary>Out of fuel: it makes no power and rolls to a stop.</summary>
+        [System.NonSerialized] public bool engineDead;
         public float SpeedKmh { get; private set; }
         public float ThrottleOut { get; private set; }
         public float EngineTorqueOut { get; private set; }
@@ -262,6 +264,7 @@ namespace Offroad.Vehicle
                 if (!Remote && !rb.isKinematic) SetDown(transform.position, transform.rotation);
             }
             if (Remote) return;
+            if (Locked) { SpeedKmh = 0f; return; }
             float dt = Time.fixedDeltaTime;
             CatchRunaway(dt);
             var input = hasDriver ? InputReader.Instance : null;
@@ -287,6 +290,7 @@ namespace Offroad.Vehicle
             else reverseHold = 0f;
 
             float throttle = Gear > 0 ? throttleIn : brakeIn;
+            if (engineDead) throttle = 0f;
             // Low range softens the pedal (as real trucks do) so you can crawl without spinning the tyres.
             if (driveMode == DriveMode.FourLow && gentleLowRangePedal) throttle *= throttle;
             float brake = Gear > 0 ? brakeIn : throttleIn;
@@ -315,7 +319,7 @@ namespace Offroad.Vehicle
                 : (rearLeft.Omega + rearRight.Omega) * 0.5f;
             float shaftRpm = Mathf.Abs(wheelOmega * ratio) * 60f / (2f * Mathf.PI);
             float stall = idleRpm + throttle * (stallRpm - idleRpm);
-            float targetRpm = Mathf.Min(Mathf.Max(shaftRpm, stall), redlineRpm + 300f);
+            float targetRpm = engineDead ? 0f : Mathf.Min(Mathf.Max(shaftRpm, stall), redlineRpm + 300f);
             EngineRpm = Mathf.Lerp(EngineRpm, targetRpm, 1f - Mathf.Exp(-dt * 10f));
 
             float coupling = Mathf.Clamp01(shaftRpm / Mathf.Max(stall, 1f));
@@ -544,6 +548,22 @@ namespace Offroad.Vehicle
             }
             if (best > float.NegativeInfinity) return best;
             return Terrain.DeformableTerrain.HeightAt(p, fallback);
+        }
+
+        /// <summary>
+        /// On the garage dolly, castors locked: it stays exactly where it was put. (An empty stand is far too light for its
+        /// shocks, and hopped round the garage by itself.) A build that gets its own wheels is let go.
+        /// </summary>
+        public bool Locked
+        {
+            get => rb != null && rb.constraints == RigidbodyConstraints.FreezeAll;
+            set
+            {
+                if (rb == null) rb = GetComponent<Rigidbody>();   // still being put together
+                if (Locked == value) return;
+                rb.constraints = value ? RigidbodyConstraints.FreezeAll : RigidbodyConstraints.None;
+                if (value && !rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            }
         }
 
         /// <summary>Extra shock damping this step: settling after a reset, or stopped with no pedal.</summary>
