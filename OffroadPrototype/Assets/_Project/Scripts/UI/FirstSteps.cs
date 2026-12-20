@@ -82,7 +82,8 @@ namespace Offroad.UI
             }
 
             int beams = bp != null ? bp.parts.FindAll(p => p.IsTube).Count : 0;
-            bool frame = bp != null && beams >= 4 && (Any(bp, PartKind.Axle) || BuildRules.AxleFits(bp, 0.8f, out _, out _));
+            // What the build needs comes from the one guide the drawing screen reads too, so they always agree.
+            bool frame = bp != null && BuildGuide.FrameDone(bp);
             int missing = 0; string lacks = "";
             string wanted = null;
             foreach (var need in Needs)
@@ -94,7 +95,8 @@ namespace Offroad.UI
                 lacks += (lacks == "" ? "" : ", ") + (need.many > 1 ? $"{need.many - on} {(need.many - on == 1 ? need.name.TrimEnd('s') : need.name)}" : need.name);
                 wanted ??= need.kind == PartKind.Axle && on == 1 && Has(bp, PartIds.MicroFrontAxle) ? PartIds.MicroRearAxle : need.id;
             }
-            bool parts = bp != null && frame && missing == 0;
+            bool parts = bp != null && frame && BuildGuide.Next(bp) == null;
+            if (bp != null) lacks = BuildGuide.StillNeeds(bp).Replace("Still needs: ", "");
             bool welded = parts && BuildRules.Tacked(bp) == 0;
             bool fuelled = parts && best.TryGetComponent(out FuelSystem fuel) && fuel.Litres > 0.5f;
 

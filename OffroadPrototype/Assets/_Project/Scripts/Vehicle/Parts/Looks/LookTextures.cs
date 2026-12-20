@@ -47,10 +47,10 @@ namespace Offroad.Vehicle.Parts.Looks
             }
         }
 
-        static float Smooth(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
+        internal static float Smooth(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
 
         /// <summary>Value noise that wraps round at whole numbers of cells: (u, v) in 0..1, cells across and down.</summary>
-        static float Noise(float u, float v, int cu, int cv, int seed)
+        internal static float Noise(float u, float v, int cu, int cv, int seed)
         {
             float x = u * cu, y = v * cv;
             int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);

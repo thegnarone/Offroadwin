@@ -330,7 +330,7 @@ namespace Offroad.Garage
             bool both = mirror && BuildRules.HasTwin(a, b);
             var op = new BuildOp { kind = BuildOp.Kind.Beam, part = new PartPlacement(PartIds.Tube, a, 1f) { end = b, size = size }, mirrored = mirror };
             return AskBoard(TubeSizes.IsWood(size) ? "timber" : "tube", op, () => MaterialStock.Take(mat, kg), () => MaterialStock.Add(mat, kg),
-                _ => Joined($"{(TubeSizes.IsWood(size) ? "Timber" : "Tube")} on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()}",
+                _ => Joined($"{(TubeSizes.IsWood(size) ? "Timber" : "Steel beam")} on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()}",
                     both ? new[] { a, b, Mirror(a), Mirror(b) } : new[] { a, b }));
         }
 
@@ -367,7 +367,7 @@ namespace Offroad.Garage
                     float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
                     MaterialStock.Add(mat, kg);
                     Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()} saved, the rest is offcuts"
-                        : off.IsWood ? "Timber off: back on the pile" : "Tube off: the steel goes back on the rack");
+                        : off.IsWood ? "Timber off: back on the pile" : "Steel beam off: the steel goes back on the rack");
                 }
                 else
                 {
@@ -552,7 +552,7 @@ namespace Offroad.Garage
                 }
                 case Mount.OnBeam:
                 {
-                    if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
+                    if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a beam: point at one"; return; }
                     hoverValid = dPart != null;
                     Ruled(hoverPt);
                     break;
@@ -779,9 +779,19 @@ namespace Offroad.Garage
 
         // ------------------------------------------------------------------ screen
 
-        const float DBinW = 300f, DInfoW = 270f, DTopBarH = 74f, DBottomH = 58f;
+        const float DBinW = 300f, DTopBarH = 74f, DBottomH = 58f;
+        /// <summary>The right-hand panel (numbers and keys) is a workshop tool: gone in the simple screen.</summary>
+        static float DInfoW => workshop ? 270f : 0f;
 
-        bool DrawOverUi(Vector2 m) => !HidePanels && (m.x < DBinW + 12f || m.x > Screen.width - DInfoW - 12f || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
+        /// <summary>
+        /// Workshop tools: views, grid levels, mirror, stress, stretching, beam sizes, the machine's numbers and the
+        /// key list. Off, the screen is six groups, a next-step line and four buttons. Remembered on this PC.
+        /// </summary>
+        public static bool Workshop { get => workshop; set { workshopState = value ? 1 : 0; PlayerPrefs.SetInt("Offroad.Workshop", workshopState); } }
+        static int workshopState = -1;
+        static bool workshop { get { if (workshopState < 0) workshopState = PlayerPrefs.GetInt("Offroad.Workshop", 0); return workshopState == 1; } }
+
+        bool DrawOverUi(Vector2 m) => !HidePanels && (m.x < DBinW + 12f || (workshop && m.x > Screen.width - DInfoW - 12f) || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
 
         void DrawModeGui()
         {
@@ -800,7 +810,7 @@ namespace Offroad.Garage
             {
                 DrawTopBar();
                 DrawBinPanel();
-                DrawInfoPanel();
+                if (workshop) DrawInfoPanel();
                 DrawBottomBar();
             }
             DrawMouse(e, cam, overUi);
@@ -846,6 +856,8 @@ namespace Offroad.Garage
             {
                 foreach (var j in bp.joints)
                 {
+                    // The simple screen shows only what's broken; joint kinds are a workshop tool.
+                    if (!workshop && j.kind != JointKind.Broken) continue;
                     Vector2 p = Screen2(cam, j.at);
                     float r = j.kind == JointKind.Broken ? 9f : 4f;
                     GUI.color = KindColour(j.kind);
@@ -954,14 +966,14 @@ namespace Offroad.Garage
                 text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg {MaterialStock.Name(TubeSizes.MatOf(TubeSizes.All[tubeSize])).ToLowerInvariant()}" + (mirror && BuildRules.HasTwin(startPt, hoverPt) ? "  (x2 mirrored)" : "");
             }
             else if (dTool == DrawTool.Tube && hoverSnapped && !stretching && TubeEnds().Any(s => Same(s, hoverPt)))
-            { text = "Drag: new tube from here     Shift+drag: stretch this end"; good = true; }
+            { text = "Drag: new beam from here     Shift+drag: stretch this end"; good = true; }
             else if (hoverIndex >= 0 && (dTool == DrawTool.Erase || dTool == DrawTool.Tube))
             {
                 var p = bp.parts[hoverIndex];
-                text = (p.IsTube ? $"{(p.IsWood ? "Timber" : "Tube")} {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
+                text = (p.IsTube ? $"{(p.IsWood ? "Timber" : "Steel beam")} {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
                 good = true;
             }
-            else if (dTool == DrawTool.Stretch) text = stretching ? null : hoverValid ? "Drag this end to stretch the tube (or move the joint)" : "Point at a tube end";
+            else if (dTool == DrawTool.Stretch) text = stretching ? null : hoverValid ? "Drag this end to stretch the beam (or move the joint)" : "Point at a beam end";
             else if (dTool != DrawTool.Tube) text = hoverValid ? "Click to bolt it on" : hoverWhy;
             if (string.IsNullOrEmpty(text)) return;
             var style = good ? tagGood : tagBad;
@@ -970,56 +982,79 @@ namespace Offroad.Garage
             GUI.Box(new Rect(x, m.y + 16f, size.x + 12f, 24f), text, style);
         }
 
-        /// <summary>The one thing to do next, which step of six it is, and the tool (and kind of part) it needs.</summary>
+        /// <summary>
+        /// The one thing to do next (from <see cref="BuildGuide"/>, worded for this screen), which group it's in, and
+        /// the tool (and kind of part) it needs.
+        /// </summary>
         string NextStep(out bool done, out int step, out DrawTool tool, out PartKind? kind)
         {
-            done = false; kind = null; tool = DrawTool.Tube;
-            int tubes = bp.parts.Count(p => p.IsTube);
-            bool rails = bp.parts.Any(p => p.IsTube && p.position.x < -0.15f && p.end.x < -0.15f && Mathf.Abs(p.end.z - p.position.z) > 1f)
-                      && bp.parts.Any(p => p.IsTube && p.position.x > 0.15f && p.end.x > 0.15f && Mathf.Abs(p.end.z - p.position.z) > 1f);
-            step = 1;
-            if (tubes == 0) return "Draw a rail: press on the grid and drag from back to front, then let go. Mirror draws the other one.";
-            if (!rails) return "Rails run front to back, at least 1 m long, one each side of the yellow centre line.";
-            if (tubes < 4) return "Join the rails: drag from a glowing spot on one rail straight across to the other rail.";
-            step = 2; tool = DrawTool.Axle; kind = PartKind.Axle;
-            int axles = Own(PartKind.Axle).Count();
-            if (axles < 2) return axles == 0 ? "Put on the front axle: pick it in the bin, then click across the rails near the front."
-                                             : "Now the rear axle: pick it, then click across the rails near the back. The gap is your wheelbase.";
-            step = 3; tool = DrawTool.Wheel; kind = PartKind.Wheel;
-            if (Own(PartKind.Wheel).Count() < 4) return "Wheels: pick a set in the bin, then click each glowing axle end.";
-            step = 4; tool = DrawTool.Seat; kind = PartKind.Seat;
-            if (!Own(PartKind.Seat).Any()) return "A seat: pick it, then click a crossmember to bolt it on.";
-            step = 5; tool = DrawTool.Engine; kind = PartKind.Engine;
-            if (!Own(PartKind.Engine).Any()) return "An engine: pick it, then click a crossmember (near the back balances best).";
-            step = 6; tool = DrawTool.Tank; kind = PartKind.Tank;
-            if (FuelSystem.Needed && !Own(PartKind.Tank).Any()) return "A fuel tank: pick it, then click a tube to bolt it on. Then pour some petrol in from a jerry can.";
-            tool = dTool; kind = null;
-            done = true;
-            return "Ready! Press T to test drive it off the stand. Or keep tinkering: roll hoop, springs, heavier tube.";
+            var need = BuildGuide.Next(bp);
+            done = need == null; kind = need?.kind; tool = kind.HasValue ? ToolFor(kind.Value) : DrawTool.Tube;
+            step = need != null ? (int)need.category + 1 : 6;
+            if (need == null) { tool = dTool; return "Ready! Press T to test drive it off the stand. Or keep going: extras, a roll hoop, or the workshop tools."; }
+            return need.id switch
+            {
+                "rails" when !bp.parts.Any(p => p.IsTube) => "Lay a rail: press on the grid and drag from back to front, then let go. Mirror lays the other side too.",
+                "rails" => "Rails run front to back, at least 1 m long, one each side of the yellow centre line.",
+                "crossbars" => "Join the rails: drag from a glowing spot on one rail straight across to the other.",
+                "front axle" => "Put on the front axle: click across the rails near the front.",
+                "rear axle" => "Now the rear axle: click across the rails near the back. The gap is your wheelbase.",
+                "wheels" => "Wheels: click each glowing axle end.",
+                "seat" => "A seat: click a bar across to bolt it on.",
+                "engine" => "An engine: click a bar across (near the back balances best).",
+                "tank" => "A fuel tank: click a beam to bolt it on. Then pour some petrol in from a jerry can.",
+                _ => need.how + ".",
+            };
         }
+
+        /// <summary>The group that's open on the left, and its list showing.</summary>
+        BuildCategory? openGroup;
+        /// <summary>The next need last time: when it moves on, the screen moves on with it.</summary>
+        string lastNext;
+
+        /// <summary>Opens a group and gets you ready to do its next thing: the right tool, the best part you have, a good view.</summary>
+        void OpenGroup(BuildCategory c)
+        {
+            openGroup = c;
+            if (c == BuildCategory.Frame)
+            {
+                bool wood = MaterialStock.Kg(MatKind.Timber) >= MaterialStock.Kg(MatKind.Steel) || !workshop && MaterialStock.Kg(MatKind.Steel) < 1f;
+                if (!workshop || !TubeSizes.IsWood(TubeSizes.All[tubeSize]) == wood) tubeSize = wood ? WoodSize : SteelSize;
+                SetDrawTool(DrawTool.Tube);
+                if (!workshop) { mirror = true; level = 0; }
+                if (view != DrawView.Top) DrawSetView(DrawView.Top);
+                return;
+            }
+            var need = BuildGuide.Needs(bp).FirstOrDefault(n => !n.done && n.category == c && n.kind.HasValue);
+            PartKind? want = need?.kind ?? BuildGuide.KindsIn(c).FirstOrDefault(k => PartsBin.Ids().Any(i => PartCatalog.Get(i)?.kind == k));
+            if (!want.HasValue) return;
+            string id = PartsBin.Ids().FirstOrDefault(i => PartCatalog.Get(i)?.kind == want);
+            if (need?.id == "rear axle" && PartsBin.Count(PartIds.MicroRearAxle) > 0) id = PartIds.MicroRearAxle;
+            if (id == null) { Notice.Show("None in the bin: salvage one first, or make one at the workbench"); return; }
+            SetDrawTool(ToolFor(want.Value), id);
+            if (view == DrawView.Side || view == DrawView.Top && c != BuildCategory.Axles) DrawSetView(DrawView.Free);
+        }
+
+        /// <summary>The one standard size of each that the simple screen lays.</summary>
+        public const int SteelSize = 1, WoodSize = 3;
 
         void DrawTopBar()
         {
             float x0 = DBinW + 20f, w = Screen.width - DBinW - DInfoW - 40f;
             GUI.Box(new Rect(x0, 8f, w, DTopBarH - 8f), GUIContent.none, panel);
-            string next = NextStep(out bool done, out int step, out DrawTool want, out PartKind? wantKind);
-            // Step badge, then the one thing to do next in big plain words, and a button that sets it up for you.
+            string next = NextStep(out bool done, out int step, out _, out _);
+            // Which group it's on, then the one thing to do next in big plain words.
             var badge = new Rect(x0 + 10f, 16f, 92f, DTopBarH - 24f);
-            GUI.Box(badge, done ? "READY" : $"STEP\n{step} of 6", done ? tagGood : stepBadge);
-            bool canHelp = !done && (want != dTool || (wantKind.HasValue && (dPart == null || PartCatalog.Get(dPart)?.kind != wantKind)));
-            float helpW = canHelp ? 150f : 0f;
-            GUI.Label(new Rect(x0 + 114f, 12f, w - 130f - helpW, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? "a new machine" : onLift.displayName)}", head);
-            GUI.Label(new Rect(x0 + 114f, 30f, w - 130f - helpW, DTopBarH - 36f), next, stepText);
-            if (canHelp && GUI.Button(new Rect(x0 + w - helpW - 8f, 18f, helpW, DTopBarH - 28f), "Show me  ▶", chosen))
-            {
-                string id = wantKind.HasValue ? PartsBin.Ids().FirstOrDefault(i => PartCatalog.Get(i)?.kind == wantKind) : null;
-                SetDrawTool(want, id);
-                if (want == DrawTool.Tube && view != DrawView.Top) DrawSetView(DrawView.Top);
-                if (want != DrawTool.Tube && view == DrawView.Side) DrawSetView(DrawView.Free);
-                if (wantKind.HasValue && id == null) Notice.Show("None in the bin: salvage one first");
-            }
+            GUI.Box(badge, done ? "READY" : BuildGuide.Name((BuildCategory)(step - 1)).ToUpperInvariant(), done ? tagGood : stepBadge);
+            GUI.Label(new Rect(x0 + 114f, 12f, w - 130f, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? "a new machine" : onLift.displayName)}", head);
+            GUI.Label(new Rect(x0 + 114f, 30f, w - 130f, DTopBarH - 36f), next, stepText);
+            // A joint that will give in a hard landing: one plain line under the bar (the stress view shows which).
+            if (!workshop && !stressView && Time.unscaledTime - weakAt > 0.5f) { weakAt = Time.unscaledTime; var wk = Joinery.Weakest(bp, Joinery.ViewKnock); weakLine = wk.HasValue && wk.Value.Ratio(Joinery.ViewKnock) > 1f ? (wk.Value.joint.kind == JointKind.Tack ? "A tacked joint will give in a hard landing: weld or bolt it (V shows which)" : "A joint will give in a hard landing: brace what hangs on it (V shows which)") : null; }
+            if (!workshop && weakLine != null && !Notice.Visible) GUI.Box(new Rect(x0 + w * 0.5f - 300f, DTopBarH + 6f, 600f, 28f), weakLine, tagBad);
         }
 
+        float weakAt = -1f;
+        string weakLine;
         GUIStyle stepText, stepBadge;
 
         Vector2 drawBinScroll;
@@ -1028,44 +1063,84 @@ namespace Offroad.Garage
         {
             Rect r = new Rect(8f, 8f, DBinW, Screen.height - 16f);
             GUI.Box(r, GUIContent.none, panel);
-            float y = 14f;
-            GUI.Label(new Rect(20f, y, DBinW - 24f, 22f), "PARTS", title); y += 26f;
+            var needs = BuildGuide.Needs(bp);
+            // Follow the build: when the next thing to do moves on, open its group and get its tool ready.
+            var nextNeed = needs.FirstOrDefault(n => !n.done);
+            string nid = nextNeed?.id ?? "ready";
+            if (nid != lastNext) { lastNext = nid; if (nextNeed == null) openGroup = BuildCategory.Extras; else if (openGroup != nextNeed.category) OpenGroup(nextNeed.category); }
 
-            // Steel and the tube sizes.
-            float steel = MaterialStock.Kg(MatKind.Steel);
-            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), "FRAME  ·  draw with steel or timber", head); y += 20f;
-            GUI.Label(new Rect(20f, y, DBinW - 24f, 20f), $"Steel {steel:0.0} kg     Timber {MaterialStock.Kg(MatKind.Timber):0.0} kg", steel < 3f && MaterialStock.Kg(MatKind.Timber) < 3f ? bad : keyVal); y += 22f;
-            for (int i = 0; i < TubeSizes.All.Length; i++)
-            {
-                bool sel = dTool == DrawTool.Tube && tubeSize == i;
-                Rect b = new Rect(20f, y, DBinW - 32f, 44f);
-                GUI.Box(b, GUIContent.none, sel ? pickedBox : rowBox);
-                var ic = PartIcons.Get(PartIds.Tube, TubeSizes.All[i]);
-                if (ic != null) GUI.DrawTexture(new Rect(b.x + 3f, b.y + 3f, 38f, 38f), ic);
-                GUI.Label(new Rect(b.x + 48f, b.y + 3f, b.width - 50f, 20f), TubeSizes.Names[i], row);
-                GUI.Label(new Rect(b.x + 48f, b.y + 22f, b.width - 50f, 20f), $"{TubeSizes.KgPerMetre(TubeSizes.All[i]):0.0} kg/m  {TubeSizes.Jobs[i]}", rowSmall);
-                if (GUI.Button(b, GUIContent.none, GUIStyle.none)) { SetDrawTool(DrawTool.Tube); tubeSize = i; }
-                y += 48f;
-            }
-            y += 6f;
-
-            // Parts from the bin, by job.
-            Rect view = new Rect(14f, y, DBinW - 12f, Screen.height - y - 70f);
-            var groups = MountRules.Kinds.Select(k => (title: k == PartKind.Tank && !FuelSystem.Needed ? MountRules.For(k).heading + " (optional)" : MountRules.For(k).heading, kind: k, tool: ToolFor(k))).ToArray();
-            float contentH = 0f;
-            foreach (var g in groups) contentH += 22f + Mathf.Max(1, PartsBin.Ids().Count(id => PartCatalog.Get(id)?.kind == g.kind)) * 54f;
+            Rect view = new Rect(14f, 14f, DBinW - 12f, Screen.height - 14f - 70f);
+            float contentH = BuildGuide.Categories.Length * 50f + 600f;
             drawBinScroll = GUI.BeginScrollView(view, drawBinScroll, new Rect(0, 0, view.width - 18f, contentH));
-            float cy = 0f;
-            foreach (var g in groups)
+            float cy = 0f, cw = view.width - 24f;
+            foreach (var c in BuildGuide.Categories)
             {
-                GUI.Label(new Rect(6f, cy, view.width - 24f, 20f), g.title.ToUpperInvariant(), head); cy += 22f;
-                var ids = PartsBin.Ids().Where(id => PartCatalog.Get(id)?.kind == g.kind).ToList();
-                if (ids.Count == 0) { GUI.Label(new Rect(10f, cy, view.width - 30f, 40f), (MountRules.For(g.kind).optional && g.kind != PartKind.Springs && g.kind != PartKind.Tank ? "None yet: make one at the workbench" : "None in the bin: salvage some"), dim); cy += 54f; continue; }
-                foreach (var id in ids)
+                var state = BuildGuide.StateOf(bp, c, needs);
+                string waits = state == BuildGuide.State.Waiting ? BuildGuide.WaitsFor(bp, c, needs) : null;
+                bool open = openGroup == c;
+                Rect b = new Rect(6f, cy, cw, 44f);
+                GUI.Box(b, GUIContent.none, open ? pickedBox : rowBox);
+                string mark = state switch { BuildGuide.State.Done => "✓", BuildGuide.State.Optional => "+", BuildGuide.State.Waiting => "·", _ => "○" };
+                GUI.Label(new Rect(b.x + 10f, b.y + 8f, 26f, 28f), mark, state == BuildGuide.State.Done ? hint : dim);
+                GUI.Label(new Rect(b.x + 38f, b.y + 3f, b.width - 44f, 22f), BuildGuide.Name(c).ToUpperInvariant(), state == BuildGuide.State.Waiting ? dim : head);
+                var mine = needs.Where(n => n.category == c).ToList();
+                string sub = c == BuildCategory.Extras ? "optional: springs, winch, bed"
+                           : state == BuildGuide.State.Done ? "done"
+                           : waits ?? string.Join(", ", mine.Where(n => !n.done).Select(n => n.label.ToLowerInvariant()));
+                GUI.Label(new Rect(b.x + 38f, b.y + 22f, b.width - 44f, 20f), sub, rowSmall);
+                if (GUI.Button(b, GUIContent.none, GUIStyle.none)) { if (open) openGroup = null; else OpenGroup(c); }
+                cy += 48f;
+                if (open) cy = GroupList(c, waits, cy, cw);
+            }
+            GUI.EndScrollView();
+
+            // Take things off (right-click does it too); stretching beams is a workshop tool.
+            float bw = workshop ? (DBinW - 38f) * 0.5f : DBinW - 32f;
+            if (GUI.Button(new Rect(20f, Screen.height - 60f, bw, 40f), new GUIContent("Take off", "Click a part or beam to take it off (right-click does it any time)"), dTool == DrawTool.Erase ? chosen : button)) SetDrawTool(DrawTool.Erase);
+            if (workshop && GUI.Button(new Rect(26f + bw, Screen.height - 60f, bw, 40f), new GUIContent("R  Stretch", "Drag a beam end to make it longer or shorter, or move a joint (Shift+drag does it too)"), dTool == DrawTool.Stretch ? chosen : button)) SetDrawTool(DrawTool.Stretch);
+        }
+
+        /// <summary>What's in an open group: timber or steel for the frame, or the parts you have of its kinds.</summary>
+        float GroupList(BuildCategory c, string waits, float cy, float cw)
+        {
+            if (c == BuildCategory.Frame)
+            {
+                float steel = MaterialStock.Kg(MatKind.Steel), wood = MaterialStock.Kg(MatKind.Timber);
+                // Simple: timber or steel, one good size of each. Workshop tools: every size.
+                var sizes = workshop ? Enumerable.Range(0, TubeSizes.All.Length) : new[] { WoodSize, SteelSize }.AsEnumerable();
+                foreach (int i in sizes)
                 {
+                    bool isWood = TubeSizes.IsWood(TubeSizes.All[i]);
+                    float have = isWood ? wood : steel;
+                    if (!workshop && have < 0.5f) continue;
+                    bool sel = dTool == DrawTool.Tube && tubeSize == i;
+                    Rect b = new Rect(16f, cy, cw - 10f, 44f);
+                    GUI.Box(b, GUIContent.none, sel ? pickedBox : rowBox);
+                    var ic = PartIcons.Get(PartIds.Tube, TubeSizes.All[i]);
+                    if (ic != null) GUI.DrawTexture(new Rect(b.x + 3f, b.y + 3f, 38f, 38f), ic);
+                    GUI.Label(new Rect(b.x + 48f, b.y + 3f, b.width - 50f, 20f), workshop ? TubeSizes.Names[i] : isWood ? "Timber" : "Steel", row);
+                    string line = workshop ? $"{TubeSizes.KgPerMetre(TubeSizes.All[i]):0.0} kg/m  {TubeSizes.Jobs[i]}"
+                                           : isWood ? $"{wood:0} kg in store · mend it anywhere" : $"{steel:0} kg in store · stronger, weld it";
+                    GUI.Label(new Rect(b.x + 48f, b.y + 22f, b.width - 50f, 20f), line, have < 1f ? bad : rowSmall);
+                    if (GUI.Button(b, GUIContent.none, GUIStyle.none)) { SetDrawTool(DrawTool.Tube); tubeSize = i; }
+                    cy += 48f;
+                }
+                if (!workshop && steel < 0.5f && wood < 0.5f) { GUI.Label(new Rect(18f, cy, cw - 14f, 40f), "No timber or steel in store: planks on the rack give timber, junk in the grinder gives steel", bad); cy += 44f; }
+                return cy + 6f;
+            }
+            if (waits != null) { GUI.Label(new Rect(18f, cy, cw - 14f, 40f), waits, warn); cy += 42f; }
+            bool any = false;
+            foreach (var k in BuildGuide.KindsIn(c))
+            {
+                var tool = ToolFor(k);
+                foreach (var id in PartsBin.Ids().Where(i => PartCatalog.Get(i)?.kind == k).ToList())
+                {
+                    any = true;
                     var spec = PartCatalog.Get(id);
-                    bool sel = dTool == g.tool && dPart == id;
-                    Rect b = new Rect(6f, cy, view.width - 26f, 50f);
+                    bool sel = dTool == tool && dPart == id;
+                    Rect b = new Rect(16f, cy, cw - 10f, 50f);
+                    // Greyed (with the reason above) while its group is waiting: you can see you have it, not place it yet.
+                    GUI.color = waits != null ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
                     GUI.Box(b, GUIContent.none, sel ? pickedBox : rowBox);
                     var ic = PartIcons.Get(id);
                     if (ic != null) GUI.DrawTexture(new Rect(b.x + 3f, b.y + 3f, 44f, 44f), ic); else GUI.Box(new Rect(b.x + 3f, b.y + 3f, 44f, 44f), "", rowBox);
@@ -1076,16 +1151,13 @@ namespace Offroad.Garage
                                 : spec.kind == PartKind.Tank ? $"{spec.tank.Litres:0} litres  {spec.massKg:0} kg"
                                 : $"{spec.massKg:0} kg  {VehiclePart.Describe(PartsBin.Best(id))}";
                     GUI.Label(new Rect(b.x + 54f, b.y + 24f, b.width - 58f, 22f), line, rowSmall);
-                    if (GUI.Button(b, new GUIContent("", spec.job), GUIStyle.none)) SetDrawTool(g.tool, id);
+                    GUI.color = Color.white;
+                    if (GUI.Button(b, new GUIContent("", spec.job), GUIStyle.none) && waits == null) SetDrawTool(tool, id);
                     cy += 54f;
                 }
             }
-            GUI.EndScrollView();
-
-            // Change what is there: stretch tube ends, or take things off.
-            float bw = (DBinW - 38f) * 0.5f;
-            if (GUI.Button(new Rect(20f, Screen.height - 60f, bw, 40f), new GUIContent("R  Stretch tubes", "Drag a tube end to make it longer or shorter, or move a joint (Shift+drag does it too)"), dTool == DrawTool.Stretch ? chosen : button)) SetDrawTool(DrawTool.Stretch);
-            if (GUI.Button(new Rect(26f + bw, Screen.height - 60f, bw, 40f), new GUIContent("Take off", "Click a part or tube to take it off (right-click does it any time)"), dTool == DrawTool.Erase ? chosen : button)) SetDrawTool(DrawTool.Erase);
+            if (!any) { GUI.Label(new Rect(18f, cy, cw - 14f, 40f), c == BuildCategory.Extras ? "None yet: salvage them, or make them at the workbench" : "None in the bin: salvage one", dim); cy += 44f; }
+            return cy + 6f;
         }
 
         void DrawInfoPanel()
@@ -1109,42 +1181,32 @@ namespace Offroad.Garage
             Stat("Centre height", mass > 0f ? $"{com.y:0.00} m" : "-");
             Stat("Wheelbase", wb > 0f ? $"{wb:0.00} m" : "-");
             Stat("Track", track > 0f ? $"{track:0.00} m" : "-");
-            Stat("Tube", $"{bp.parts.Count(p => p.IsTube)} pieces, {TubeMetres:0.0} m");
+            Stat("Beams", $"{bp.parts.Count(p => p.IsTube)} pieces, {TubeMetres:0.0} m");
             Stat("Steel in it", $"{SteelUsed:0.0} kg");
             y += 10f;
 
             GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 22f), "TO DRIVE IT NEEDS", title); y += 26f;
-            int tubes = bp.parts.Count(p => p.IsTube);
-            bool engine = Own(PartKind.Engine).Any();
-            bool drivenAxle = Own(PartKind.Axle).Any(a => PartCatalog.Get(a.part)?.axle?.driven ?? false);
             bool steering = Own(PartKind.Axle).Any(a => PartCatalog.Get(a.part)?.axle?.steering ?? false);
-            void Check(bool ok, string text, string note = null)
+            foreach (var n in BuildGuide.Needs(bp))
             {
-                GUI.Label(new Rect(x + 12f, y, 24f, 20f), ok ? "✓" : "○", ok ? hint : dim);
-                GUI.Label(new Rect(x + 34f, y, DInfoW - 40f, 20f), text, ok ? keyVal : dim);
+                GUI.Label(new Rect(x + 12f, y, 24f, 20f), n.done ? "✓" : "○", n.done ? hint : dim);
+                GUI.Label(new Rect(x + 34f, y, DInfoW - 40f, 20f), n.label, n.done ? keyVal : dim);
                 y += 21f;
-                if (note != null && !ok) { GUI.Label(new Rect(x + 34f, y, DInfoW - 40f, 34f), note, warn); y += 34f; }
             }
-            Check(tubes >= 4, "A frame (rails and crossmembers)");
-            Check(Own(PartKind.Axle).Count() == 2, "Two axles");
-            Check(Own(PartKind.Wheel).Count() == 4, "Four wheels");
-            Check(Own(PartKind.Seat).Any(), "A seat");
-            Check(engine, "An engine");
-            Check(engine && drivenAxle, "Drive to an axle", engine && !drivenAxle ? "No driven axle: the engine has nothing to turn" : null);
             if (Own(PartKind.Axle).Count() == 2 && !steering) { GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 36f), "Heads up: neither axle steers. It'll only go straight.", warn); y += 38f; }
             if (Own(PartKind.Axle).Count() == 2 && axles[0].part != PartIds.MicroFrontAxle && steering) { GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 36f), "The steering axle is at the back: it'll steer like a forklift.", warn); y += 38f; }
 
             y += 8f;
             GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 22f), "HOW TO", head); y += 20f;
             string keys =
-                "Left drag: lay a tube (or click, click, click to chain)\n" +
+                "Left drag: lay a beam (or click, click, click to chain)\n" +
                 "Right drag: turn the view    Wheel: zoom\n" +
                 "Middle drag: slide the view\n" +
                 "1 top   2 side   3 free view\n" +
                 (view == DrawView.Side ? "Q / E: move the side grid across\n" : "Q / E: grid down / up a level\n") +
-                "M: mirror on/off    Tab: tube size\n" +
+                "M: mirror on/off    Tab: beam size\n" +
                 "Ctrl: no snapping    Right-click: take off\n" +
-                "R or Shift+drag an end: stretch a tube\n" +
+                "R or Shift+drag an end: stretch a beam\n" +
                 "F: turn the part in hand    V: stress view\n" +
                 "Dots: orange tacked, blue bolted, white welded, red broken\n" +
                 "Ctrl+Z / Ctrl+Y: undo / redo";
@@ -1158,6 +1220,18 @@ namespace Offroad.Garage
             GUI.Box(r, GUIContent.none, panel);
             float x = r.x + 10f, y = r.y + 9f, h = 40f;
             bool Btn(string label, float bw, bool on = false) { bool c = GUI.Button(new Rect(x, y, bw, h), label, on ? chosen : button); x += bw + 6f; return c; }
+            if (!workshop)
+            {
+                // The simple screen: undo, the way into the workshop tools, a line of help, test drive and done.
+                if (Btn("Undo", 70f)) Undo();
+                if (Btn("Workshop tools", 150f)) Workshop = true;
+                GUI.Label(new Rect(x + 8f, y + 2f, r.xMax - x - 290f, h), "Right drag: turn the view    Wheel: zoom\nRight-click: take off    F: turn a part", rowSmall);
+                x = r.xMax - 10f - 150f - 6f - 110f;
+                if (Btn("T  Test drive", 150f)) TestDrive();
+                if (Btn($"{LeaveBtn}  Done", 110f)) Done();
+                return;
+            }
+            if (Btn("Simple", 74f)) { Workshop = false; DrawSetView(DrawView.Free); stressView = false; }
             if (Btn("1  Top", 80f, view == DrawView.Top)) DrawSetView(DrawView.Top);
             if (Btn("2  Side", 80f, view == DrawView.Side)) DrawSetView(DrawView.Side);
             if (Btn("3  Free", 80f, view == DrawView.Free)) DrawSetView(DrawView.Free);

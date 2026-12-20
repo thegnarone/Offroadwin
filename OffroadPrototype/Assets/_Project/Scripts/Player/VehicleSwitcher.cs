@@ -72,6 +72,7 @@ namespace Offroad.Player
             Offroad.Crafting.Workbench.EnsureExists();
             Offroad.Yard.YardJobs.EnsureExists();
             Offroad.UI.FirstSteps.EnsureExists();
+            Offroad.UI.MaterialHud.EnsureExists();
             Offroad.Building.LiveBuild.EnsureExists();
             FuelSystem.Needed = ScratchStart;
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
@@ -440,6 +441,8 @@ namespace Offroad.Player
         static void SetColor(Material m, Color c)
         {
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            // A worn paint carries its old colour in its picture: put the plain grime back under the new colour.
+            if (m.name.Contains("(wear") && m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", Offroad.Vehicle.Parts.Looks.LookTextures.Grime);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
         }
     }

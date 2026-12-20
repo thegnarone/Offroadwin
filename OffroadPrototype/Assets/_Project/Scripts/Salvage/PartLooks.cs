@@ -16,6 +16,14 @@ namespace Offroad.Salvage
         /// <summary>A new look for this part, with its middle near the origin and its bottom at y 0. `variant` picks a scrap item's paint.</summary>
         public static GameObject Make(string partId, float condition = 0.6f, int variant = 0)
         {
+            var g = Shape(partId, condition, variant);
+            // Parts (not junk, tools or hand-made things) wear with their condition: faded paint, primer, rust.
+            if (PartCatalog.Get(partId) != null && !Junk.Is(partId)) Offroad.Vehicle.Parts.Looks.Weathering.Apply(g, condition);
+            return g;
+        }
+
+        static GameObject Shape(string partId, float condition, int variant)
+        {
             if (Junk.Is(partId)) return Junk.Look(partId, variant);
             if (partId.StartsWith("hand.")) return Offroad.Crafting.Crafted.HandLook(partId);
             if (Offroad.Crafting.Crafted.Is(partId)) return Offroad.Crafting.Crafted.Look(partId);

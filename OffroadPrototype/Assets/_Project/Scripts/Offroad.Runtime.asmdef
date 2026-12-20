@@ -1,6 +1,6 @@
 {
     "name": "Offroad.Runtime",
     "rootNamespace": "Offroad",
-    "references": [ "Unity.InputSystem", "FishNet.Runtime", "GameKit.Dependencies" ],
+    "references": [ "Unity.InputSystem", "FishNet.Runtime", "GameKit.Dependencies", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.HighDefinition.Runtime" ],
     "autoReferenced": true
 }

@@ -165,6 +165,7 @@ namespace Offroad.Vehicle.Parts
                 vp.sizeOverride = new Vector3(Mathf.Abs(d.x) + dia, Mathf.Abs(d.y) + dia, Mathf.Abs(d.z) + dia);
                 assembly.parts.Add(vp);
                 spec.build?.Invoke(new PartBuild { root = truck.transform, part = go.transform, spec = spec, placement = pl, condition = vp.condition, Paint = paint, bodyMaterial = bodyMaterial });
+                Looks.Weathering.Apply(go, vp.condition);
             }
             foreach (var v in assembly.parts) if (v != null) { int i = after.parts.FindIndex(x => x.id == v.placementId); if (i >= 0) v.index = i; }
             assembly.blueprintJson = after.ToJson();
@@ -274,6 +275,7 @@ namespace Offroad.Vehicle.Parts
                 }
                 var build = new PartBuild { root = root.transform, part = go.transform, spec = spec, placement = pl, condition = condition, Paint = paint, bodyMaterial = bodyMaterial };
                 spec.build?.Invoke(build);
+                Looks.Weathering.Apply(go, condition);
                 if (build.WinchHook.HasValue) winchHook = build.WinchHook;
                 if (build.TowPoint.HasValue) towPoint = build.TowPoint;
                 if (build.Coupler.HasValue) coupler = build.Coupler;
@@ -397,6 +399,7 @@ namespace Offroad.Vehicle.Parts
             truck.Locked = onDolly;
             rig.Build(paint);
             Debug.Log($"[Parts] built {bp.name}: {assembly.parts.Count} parts, {mass:0} kg, balance {com.z:0.00} m forward, {com.y:0.00} m up");
+            Offroad.Look.VehicleDirt.On(truck);
             return truck;
         }
 

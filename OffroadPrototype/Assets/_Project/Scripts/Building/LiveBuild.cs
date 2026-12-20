@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Offroad.Audio;
 using Offroad.Garage;
 using Offroad.Player;
@@ -178,9 +179,33 @@ namespace Offroad.Building
             Fixtures();
         }
 
-        string ShelfText()
+        /// <summary>
+        /// The shelf's parts in the order it offers them: what the build in the garage needs next first, then by
+        /// group (axles, wheels, seat, engine, extras), so the right part is the one you're shown.
+        /// </summary>
+        static List<string> ShelfIds()
         {
             var ids = PartsBin.Ids();
+            PickupTruck best = null; int most = -1;
+            foreach (var t in Builds)
+            {
+                int n = t.TryGetComponent(out VehicleAssembly a) && a.Blueprint != null ? a.Blueprint.parts.Count : -1;
+                if (n > most) { most = n; best = t; }
+            }
+            var bp = best != null && best.TryGetComponent(out VehicleAssembly asm) ? asm.Blueprint : null;
+            var want = bp != null ? BuildGuide.Next(bp)?.kind : null;
+            int Rank(string id)
+            {
+                var s = PartCatalog.Get(id);
+                if (s == null) return 99;
+                return (want.HasValue && s.kind == want.Value ? 0 : 10) + (int)BuildGuide.Of(s.kind);
+            }
+            return ids.OrderBy(Rank).ToList();
+        }
+
+        string ShelfText()
+        {
+            var ids = ShelfIds();
             if (ids.Count == 0) return "Parts shelf: empty\nCarry a good part here to keep it";
             int i = Mathf.Abs(onShelf) % ids.Count;
             return $"Parts shelf:  {PartCatalog.Get(ids[i])?.name} ({VehiclePart.Describe(PartsBin.Best(ids[i]))}), {PartsBin.Count(ids[i])} of them\n{Use}  take it down" + (ids.Count > 1 ? $".   {Turn}  next ({i + 1} of {ids.Count})" : "");
@@ -188,7 +213,7 @@ namespace Offroad.Building
 
         void TakeFromShelf()
         {
-            var ids = PartsBin.Ids();
+            var ids = ShelfIds();
             if (ids.Count == 0 || SalvageHands.Instance == null) return;
             string id = ids[Mathf.Abs(onShelf) % ids.Count];
             float worn = PartsBin.Take(id);

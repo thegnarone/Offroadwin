@@ -1,0 +1,146 @@
+using System.Collections.Generic;
+using System.Linq;
+using Offroad.Vehicle;
+using Offroad.Vehicle.Parts;
+using UnityEngine;
+
+namespace Offroad.Building
+{
+    /// <summary>The six groups a build is made of, in the order it usually goes together.</summary>
+    public enum BuildCategory { Frame, Axles, Wheels, Seat, Engine, Extras }
+
+    /// <summary>One thing a build needs before it drives.</summary>
+    public class BuildNeed
+    {
+        /// <summary>Stable name, so each screen can word it its own way: "rails", "crossbars", "front axle"...</summary>
+        public string id;
+        public BuildCategory category;
+        /// <summary>For a checklist: "Two axles".</summary>
+        public string label;
+        /// <summary>What to do, in a plain sentence that suits any screen.</summary>
+        public string how;
+        public bool done;
+        /// <summary>The kind of part it wants, if it is a part (null for beams).</summary>
+        public PartKind? kind;
+    }
+
+    /// <summary>
+    /// The one place that says what a build still needs to drive, and what to do next. The drawing screen, building
+    /// by hand and the first-steps card all read it, so they always agree. Worked out from the blueprint alone, so
+    /// every player's PC gets the same answer.
+    /// </summary>
+    public static class BuildGuide
+    {
+        public static readonly BuildCategory[] Categories = { BuildCategory.Frame, BuildCategory.Axles, BuildCategory.Wheels, BuildCategory.Seat, BuildCategory.Engine, BuildCategory.Extras };
+
+        public static string Name(BuildCategory c) => c switch
+        {
+            BuildCategory.Frame => "Frame",
+            BuildCategory.Axles => "Axles",
+            BuildCategory.Wheels => "Wheels",
+            BuildCategory.Seat => "Seat",
+            BuildCategory.Engine => "Engine",
+            _ => "Extras",
+        };
+
+        /// <summary>Which group a kind of part belongs to.</summary>
+        public static BuildCategory Of(PartKind k) => k switch
+        {
+            PartKind.Axle or PartKind.Springs => BuildCategory.Axles,
+            PartKind.Wheel => BuildCategory.Wheels,
+            PartKind.Seat => BuildCategory.Seat,
+            PartKind.Engine or PartKind.Tank => BuildCategory.Engine,
+            _ => BuildCategory.Extras,
+        };
+
+        /// <summary>Kinds in a group, in the order they go on.</summary>
+        public static IEnumerable<PartKind> KindsIn(BuildCategory c) => MountRules.Kinds.Where(k => Of(k) == c);
+
+        /// <summary>A rail each side, running front to back.</summary>
+        public static bool HasRails(Blueprint bp, out bool left, out bool right)
+        {
+            left = bp.parts.Any(p => p.IsTube && p.position.x < -0.15f && p.end.x < -0.15f && Mathf.Abs(p.end.z - p.position.z) > 1f);
+            right = bp.parts.Any(p => p.IsTube && p.position.x > 0.15f && p.end.x > 0.15f && Mathf.Abs(p.end.z - p.position.z) > 1f);
+            return left && right;
+        }
+
+        /// <summary>A frame is done when it has rails each side, bars across, nothing hanging loose, and an axle has somewhere to go.</summary>
+        public static bool FrameDone(Blueprint bp)
+        {
+            if (bp == null || !HasRails(bp, out _, out _) || bp.parts.Count(p => p.IsTube) < 4) return false;
+            if (Joinery.Loose(bp).Any(p => p.IsTube)) return false;
+            return BuildRules.Own(bp, PartKind.Axle).Any() || BuildRules.AxleFits(bp, 0.8f, out _, out _) || BuildRules.AxleFits(bp, -0.8f, out _, out _);
+        }
+
+        /// <summary>Everything a build needs to drive, in order, done or not. Extras never block.</summary>
+        public static List<BuildNeed> Needs(Blueprint bp)
+        {
+            var list = new List<BuildNeed>();
+            void Add(string id, BuildCategory c, string label, string how, bool done, PartKind? kind = null) =>
+                list.Add(new BuildNeed { id = id, category = c, label = label, how = how, done = done, kind = kind });
+            if (bp == null) return list;
+
+            int beams = bp.parts.Count(p => p.IsTube);
+            bool rails = HasRails(bp, out bool left, out bool right);
+            bool loose = Joinery.Loose(bp).Any(p => p.IsTube);
+            bool frame = FrameDone(bp);
+            Add("rails", BuildCategory.Frame, "Two rails", left || right ? "Lay the other rail, front to back on the other side" : "Lay two rails, front to back, one each side", rails);
+            Add("crossbars", BuildCategory.Frame, "Bars across", "Join the rails with bars across", rails && beams >= 4 && !loose);
+            if (rails && beams >= 4 && !loose && !frame) Add("axle room", BuildCategory.Frame, "Room for axles", "Make the rails longer: an axle needs room near each end", false);
+
+            int axles = BuildRules.Own(bp, PartKind.Axle).Count();
+            Add("front axle", BuildCategory.Axles, "Front axle", "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
+            Add("rear axle", BuildCategory.Axles, "Rear axle", "Put the other axle across the rails near the back", axles >= 2, PartKind.Axle);
+            int wheels = BuildRules.Own(bp, PartKind.Wheel).Count();
+            Add("wheels", BuildCategory.Wheels, $"Four wheels ({Mathf.Min(wheels, 4)} of 4)", "Put a wheel on each axle end", wheels >= 4, PartKind.Wheel);
+            Add("seat", BuildCategory.Seat, "A seat", "Bolt a seat on a bar across", BuildRules.Own(bp, PartKind.Seat).Any(), PartKind.Seat);
+            bool engine = BuildRules.Own(bp, PartKind.Engine).Any();
+            Add("engine", BuildCategory.Engine, "An engine", "Bolt an engine on a bar across (near the back balances best)", engine, PartKind.Engine);
+            bool driven = BuildRules.Own(bp, PartKind.Axle).Any(a => PartCatalog.Get(a.part)?.axle?.driven ?? false);
+            if (engine && axles >= 2 && !driven) Add("driven axle", BuildCategory.Axles, "A driven axle", "Neither axle is driven: swap one for an axle the engine can turn", false, PartKind.Axle);
+            if (FuelSystem.Needed) Add("tank", BuildCategory.Engine, "A fuel tank", "Bolt a fuel tank on, then pour petrol in", BuildRules.Own(bp, PartKind.Tank).Any(), PartKind.Tank);
+            return list;
+        }
+
+        /// <summary>The first thing still to do, or null when it's ready to drive.</summary>
+        public static BuildNeed Next(Blueprint bp) => Needs(bp).FirstOrDefault(n => !n.done);
+
+        public enum State { Todo, Done, Waiting, Optional }
+
+        /// <summary>
+        /// How a group stands: Done (all its needs met), Todo (something to do now), Waiting (it needs an earlier
+        /// group first, see <see cref="WaitsFor"/>) or Optional (extras).
+        /// </summary>
+        public static State StateOf(Blueprint bp, BuildCategory c, List<BuildNeed> needs = null)
+        {
+            if (c == BuildCategory.Extras) return State.Optional;
+            needs ??= Needs(bp);
+            var mine = needs.Where(n => n.category == c).ToList();
+            if (mine.Count == 0 || mine.All(n => n.done)) return State.Done;
+            return WaitsFor(bp, c, needs) != null ? State.Waiting : State.Todo;
+        }
+
+        /// <summary>Why a group can't start yet ("Build the frame first"), or null. Only real dependencies: an axle needs rails, a wheel needs an axle.</summary>
+        public static string WaitsFor(Blueprint bp, BuildCategory c, List<BuildNeed> needs = null)
+        {
+            needs ??= Needs(bp);
+            bool frame = FrameDone(bp);
+            bool axle = BuildRules.Own(bp, PartKind.Axle).Any();
+            bool beams = bp.parts.Any(p => p.IsTube);
+            return c switch
+            {
+                BuildCategory.Axles when !frame => "Needs the frame first",
+                BuildCategory.Wheels when !axle => "Needs an axle first",
+                BuildCategory.Seat or BuildCategory.Engine or BuildCategory.Extras when !beams => "Needs some beams first",
+                _ => null,
+            };
+        }
+
+        /// <summary>The checklist in one line: "Still needs: rear axle, four wheels, a seat".</summary>
+        public static string StillNeeds(Blueprint bp)
+        {
+            var left = Needs(bp).Where(n => !n.done).Select(n => n.label.ToLowerInvariant()).ToList();
+            return left.Count == 0 ? "Ready to drive" : "Still needs: " + string.Join(", ", left);
+        }
+    }
+}

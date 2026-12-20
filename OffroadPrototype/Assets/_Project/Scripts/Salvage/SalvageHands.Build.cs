@@ -391,7 +391,8 @@ namespace Offroad.Salvage
 
         void BeamUpdate(OnFootPlayer me, InputReader input, bool press, bool second)
         {
-            if (input.TurnPressed) { beamSize = (beamSize + 1) % TubeSizes.All.Length; Sfx.At("clink", me.transform.position + Vector3.up, 0.3f, 1.2f, 2f); }
+            // Timber or steel; every size is a workshop tool.
+            if (input.TurnPressed) { beamSize = GarageBuilder.Workshop ? (beamSize + 1) % TubeSizes.All.Length : TubeSizes.IsWood(TubeSizes.All[beamSize]) ? GarageBuilder.SteelSize : GarageBuilder.WoodSize; Sfx.At("clink", me.transform.position + Vector3.up, 0.3f, 1.2f, 2f); }
             if (!beamStart.HasValue && input.Zoom != 0f)
             {
                 // Scroll: raise or lower where a beam starts in open air, 5 cm a notch.
@@ -532,8 +533,10 @@ namespace Offroad.Salvage
             string use = InputReader.Button("E", "B", "A"), turnKey = InputReader.Button("R", "Y", "X");
             if (Beaming)
             {
-                string size = TubeSizes.Names[beamSize]; var mat = TubeSizes.MatOf(TubeSizes.All[beamSize]);
-                string keys = $"{turnKey}  size ({size}).   {InputReader.Button("G", "D-pad right", "G")}  both sides {(beamMirror ? "on" : "off")}.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}" + (beamStart.HasValue ? "" : $".   {LiftHint}  start height {(beamRaise > 0f ? $"+{beamRaise:0.00} m" : "on the rails")}");
+                var mat = TubeSizes.MatOf(TubeSizes.All[beamSize]);
+                string size = GarageBuilder.Workshop ? TubeSizes.Names[beamSize] : MaterialStock.Name(mat);
+                string keys = !GarageBuilder.Workshop ? $"{turnKey}  timber or steel.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}"
+                    : $"{turnKey}  size ({size}).   {InputReader.Button("G", "D-pad right", "G")}  both sides {(beamMirror ? "on" : "off")}.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}" + (beamStart.HasValue ? "" : $".   {LiftHint}  start height {(beamRaise > 0f ? $"+{beamRaise:0.00} m" : "on the rails")}");
                 if (beamOn != null && cam != null && Event.current.type == EventType.Repaint)
                 {
                     var bp = BlueprintOf(beamOn);
