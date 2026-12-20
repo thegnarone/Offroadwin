@@ -22,6 +22,14 @@ namespace Offroad.EditorTools
             mi.importCameras = false;
             mi.importLights = false;
             mi.isReadable = true;   // WorkerLook splits the body mesh into skin and clothes by bone
+            if (assetPath.Replace('\\', '/').Contains("/Worker/Hair/"))
+            {
+                // Hair, beards and brows: skinned to their own copy of the skeleton; WorkerLook swaps in the body's bones.
+                mi.animationType = ModelImporterAnimationType.Generic;
+                mi.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
+                mi.importAnimation = false;
+                return;
+            }
             bool anims = assetPath.Contains("UAL");
             mi.importAnimation = anims;
         }
