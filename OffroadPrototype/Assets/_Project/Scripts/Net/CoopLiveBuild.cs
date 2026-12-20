@@ -45,10 +45,11 @@ namespace Offroad.Net
         {
             var a = new BuildAnswerMsg { Ticket = msg.Ticket };
             BuildOp op = null;
-            if (msg.Op != null && msg.Op.Length < 2000) try { op = JsonUtility.FromJson<BuildOp>(msg.Op); } catch (System.ArgumentException) { }
+            // (A whole build, for undo on the drawing screen, runs to a few kilobytes.)
+            if (msg.Op != null && msg.Op.Length < 200000) try { op = JsonUtility.FromJson<BuildOp>(msg.Op); } catch (System.ArgumentException) { }
             if (op == null || op.part == null || msg.Truck >= trucks.Count) a.Why = "It isn't there any more";
             else if (EffectiveDriver(serverDrivers, msg.Truck) != -1) a.Why = "Somebody's driving it";
-            else if (others.TryGetValue(conn.ClientId, out var who) && who != null && who.OnFoot && Vector3.Distance(who.transform.position, trucks[msg.Truck].transform.position) > BuildReach) a.Why = "Too far away";
+            else if (!op.board && others.TryGetValue(conn.ClientId, out var who) && who != null && who.OnFoot && Vector3.Distance(who.transform.position, trucks[msg.Truck].transform.position) > BuildReach) a.Why = "Too far away";
             else
             {
                 a.Ok = LiveBuild.Apply(trucks[msg.Truck], op, out a.Why, out PartPlacement off);

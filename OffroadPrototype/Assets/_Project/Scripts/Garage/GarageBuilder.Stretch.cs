@@ -56,60 +56,44 @@ namespace Offroad.Garage
         static bool Same(Vector3 a, Vector3 b) => (a - b).sqrMagnitude < 1e-4f;
 
         /// <summary>The tubes as they'd be with the joint at `from` moved to `to` (and its mirror twin, with mirror on).</summary>
-        List<(int index, Vector3 a, Vector3 b)> Stretched(Vector3 from, Vector3 to)
-        {
-            var moved = new List<(int, Vector3, Vector3)>();
-            bool twin = mirror && !Same(Mirror(from), from);
-            for (int i = 0; i < bp.parts.Count; i++)
-            {
-                var p = bp.parts[i];
-                if (!p.IsTube) continue;
-                Vector3 a = p.position, b = p.end;
-                bool hit = false;
-                if (Same(a, from)) { a = to; hit = true; } else if (twin && Same(a, Mirror(from))) { a = Mirror(to); hit = true; }
-                if (Same(b, from)) { b = to; hit = true; } else if (twin && Same(b, Mirror(from))) { b = Mirror(to); hit = true; }
-                if (hit) moved.Add((i, a, b));
-            }
-            return moved;
-        }
+        List<(int index, Vector3 a, Vector3 b)> Stretched(Vector3 from, Vector3 to) => Offroad.Building.BuildRules.Stretched(bp, from, to, mirror);
 
         bool StretchOk(Vector3 from, Vector3 to, out string why, out float steelChange)
         {
-            steelChange = 0f; why = null; woodChange = 0f;
-            if (Same(from, to)) { why = ""; return false; }
-            foreach (var (i, a, b) in Stretched(from, to))
-            {
-                var p = bp.parts[i];
-                float len = (b - a).magnitude;
-                if (len < MinTube) { why = "Too short: a tube needs at least 10 cm"; return false; }
-                if (len > MaxTube) { why = $"Too long: {MaxTube:0.0} m at most in one piece"; return false; }
-                if (p.IsWood) woodChange += (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
-                else steelChange += (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
-            }
+            why = Offroad.Building.BuildRules.WhyNotMove(bp, from, to, mirror, Lim, out steelChange, out woodChange);
+            if (why != null) return false;
             if (steelChange > MaterialStock.Kg(MatKind.Steel)) { why = $"Not enough steel: needs {steelChange:0.0} kg more"; return false; }
             if (woodChange > MaterialStock.Kg(MatKind.Timber)) { why = $"Not enough timber: needs {woodChange:0.0} kg more"; return false; }
             return true;
         }
         float woodChange;   // from the last StretchOk
 
+        /// <summary>Pay for a stretch (or, negative, get the offcut back).</summary>
+        static bool Settle(MatKind mat, float kg)
+        {
+            if (kg > 0f) return MaterialStock.Take(mat, kg);
+            MaterialStock.Add(mat, -kg);
+            return true;
+        }
+
         /// <summary>Move the joint at `from` to `to`: every tube ending there follows. False (and a notice) if it can't.</summary>
         public bool MoveJoint(Vector3 from, Vector3 to)
         {
             if (!StretchOk(from, to, out var why, out float steel)) { if (!string.IsNullOrEmpty(why)) Notice.Show(why); return false; }
             var moved = Stretched(from, to);
-            if (moved.Count == 0) return false;
-            Remember("stretch");
-            float before = moved.Sum(m => bp.parts[m.index].Length);
-            foreach (var (i, a, b) in moved) { bp.parts[i].position = a; bp.parts[i].end = b; }
-            if (woodChange > 0f) MaterialStock.Take(MatKind.Timber, woodChange); else MaterialStock.Add(MatKind.Timber, -woodChange);
-            if (steel > 0f) MaterialStock.Take(MatKind.Steel, steel); else MaterialStock.Add(MatKind.Steel, -steel);
-            float after = moved.Sum(m => bp.parts[m.index].Length);
+            float wood = woodChange;
+            float before = moved.Sum(m => bp.parts[m.index].Length), after = moved.Sum(m => (m.b - m.a).magnitude);
             string say = moved.Count == 1 || (mirror && moved.Count == 2)
                 ? $"Tube {(after > before ? "lengthened" : "shortened")} to {(moved[0].b - moved[0].a).magnitude:0.00} m"
                 : $"Joint moved: {moved.Count} tubes follow";
+            say += steel >= 0.05f ? $", {steel:0.0} kg more steel" : steel <= -0.05f ? $", {-steel:0.0} kg steel back" : "";
             var joins = new List<Vector3> { to };
             if (mirror && !Same(Mirror(from), from)) joins.Add(Mirror(to));
-            return Commit(say + (steel >= 0.05f ? $", {steel:0.0} kg more steel" : steel <= -0.05f ? $", {-steel:0.0} kg steel back" : ""), joins);
+            var op = new Offroad.Building.BuildOp { kind = Offroad.Building.BuildOp.Kind.Move, part = new PartPlacement(PartIds.Tube, from, 1f) { end = to }, mirrored = mirror };
+            return AskBoard("stretch", op,
+                () => { if (!Settle(MatKind.Steel, steel)) return false; if (!Settle(MatKind.Timber, wood)) { Settle(MatKind.Steel, -steel); return false; } return true; },
+                () => { Settle(MatKind.Steel, -steel); Settle(MatKind.Timber, -wood); },
+                _ => Joined(say, joins));
         }
 
         /// <summary>Where the dragged joint would land for this mouse position: snapped like drawing is.</summary>

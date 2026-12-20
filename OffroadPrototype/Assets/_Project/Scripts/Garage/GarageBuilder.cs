@@ -126,11 +126,13 @@ namespace Offroad.Garage
             Vector3 p = sw.player.transform.position;
             if (!SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z)) && !SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) return;
             if (!Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) { Notice.Show("You need a wrench to build anything. Try the toolbox on the bench"); return; }
-            if (Offroad.Building.LiveBuild.Guest()) { Notice.Show("Build it by hand: the host has the drawing board"); return; }
+            // A friend in somebody else's game draws on a stand where it stands (the host's PC moves it, so it can't go up
+            // on their lift); the lift and its part slots are the host's.
+            bool guest = Offroad.Building.LiveBuild.Guest();
             PickupTruck target = null;
-            foreach (var t in FindObjectsByType<PickupTruck>()) if (!t.isTrailer && InBay(t)) { target = t; break; }
+            if (!guest) foreach (var t in FindObjectsByType<PickupTruck>()) if (!t.isTrailer && InBay(t)) { target = t; break; }
             if (target == null) { var st = Stands(); if (st.Count > 0) target = st[0]; }
-            if (target == null) { Notice.Show("Nothing to work on: drive something into the lift bay"); return; }
+            if (target == null) { Notice.Show(guest ? "Nothing to draw on: the build stand isn't here" : "Nothing to work on: drive something into the lift bay"); return; }
             OpenOn(null, target);
         }
 
@@ -294,6 +296,7 @@ namespace Offroad.Garage
 
         static void Place(PickupTruck v, Vector3 ground, float yawDeg, bool kinematic, float lift = 0f)
         {
+            if (v.Remote) return;   // another PC simulates it (a friend on the host's stand): it stays where that PC has it
             float y = DeformableTerrain.At(ground) != null ? DeformableTerrain.HeightAt(ground) : SandboxTown.Ground;
             if (!kinematic && !v.Remote)
             {

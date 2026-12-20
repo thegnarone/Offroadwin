@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Offroad.Audio;
+using Offroad.Building;
 using Offroad.Player;
 using Offroad.Salvage;
 using Offroad.UI;
@@ -32,8 +33,13 @@ namespace Offroad.Garage
 
         // Height of the first grid level (where rails go), a level step, the grid and the angle snap.
         public const float RailY = 0.5f, LevelStep = 0.25f, GridStep = 0.25f, AngleStep = 15f;
-        const float MinTube = 0.1f, MaxTube = 3.5f, SnapPx = 16f;
-        const float GridHalfX = 1.5f, GridFront = 2.5f, GridBack = -2.5f, GridTop = 2.25f;
+        const float MinTube = BuildRules.MinTube, MaxTube = BuildRules.MaxTube, SnapPx = 16f;
+        // The room the build has (the same edge your hands find): wider front to back once there is a hoist.
+        static BuildLimits Lim => LiveBuild.Limits;
+        static float GridHalfX => Lim.halfWide;
+        static float GridFront => Lim.halfLong;
+        static float GridBack => -Lim.halfLong;
+        static float GridTop => Lim.top;
 
         DrawTool dTool = DrawTool.Tube;
         string dPart;
@@ -99,24 +105,12 @@ namespace Offroad.Garage
             return s.z <= 0f ? new Vector2(-9999f, -9999f) : new Vector2(s.x, Screen.height - s.y);
         }
 
-        /// <summary>Every snap spot: the ends and middles of the tubes drawn so far.</summary>
-        IEnumerable<Vector3> SnapSpots()
-        {
-            foreach (var p in bp.parts)
-            {
-                if (!p.IsTube) continue;
-                yield return p.position;
-                yield return p.end;
-                yield return (p.position + p.end) * 0.5f;
-            }
-        }
-
         bool NearestSpot(Camera cam, Vector2 m, out Vector3 spot)
         {
             spot = default;
             float best = SnapPx;
             bool found = false;
-            foreach (var s in SnapSpots())
+            foreach (var s in BuildRules.Joints(bp))
             {
                 float d = Vector2.Distance(Screen2(cam, s), m);
                 if (d < best) { best = d; spot = s; found = true; }
@@ -146,12 +140,11 @@ namespace Offroad.Garage
             return (p - g).magnitude < 0.06f ? g : p;
         }
 
-        static Vector3 Mirror(Vector3 p) => new Vector3(-p.x, p.y, p.z);
+        static Vector3 Mirror(Vector3 p) => BuildRules.Mirror(p);
 
         // ------------------------------------------------------------------ what the build has
 
-        IEnumerable<PartPlacement> Own(PartKind kind) =>
-            bp.parts.Where(p => !PartIds.IsDolly(p.part) && PartCatalog.Get(p.part)?.kind == kind);
+        IEnumerable<PartPlacement> Own(PartKind kind) => BuildRules.Own(bp, kind);
 
         float SteelUsed => bp.parts.Where(p => p.IsTube && !p.IsWood).Sum(p => p.TubeKg);
         float TubeMetres => bp.parts.Where(p => p.IsTube).Sum(p => p.Length);
@@ -172,44 +165,9 @@ namespace Offroad.Garage
             com = mass > 0f ? m / mass : Vector3.zero;
         }
 
-        /// <summary>The axle positions this frame can take: rails cross this z on both sides, low enough to clamp.</summary>
-        bool AxleFits(float z, out string why, out List<Vector3> clamps)
-        {
-            clamps = new List<Vector3>();
-            bool left = false, right = false;
-            foreach (var p in bp.parts)
-            {
-                if (!p.IsTube) continue;
-                float z0 = Mathf.Min(p.position.z, p.end.z) - 0.02f, z1 = Mathf.Max(p.position.z, p.end.z) + 0.02f;
-                if (z < z0 || z > z1 || Mathf.Abs(p.end.z - p.position.z) < 0.05f) continue;
-                float t = Mathf.InverseLerp(p.position.z, p.end.z, z);
-                Vector3 c = Vector3.Lerp(p.position, p.end, t);
-                if (c.y > 1.0f || c.y < 0.2f) continue;
-                if (c.x < -0.15f) { left = true; clamps.Add(c); }
-                else if (c.x > 0.15f) { right = true; clamps.Add(c); }
-            }
-            why = null;
-            if (!left || !right) why = "An axle clamps to a rail on each side: draw two rails running front to back";
-            else if (Own(PartKind.Axle).Count() >= 2) why = "It already has two axles (right-click one to take it off)";
-            else if (Own(PartKind.Axle).Any(a => Mathf.Abs(a.position.z - z) < 1.0f)) why = "Too close to the other axle: keep them at least 1 m apart";
-            return why == null;
-        }
-
-        /// <summary>Axle ends without a wheel on them.</summary>
-        List<Vector3> FreeHubs()
-        {
-            var hubs = new List<Vector3>();
-            foreach (var a in Own(PartKind.Axle))
-            {
-                float half = (PartCatalog.Get(a.part)?.axle?.track ?? 1.3f) * 0.5f;
-                foreach (float s in new[] { -1f, 1f })
-                {
-                    var hub = new Vector3(s * half, 0f, a.position.z);
-                    if (!Own(PartKind.Wheel).Any(w => (w.position - hub).sqrMagnitude < 0.01f)) hubs.Add(hub);
-                }
-            }
-            return hubs;
-        }
+        // What fits where is BuildRules' business, the same as when building by hand: these just ask it about this build.
+        bool AxleFits(float z, out string why, out List<Vector3> clamps) => BuildRules.AxleFits(bp, z, out why, out clamps);
+        List<Vector3> FreeHubs() => BuildRules.FreeHubs(bp);
 
         /// <summary>The closest point on any tube to the mouse (for seats and engines), sitting on top of the tube.</summary>
         bool PointOnTube(Camera cam, Vector2 m, out Vector3 at)
@@ -266,36 +224,59 @@ namespace Offroad.Garage
         }
 
         // ------------------------------------------------------------------ changes
+        //
+        // The drawing screen changes a build exactly as hands do: it asks LiveBuild with a BuildOp, and BuildRules
+        // decides. What it costs (steel off the rack, a part out of the bin) is paid here first and handed back if the
+        // answer is no. In co-op the host answers, so a friend can draw on the machine you're bolting things onto.
+
+        /// <summary>Somebody to lift heavy parts with: a hoist, or a friend standing by.</summary>
+        bool Help => LiveBuild.Hoist || (onLift != null && LiveBuild.FriendsNear(onLift.transform.position) > 0);
 
         /// <summary>
-        /// Keep the build sensible after any change: the dolly goes once its own wheels are all on (and comes back
-        /// if they come off), and a driveshaft runs from the engine whenever there is one.
+        /// Remember the build for undo, pay, and ask for the change. `done` hears the piece that came off (if one did)
+        /// once the change is made. False if it was refused; true if it was made, or is on its way to the host.
         /// </summary>
-        void Normalise()
+        bool AskBoard(string what, BuildOp op, System.Func<bool> pay, System.Action refund, System.Action<PartPlacement> done)
         {
-            bool complete = VehicleFactory.OwnGearComplete(bp);
-            bool dolly = VehicleFactory.HasDolly(bp);
-            if (complete && dolly)
+            var t = onLift;
+            if (t == null) return false;
+            Remember(what);
+            var step = undoSteps[undoSteps.Count - 1];
+            if (pay != null && !pay()) { undoSteps.Remove(step); return false; }
+            op.board = true;
+            bool answered = false, made = false;
+            LiveBuild.Ask(t, op, (ok, why, off) =>
             {
-                bp.parts.RemoveAll(p => PartIds.IsDolly(p.part));
-                Notice.Show("Off the dolly: it stands on its own wheels now");
-            }
-            else if (!complete && !dolly)
-            {
-                foreach (var p in Blueprints.Stand().parts) if (PartIds.IsDolly(p.part)) bp.parts.Add(p);
-            }
-            bool engine = Own(PartKind.Engine).Any();
-            bool shaft = bp.parts.Any(p => p.part == PartIds.Driveshaft);
-            if (engine && !shaft) bp.parts.Add(new PartPlacement(PartIds.Driveshaft, Vector3.zero, 1f));
-            if (!engine && shaft) bp.parts.RemoveAll(p => p.part == PartIds.Driveshaft);
-            bp.displayName = Own(PartKind.Engine).Any() && VehicleFactory.OwnGearComplete(bp) ? (string.IsNullOrEmpty(bp.displayName) || bp.displayName == "Build stand" ? "Buggy" : bp.displayName) : "Build stand";
+                answered = true; made = ok;
+                if (!ok) { refund?.Invoke(); undoSteps.Remove(step); if (!string.IsNullOrEmpty(why)) Notice.Show(why); }
+                if (t != null && onLift == t) Reload();
+                if (ok) done?.Invoke(off);
+            });
+            return !answered || made;
         }
 
-        bool Commit(string say, IEnumerable<Vector3> joins)
+        /// <summary>Read the build again from the machine (after any change, ours or somebody else's).</summary>
+        void Reload()
         {
-            Normalise();
-            bool ok = Apply(say);
-            if (!ok) return false;
+            bp = LoadBlueprint(onLift);
+            slots = BuildSlots.For(bp);
+            seenJson = onLift.GetComponent<VehicleAssembly>()?.blueprintJson;
+            buildVersion++;
+        }
+        string seenJson;
+
+        /// <summary>Somebody else (bolting on by hand, or drawing on another screen) changed what's on the lift.</summary>
+        void FollowOthers()
+        {
+            var asm = onLift != null ? onLift.GetComponent<VehicleAssembly>() : null;
+            if (asm != null && !ReferenceEquals(asm.blueprintJson, seenJson)) Reload();
+        }
+
+        /// <summary>The sparks, the clunk and the wobble of something going on.</summary>
+        void Joined(string say, IEnumerable<Vector3> joins)
+        {
+            if (onLift == null) return;
+            Notice.Show(say);
             foreach (var j in joins)
             {
                 flashes.Add((j, Time.unscaledTime));
@@ -304,7 +285,6 @@ namespace Offroad.Garage
             Sfx.At("clunk", onLift.transform.position + Vector3.up, 0.7f, Random.Range(0.92f, 1.08f), 3f);
             var asm = onLift.GetComponent<VehicleAssembly>();
             if (asm != null && asm.parts.Count > 0) Wobble.On(asm.parts[asm.parts.Count - 1].transform);
-            return true;
         }
 
         public bool DrawTube(Vector3 a, Vector3 b) => AddTube(a, b, out _);
@@ -313,41 +293,25 @@ namespace Offroad.Garage
 
         bool TubeOk(Vector3 a, Vector3 b, out string why)
         {
-            float len = (b - a).magnitude;
-            float kg = len * TubeSizes.KgPerMetre(TubeSizes.All[tubeSize]);
-            var mat = TubeSizes.MatOf(TubeSizes.All[tubeSize]);
-            string stuff = MaterialStock.Name(mat).ToLowerInvariant();
-            bool both = mirror && MirrorDiffers(a, b);
-            if (both) kg *= 2f;
-            why = len < MinTube ? "Too short"
-                : len > MaxTube ? $"Too long: {MaxTube:0.0} m at most in one piece"
-                : MaterialStock.Kg(mat) < kg ? $"Not enough {stuff}: needs {kg:0.0} kg, you have {MaterialStock.Kg(mat):0.0} kg ({(mat == MatKind.Timber ? "saw logs at the workbench" : "grind scrap")} for more)"
-                : bp.parts.Any(p => p.IsTube && ((p.position - a).sqrMagnitude < 1e-4f && (p.end - b).sqrMagnitude < 1e-4f || (p.position - b).sqrMagnitude < 1e-4f && (p.end - a).sqrMagnitude < 1e-4f)) ? "There's a tube there already"
-                : null;
+            float size = TubeSizes.All[tubeSize], kg = BuildRules.BeamKg(a, b, size, mirror);
+            var mat = TubeSizes.MatOf(size);
+            why = BuildRules.WhyNotBeam(bp, a, b, Lim);
+            if (why == null && mirror && BuildRules.HasTwin(a, b)) why = BuildRules.WhyNotBeam(bp, Mirror(a), Mirror(b), Lim);
+            if (why == null && MaterialStock.Kg(mat) < kg)
+                why = $"Not enough {MaterialStock.Name(mat).ToLowerInvariant()}: needs {kg:0.0} kg, you have {MaterialStock.Kg(mat):0.0} kg ({(mat == MatKind.Timber ? "saw logs at the workbench" : "grind scrap")} for more)";
             return why == null;
         }
-
-        static bool MirrorDiffers(Vector3 a, Vector3 b) => (Mirror(a) - a).sqrMagnitude + (Mirror(b) - b).sqrMagnitude > 1e-4f
-                                                          && !((Mirror(a) - b).sqrMagnitude < 1e-4f && (Mirror(b) - a).sqrMagnitude < 1e-4f);
 
         bool AddTube(Vector3 a, Vector3 b, out string why)
         {
             if (!TubeOk(a, b, out why)) { Notice.Show(why); return false; }
-            Remember("tube");
-            float dia = TubeSizes.All[tubeSize];
-            var t1 = new PartPlacement(PartIds.Tube, a, 1f) { end = b, size = dia };
-            bp.parts.Add(t1);
-            float kg = t1.TubeKg;
-            var joins = new List<Vector3> { a, b };
-            if (mirror && MirrorDiffers(a, b))
-            {
-                var t2 = new PartPlacement(PartIds.Tube, Mirror(a), 1f) { end = Mirror(b), size = dia };
-                bp.parts.Add(t2);
-                kg += t2.TubeKg;
-                joins.Add(Mirror(a)); joins.Add(Mirror(b));
-            }
-            MaterialStock.Take(TubeSizes.MatOf(dia), kg);
-            return Commit($"{(t1.IsWood ? "Timber" : "Tube")} on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of {MaterialStock.Name(TubeSizes.MatOf(dia)).ToLowerInvariant()}", joins);
+            float size = TubeSizes.All[tubeSize], kg = BuildRules.BeamKg(a, b, size, mirror);
+            var mat = TubeSizes.MatOf(size);
+            bool both = mirror && BuildRules.HasTwin(a, b);
+            var op = new BuildOp { kind = BuildOp.Kind.Beam, part = new PartPlacement(PartIds.Tube, a, 1f) { end = b, size = size }, mirrored = mirror };
+            return AskBoard(TubeSizes.IsWood(size) ? "timber" : "tube", op, () => MaterialStock.Take(mat, kg), () => MaterialStock.Add(mat, kg),
+                _ => Joined($"{(TubeSizes.IsWood(size) ? "Timber" : "Tube")} on: {(b - a).magnitude:0.00} m, {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()}",
+                    both ? new[] { a, b, Mirror(a), Mirror(b) } : new[] { a, b }));
         }
 
         /// <summary>Bolt a part from the bin at a spot (and its mirror twin, for wheels).</summary>
@@ -355,15 +319,15 @@ namespace Offroad.Garage
         {
             var spec = PartCatalog.Get(id);
             if (spec == null || PartsBin.Count(id) == 0) { Notice.Show("None of those in the bin"); return false; }
-            Remember(spec.name);
-            var joins = new List<Vector3> { at };
-            bp.parts.Add(new PartPlacement(id, at, PartsBin.Take(id)));
-            if (mirror && spec.kind == PartKind.Wheel && PartsBin.Count(id) > 0)
+            if (!BuildRules.Fits(bp, id, at, Help, out var why)) { Notice.Show(why); return false; }
+            bool rolled = VehicleFactory.HasDolly(bp);
+            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f), help = Help };
+            return AskBoard(spec.name, op, () => { op.part.condition = PartsBin.Take(id); return true; }, () => PartsBin.Put(id, op.part.condition), _ =>
             {
+                Joined($"{spec.name} bolted on" + (rolled && !VehicleFactory.HasDolly(bp) ? ". Off the dolly: it stands on its own wheels now" : ""), new[] { at });
                 var twin = Mirror(at);
-                if (FreeHubs().Any(h => (h - twin).sqrMagnitude < 0.01f)) { bp.parts.Add(new PartPlacement(id, twin, PartsBin.Take(id))); joins.Add(twin); }
-            }
-            return Commit($"{spec.name} bolted on", joins);
+                if (mirror && spec.kind == PartKind.Wheel && PartsBin.Count(id) > 0 && FreeHubs().Any(h => (h - twin).sqrMagnitude < 0.01f)) AddPart(id, twin);
+            });
         }
 
         public bool RemoveAt(int index)
@@ -371,14 +335,26 @@ namespace Offroad.Garage
             if (index < 0 || index >= bp.parts.Count) return false;
             var p = bp.parts[index];
             var spec = PartCatalog.Get(p.part);
-            Remember("take off " + (spec?.name ?? p.part));
-            bp.parts.RemoveAt(index);
-            if (p.IsTube) MaterialStock.Add(TubeSizes.MatOf(p.Diameter), p.TubeKg * (p.welded ? Offroad.Building.BuildRules.CutShare : 1f));
-            else if (spec != null && spec.kind != PartKind.Driveshaft) PartsBin.Put(p.part, Mathf.Max(0f, p.condition));
-            Normalise();
-            bool ok = Apply(p.IsWood ? "Timber off: back on the pile" : p.IsTube ? "Tube off: the steel goes back on the rack" : $"{spec?.name} off, back in the bin");
-            Sfx.At("clink", onLift.transform.position + Vector3.up, 0.6f, 0.9f, 3f);
-            return ok;
+            string held = BuildRules.HeldBy(bp, p);
+            if (held != null) { Notice.Show(held); return false; }
+            return AskBoard("take off " + (spec?.name ?? p.part), new BuildOp { kind = BuildOp.Kind.TakeOff, part = p }, null, null, off =>
+            {
+                if (off == null || onLift == null) return;
+                if (off.IsTube)
+                {
+                    var mat = TubeSizes.MatOf(off.Diameter);
+                    float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
+                    MaterialStock.Add(mat, kg);
+                    Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()} saved, the rest is offcuts"
+                        : off.IsWood ? "Timber off: back on the pile" : "Tube off: the steel goes back on the rack");
+                }
+                else
+                {
+                    if (spec != null && spec.kind != PartKind.Driveshaft) PartsBin.Put(off.part, Mathf.Max(0f, off.condition));
+                    Notice.Show($"{spec?.name} off, back in the bin");
+                }
+                Sfx.At("clink", onLift.transform.position + Vector3.up, 0.6f, 0.9f, 3f);
+            });
         }
 
         // ------------------------------------------------------------------ input
@@ -507,6 +483,12 @@ namespace Offroad.Garage
             else if (dPart != null) AddPart(dPart, hoverPt);
         }
 
+        /// <summary>The part in hand would go here as far as pointing goes: now the rules have their say (the same ones your hands follow).</summary>
+        void Ruled(Vector3 at)
+        {
+            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, Help, out hoverWhy)) hoverValid = false;
+        }
+
         /// <summary>Works out what the mouse is on for the current tool, and whether it would fit there.</summary>
         void DrawHover(Camera cam, Vector2 m, bool overUi)
         {
@@ -531,8 +513,9 @@ namespace Offroad.Garage
                     float z = Mathf.Round(raw.z / 0.05f) * 0.05f;
                     foreach (var p in bp.parts.Where(p => p.IsTube)) foreach (float ez in new[] { p.position.z, p.end.z }) if (Mathf.Abs(ez - raw.z) < 0.08f) z = ez;
                     hoverPt = new Vector3(0f, RailY, z);
-                    hoverValid = dPart != null && AxleFits(z, out hoverWhy, out _);
+                    hoverValid = dPart != null;
                     if (dPart == null) hoverWhy = "Pick an axle from the bin";
+                    Ruled(new Vector3(0f, 0f, z));
                     break;
                 }
                 case DrawTool.Wheel:
@@ -541,6 +524,7 @@ namespace Offroad.Garage
                     float best = 60f;
                     foreach (var h in hubs) { float d = Vector2.Distance(Screen2(cam, h + Vector3.up * 0.3f), m); if (d < best) { best = d; hoverPt = h; hoverValid = true; } }
                     if (!hoverValid) hoverWhy = hubs.Count == 0 ? "Wheels go on axle ends: put an axle on first" : "Point at a glowing axle end";
+                    Ruled(hoverPt);
                     break;
                 }
                 case DrawTool.Springs:
@@ -552,6 +536,7 @@ namespace Offroad.Garage
                         if (d < best && !Own(PartKind.Springs).Any(s => Mathf.Abs(s.position.z - a.position.z) < 0.3f)) { best = d; hoverPt = new Vector3(0f, 0f, a.position.z); hoverValid = true; }
                     }
                     if (!hoverValid) hoverWhy = "Springs go on an axle: point at one without springs";
+                    Ruled(hoverPt);
                     break;
                 }
                 case DrawTool.Seat:
@@ -561,10 +546,9 @@ namespace Offroad.Garage
                 case DrawTool.Tank:
                 {
                     if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a tube: point at one"; return; }
-                    var kind = dTool == DrawTool.Seat ? PartKind.Seat : dTool == DrawTool.Winch ? PartKind.Winch : dTool == DrawTool.Bed ? PartKind.Plate : dTool == DrawTool.Tank ? PartKind.Tank : PartKind.Engine;
-                    hoverValid = dPart != null && (kind == PartKind.Tank ? Own(kind).Count() < 4 : !Own(kind).Any());
+                    hoverValid = dPart != null;
                     if (dPart == null) hoverWhy = "Pick one from the bin";
-                    else if (!hoverValid) hoverWhy = $"It has {(kind == PartKind.Seat ? "a seat" : kind == PartKind.Winch ? "a winch" : kind == PartKind.Plate ? "a bed" : kind == PartKind.Tank ? "four tanks" : "an engine")} already (right-click it to take it off)";
+                    Ruled(hoverPt);
                     break;
                 }
                 case DrawTool.Stretch:
@@ -583,6 +567,7 @@ namespace Offroad.Garage
         {
             var cam = Camera.main;
             if (cam == null || onLift == null) return;
+            FollowOthers();
             PartIcons.Warm(cam);
             yaw = Mathf.LerpAngle(yaw, tYaw, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
             pitch = Mathf.Lerp(pitch, tPitch, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
@@ -649,7 +634,7 @@ namespace Offroad.Garage
         void UpdateGrid()
         {
             bool drawing = dTool == DrawTool.Tube || dTool == DrawTool.Stretch;
-            int key = (int)view * 1000 + (view == DrawView.Side ? Mathf.RoundToInt(sideX * 100f) : level) + (mirror ? 500 : 0) + (drawing ? 0 : 100000);
+            int key = (int)view * 1000 + (view == DrawView.Side ? Mathf.RoundToInt(sideX * 100f) : level) + (mirror ? 500 : 0) + (drawing ? 0 : 100000) + Mathf.RoundToInt(GridFront * 4f) * 1000000;
             if (gridRoot != null && gridKey == key && gridRoot.transform.parent == onLift.transform) return;
             if (gridRoot != null) Destroy(gridRoot);
             gridKey = key;
@@ -706,7 +691,7 @@ namespace Offroad.Garage
             bool tube = dTool == DrawTool.Tube && hasStart && !orbiting;
             Material mat = MakeGhostCached(hoverValid);
             SetTubeGhost(ref ghostA, tube, startPt, hoverPt, mat);
-            SetTubeGhost(ref ghostB, tube && mirror && MirrorDiffers(startPt, hoverPt), Mirror(startPt), Mirror(hoverPt), mat);
+            SetTubeGhost(ref ghostB, tube && mirror && BuildRules.HasTwin(startPt, hoverPt), Mirror(startPt), Mirror(hoverPt), mat);
 
             string lookId = dTool == DrawTool.Axle || dTool == DrawTool.Wheel || dTool == DrawTool.Springs || dTool == DrawTool.Seat || dTool == DrawTool.Engine || dTool == DrawTool.Winch || dTool == DrawTool.Bed || dTool == DrawTool.Tank ? dPart : null;
             bool showLook = lookId != null && (hoverValid || hoverWhy != null) && !orbiting && hoverPt != Vector3.zero || lookId != null && dTool == DrawTool.Wheel && hoverValid;
@@ -798,7 +783,7 @@ namespace Offroad.Garage
             var glowTex = Glow;
             // Snap spots: tube ends and middles, the one under the mouse bigger.
             if (dTool == DrawTool.Tube && !StretchActive)
-                foreach (var s in SnapSpots())
+                foreach (var s in BuildRules.Joints(bp))
                 {
                     Vector2 p = Screen2(cam, s);
                     bool hot = hoverSnapped && (s - hoverPt).sqrMagnitude < 1e-4f;
@@ -866,8 +851,8 @@ namespace Offroad.Garage
             if (dTool == DrawTool.Tube && hasStart)
             {
                 float len = (hoverPt - startPt).magnitude;
-                float kg = len * TubeSizes.KgPerMetre(TubeSizes.All[tubeSize]) * (mirror && MirrorDiffers(startPt, hoverPt) ? 2f : 1f);
-                text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg {MaterialStock.Name(TubeSizes.MatOf(TubeSizes.All[tubeSize])).ToLowerInvariant()}" + (mirror && MirrorDiffers(startPt, hoverPt) ? "  (x2 mirrored)" : "");
+                float kg = len * TubeSizes.KgPerMetre(TubeSizes.All[tubeSize]) * (mirror && BuildRules.HasTwin(startPt, hoverPt) ? 2f : 1f);
+                text = hoverWhy ?? $"{len:0.00} m   {kg:0.0} kg {MaterialStock.Name(TubeSizes.MatOf(TubeSizes.All[tubeSize])).ToLowerInvariant()}" + (mirror && BuildRules.HasTwin(startPt, hoverPt) ? "  (x2 mirrored)" : "");
             }
             else if (dTool == DrawTool.Tube && hoverSnapped && !stretching && TubeEnds().Any(s => Same(s, hoverPt)))
             { text = "Drag: new tube from here     Shift+drag: stretch this end"; good = true; }

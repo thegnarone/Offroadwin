@@ -77,6 +77,24 @@ namespace Offroad.Garage
         {
             workingKey = null;
             picked = null; dragging = null; selPart = null; selSlot = null;
+            if (DrawMode)
+            {
+                // A drawn build goes back the same way any change is made, through the rules' door, so in co-op the host
+                // puts it back for everybody. The bin and the rack only change once it has.
+                var t = onLift;
+                bool answered = false, made = false;
+                Offroad.Building.LiveBuild.Ask(t, new Offroad.Building.BuildOp { kind = Offroad.Building.BuildOp.Kind.Whole, board = true, whole = s.bp.ToJson() }, (ok, why, _) =>
+                {
+                    answered = true; made = ok;
+                    if (!ok) { Notice.Show(why); return; }
+                    PartsBin.Restore(s.bin);
+                    if (s.stock != null) MaterialStock.Restore(s.stock);
+                    if (t != null && onLift == t) Reload();
+                    Notice.Show(say);
+                });
+                if (t != null) Offroad.Audio.Sfx.At("clink", t.transform.position + Vector3.up, 0.35f, 1.1f, 3f);
+                return !answered || made;
+            }
             bp = s.bp.Copy();
             PartsBin.Restore(s.bin);
             if (s.stock != null) MaterialStock.Restore(s.stock);

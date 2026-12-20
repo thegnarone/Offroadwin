@@ -11,14 +11,39 @@ namespace Offroad.Building
     [Serializable]
     public class BuildOp
     {
-        public enum Kind { Add, TakeOff, Beam, Weld }
+        /// <summary>
+        /// Add: bolt a part on. TakeOff: take one off. Beam: tack a length of steel or timber on. Weld: weld every tacked
+        /// piece for good. Move: drag the joint at part.position to part.end (every beam ending there follows). Whole: put
+        /// the build back exactly as it was in `whole` (undo and redo on the drawing screen).
+        /// </summary>
+        public enum Kind { Add, TakeOff, Beam, Weld, Move, Whole }
         public Kind kind;
         /// <summary>The part going on, the beam, or the one coming off (found by what and where it is, as numbering shifts).</summary>
         public PartPlacement part;
-        /// <summary>The same beam on the other side.</summary>
+        /// <summary>The same beam (or joint) on the other side.</summary>
         public bool mirrored;
         /// <summary>You have a hoist, or a friend beside you to lift with.</summary>
         public bool help;
+        /// <summary>Asked from the drawing screen, so it may be up on the lift.</summary>
+        public bool board;
+        /// <summary>For Whole: the build as it should be, as JSON.</summary>
+        public string whole;
+    }
+
+    /// <summary>
+    /// The room a build has: how far it may reach out to each side, front and back, and up. One of these per build spot,
+    /// so the drawing screen, your hands and the host all agree where the edge is.
+    /// </summary>
+    [Serializable]
+    public struct BuildLimits
+    {
+        public float halfWide, halfLong, top;
+
+        /// <summary>The build stand: the hoist's beam makes room for longer machines.</summary>
+        public static BuildLimits Stand(bool hoist) => new BuildLimits { halfWide = 1.5f, halfLong = hoist ? 3.25f : 2.5f, top = 2.25f };
+
+        public bool Holds(Vector3 p) => Mathf.Abs(p.x) < halfWide + 0.01f && Mathf.Abs(p.z) < halfLong + 0.01f && p.y > 0.05f && p.y < top + 0.01f;
+        public Vector3 Keep(Vector3 p) => new Vector3(Mathf.Clamp(p.x, -halfWide, halfWide), Mathf.Clamp(p.y, 0.1f, top), Mathf.Clamp(p.z, -halfLong, halfLong));
     }
 
     /// <summary>
@@ -28,7 +53,7 @@ namespace Offroad.Building
     /// </summary>
     public static class BuildRules
     {
-        public const float RailY = 0.5f, Grid = 0.25f, AngleStep = 15f, MinTube = 0.1f, MaxTube = 3.5f, HalfWide = 1.5f, TopY = 2.25f;
+        public const float RailY = 0.5f, Grid = 0.25f, AngleStep = 15f, MinTube = 0.1f, MaxTube = 3.5f;
         /// <summary>Heavier than this takes two people, or a hoist.</summary>
         public const float OneManKg = 110f;
         /// <summary>How much of a welded beam you get back when you cut it out.</summary>
@@ -115,7 +140,7 @@ namespace Offroad.Building
                 default:
                     int n = Own(bp, s.kind).Count();
                     if (n >= (s.kind == PartKind.Tank ? 4 : 1)) why = $"It has {Plain(s.kind)} already";
-                    else if (!bp.parts.Any(p => p.IsTube && SitsOn(p, at))) why = "It bolts onto a beam";
+                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at))) why = "It bolts onto a beam";
                     break;
             }
             return why == null;
@@ -130,6 +155,25 @@ namespace Offroad.Building
 
         /// <summary>A part whose foot is here rests on this beam.</summary>
         static bool SitsOn(PartPlacement beam, Vector3 at) => ToSegment(at, beam.position, beam.end, out _) < beam.Diameter * 0.5f + 0.09f;
+
+        /// <summary>
+        /// A part of this kind put here rests on this beam: its foot is on it, or (for something wide, like a bed lying
+        /// across two rails) the beam runs under it just below its foot.
+        /// </summary>
+        static bool Rests(PartSpec s, PartPlacement beam, Vector3 at)
+        {
+            if (SitsOn(beam, at)) return true;
+            if (s == null) return false;
+            float hx = s.massSize.x * 0.5f + 0.03f, hz = s.massSize.z * 0.5f + 0.03f;
+            Vector3 c = at + new Vector3(s.massCenter.x, 0f, s.massCenter.z);
+            int n = Mathf.Clamp(Mathf.CeilToInt(beam.Length / 0.05f), 2, 80);
+            for (int i = 0; i <= n; i++)
+            {
+                Vector3 q = Vector3.Lerp(beam.position, beam.end, i / (float)n);
+                if (Mathf.Abs(q.x - c.x) <= hx && Mathf.Abs(q.z - c.z) <= hz && Mathf.Abs(q.y + beam.Diameter * 0.5f - at.y) < 0.09f) return true;
+            }
+            return false;
+        }
 
         // ------------------------------------------------------------------ where you're pointing
 
@@ -222,14 +266,13 @@ namespace Offroad.Building
             foreach (var p in bp.parts) if (p.IsTube) { yield return p.position; yield return p.end; yield return (p.position + p.end) * 0.5f; }
         }
 
-        static Vector3 Keep(Vector3 p, float halfLong) => new Vector3(Mathf.Clamp(p.x, -HalfWide, HalfWide), Mathf.Clamp(p.y, 0.1f, TopY), Mathf.Clamp(p.z, -halfLong, halfLong));
 
         /// <summary>
         /// Where a beam would start or end for somebody looking along `look`: on a joint if one is near, else on a beam,
         /// else in the air. With a start, the end is measured in whichever flat or upright plane you look at most squarely,
         /// and turns in steps of 15 degrees.
         /// </summary>
-        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, float halfLong, out Vector3 at)
+        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, BuildLimits lim, out Vector3 at)
         {
             at = default;
             float best = 0.13f; bool found = false;
@@ -256,8 +299,8 @@ namespace Offroad.Building
             {
                 // On the jig: a flat grid at rail height.
                 if (!OnPlane(look, Vector3.up * RailY, Vector3.up, out var flat)) return false;
-                if (Mathf.Abs(flat.x) > HalfWide + 0.2f || Mathf.Abs(flat.z) > halfLong + 0.2f) return false;
-                at = Keep(new Vector3(Snap(flat.x, Grid), RailY, Snap(flat.z, Grid)), halfLong);
+                if (Mathf.Abs(flat.x) > lim.halfWide + 0.2f || Mathf.Abs(flat.z) > lim.halfLong + 0.2f) return false;
+                at = lim.Keep(new Vector3(Snap(flat.x, Grid), RailY, Snap(flat.z, Grid)));
                 return true;
             }
             Vector3 a = start.Value, dir = look.direction;
@@ -270,7 +313,7 @@ namespace Offroad.Building
             if (run < 0.05f) return false;
             float ang = Snap(Mathf.Atan2(y, x) * Mathf.Rad2Deg, AngleStep) * Mathf.Deg2Rad;
             run = Mathf.Clamp(Snap(run, 0.05f), MinTube, MaxTube);
-            at = Keep(a + (u * Mathf.Cos(ang) + v * Mathf.Sin(ang)) * run, halfLong);
+            at = lim.Keep(a + (u * Mathf.Cos(ang) + v * Mathf.Sin(ang)) * run);
             return true;
         }
 
@@ -286,10 +329,10 @@ namespace Offroad.Building
         }
 
         /// <summary>Why this beam can't go on, or null. (What it costs is up to whoever is holding it.)</summary>
-        public static string WhyNotBeam(Blueprint bp, Vector3 a, Vector3 b)
+        public static string WhyNotBeam(Blueprint bp, Vector3 a, Vector3 b, BuildLimits lim)
         {
             float len = (b - a).magnitude;
-            foreach (var p in new[] { a, b }) if (!(Mathf.Abs(p.x) < HalfWide + 0.01f && Mathf.Abs(p.z) < 3.3f && p.y > 0.05f && p.y < TopY + 0.01f)) return "That is off the stand";
+            foreach (var p in new[] { a, b }) if (!lim.Holds(p)) return "That is off the stand";
             if (len < MinTube - 0.001f) return "Too short";
             if (len > MaxTube + 0.001f) return $"Too long: {MaxTube:0.0} m at most in one piece";
             return bp.parts.Any(p => p.IsTube && (Same(p.position, a) && Same(p.end, b) || Same(p.position, b) && Same(p.end, a))) ? "There's one there already" : null;
@@ -297,6 +340,49 @@ namespace Offroad.Building
 
         /// <summary>What a beam weighs, and so costs, with its twin if it has one.</summary>
         public static float BeamKg(Vector3 a, Vector3 b, float size, bool mirrored) => (b - a).magnitude * TubeSizes.KgPerMetre(size) * (mirrored && HasTwin(a, b) ? 2f : 1f);
+
+        // ------------------------------------------------------------------ stretching
+
+        /// <summary>
+        /// The beams as they'd be with the joint at `from` dragged to `to`: every beam ending there follows, and with
+        /// `mirrored` the twin joint on the other side moves to match. (index into bp.parts, new start, new end.)
+        /// </summary>
+        public static List<(int index, Vector3 a, Vector3 b)> Stretched(Blueprint bp, Vector3 from, Vector3 to, bool mirrored)
+        {
+            var moved = new List<(int, Vector3, Vector3)>();
+            bool twin = mirrored && !Same(Mirror(from), from);
+            for (int i = 0; i < bp.parts.Count; i++)
+            {
+                var p = bp.parts[i];
+                if (!p.IsTube) continue;
+                Vector3 a = p.position, b = p.end;
+                bool hit = false;
+                if (Same(a, from)) { a = to; hit = true; } else if (twin && Same(a, Mirror(from))) { a = Mirror(to); hit = true; }
+                if (Same(b, from)) { b = to; hit = true; } else if (twin && Same(b, Mirror(from))) { b = Mirror(to); hit = true; }
+                if (hit) moved.Add((i, a, b));
+            }
+            return moved;
+        }
+
+        /// <summary>Why that joint can't go there, or null. Also what the stretch costs in steel and timber (negative: you get some back).</summary>
+        public static string WhyNotMove(Blueprint bp, Vector3 from, Vector3 to, bool mirrored, BuildLimits lim, out float steelKg, out float timberKg)
+        {
+            steelKg = 0f; timberKg = 0f;
+            if (Same(from, to)) return "";
+            var moved = Stretched(bp, from, to, mirrored);
+            if (moved.Count == 0) return "No beam ends there";
+            foreach (var (i, a, b) in moved)
+            {
+                var p = bp.parts[i];
+                float len = (b - a).magnitude;
+                if (!lim.Holds(a) || !lim.Holds(b)) return "That is off the stand";
+                if (len < MinTube - 0.001f) return "Too short: a beam needs at least 10 cm";
+                if (len > MaxTube + 0.001f) return $"Too long: {MaxTube:0.0} m at most in one piece";
+                float kg = (len - p.Length) * TubeSizes.KgPerMetre(p.Diameter);
+                if (p.IsWood) timberKg += kg; else steelKg += kg;
+            }
+            return null;
+        }
 
         // ------------------------------------------------------------------ taking apart
 
@@ -314,8 +400,8 @@ namespace Offroad.Building
             foreach (var x in rest.parts)
             {
                 var xs = PartCatalog.Get(x.part);
-                if (xs == null || x.IsTube || !OnATube(xs.kind) || !SitsOn(p, x.position)) continue;
-                if (!rest.parts.Any(t => t.IsTube && SitsOn(t, x.position))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
+                if (xs == null || x.IsTube || !OnATube(xs.kind) || !Rests(xs, p, x.position)) continue;
+                if (!rest.parts.Any(t => t.IsTube && Rests(xs, t, x.position))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
             }
             return null;
         }
@@ -347,8 +433,9 @@ namespace Offroad.Building
         }
 
         /// <summary>Make the change. False, and nothing changed, if it can't be (somebody else got there first, say).</summary>
+        /// <param name="lim">The room this build has where it stands.</param>
         /// <param name="off">For taking off: the piece as it was, with its wear.</param>
-        public static bool Do(Blueprint bp, BuildOp op, out string why, out PartPlacement off)
+        public static bool Do(Blueprint bp, BuildOp op, BuildLimits lim, out string why, out PartPlacement off)
         {
             why = null; off = null;
             var p = op.part;
@@ -360,9 +447,9 @@ namespace Offroad.Building
                     break;
                 case BuildOp.Kind.Beam:
                 {
-                    why = WhyNotBeam(bp, p.position, p.end);
+                    why = WhyNotBeam(bp, p.position, p.end, lim);
                     bool twin = op.mirrored && HasTwin(p.position, p.end);
-                    if (why == null && twin) why = WhyNotBeam(bp, Mirror(p.position), Mirror(p.end));
+                    if (why == null && twin) why = WhyNotBeam(bp, Mirror(p.position), Mirror(p.end), lim);
                     if (why != null) return false;
                     bp.parts.Add(new PartPlacement(PartIds.Tube, p.position, 1f) { end = p.end, size = p.size });
                     if (twin) bp.parts.Add(new PartPlacement(PartIds.Tube, Mirror(p.position), 1f) { end = Mirror(p.end), size = p.size });
@@ -372,13 +459,29 @@ namespace Offroad.Building
                     off = bp.parts.Find(x => Same(x, p));
                     if (off == null) { why = "It's gone already"; return false; }
                     why = HeldBy(bp, off);
-                    if (why != null) return false;
+                    if (why != null) { off = null; return false; }
                     bp.parts.Remove(off);
                     break;
                 case BuildOp.Kind.Weld:
                     if (Tacked(bp) == 0) { why = "Nothing to weld"; return false; }
                     foreach (var x in bp.parts) if (Counts(x)) x.welded = true;
                     break;
+                case BuildOp.Kind.Move:
+                {
+                    why = WhyNotMove(bp, p.position, p.end, op.mirrored, lim, out _, out _);
+                    if (why != null) { if (why == "") why = "It's there already"; return false; }
+                    foreach (var (i, a, b) in Stretched(bp, p.position, p.end, op.mirrored)) { bp.parts[i].position = a; bp.parts[i].end = b; }
+                    break;
+                }
+                case BuildOp.Kind.Whole:
+                {
+                    Blueprint was = null;
+                    if (!string.IsNullOrEmpty(op.whole)) try { was = Blueprint.FromJson(op.whole); } catch (ArgumentException) { }
+                    if (was == null || was.parts == null) { why = "That isn't a build"; return false; }
+                    bp.parts = was.parts;
+                    bp.displayName = was.displayName;
+                    break;
+                }
             }
             Tidy(bp);
             return true;

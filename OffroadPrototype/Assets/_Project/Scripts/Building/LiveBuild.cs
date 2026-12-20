@@ -44,8 +44,8 @@ namespace Offroad.Building
 
         /// <summary>Something to lift heavy things with. The yard has to earn it; the town garage has one.</summary>
         public static bool Hoist => !SandboxTown.AtYard || YardJobs.Has(YardJobs.Job.Hoist);
-        /// <summary>How far a build may reach from its middle, front and back: the hoist's beam makes room for longer ones.</summary>
-        public static float HalfLong => Hoist ? 3.25f : 2.5f;
+        /// <summary>The room a build on the stand has: the hoist's beam makes room for longer ones.</summary>
+        public static BuildLimits Limits => BuildLimits.Stand(Hoist);
 
         static readonly List<PickupTruck> builds = new List<PickupTruck>();
         static float lookedAt = -10f;
@@ -110,11 +110,11 @@ namespace Offroad.Building
         public static bool Apply(PickupTruck t, BuildOp op, out string why, out PartPlacement off)
         {
             off = null;
-            why = t == null ? "It isn't there any more" : !GarageBuilder.IsDrawn(t) ? "That one wasn't built by hand: it goes on the lift" : Busy(t);
+            why = t == null ? "It isn't there any more" : !GarageBuilder.IsDrawn(t) ? "That one wasn't built by hand: it goes on the lift" : Busy(t, op.board);
             if (why != null) return false;
             var bp = GarageBuilder.LoadBlueprint(t);
             bool rolled = VehicleFactory.RunsOnDolly(bp);
-            if (!BuildRules.Do(bp, op, out why, out off)) return false;
+            if (!BuildRules.Do(bp, op, Limits, out why, out off)) return false;
             Vector3 pos = t.Body.position; Quaternion rot = t.Body.rotation;
             if (!VehicleFactory.Rebuild(t, bp)) { why = "That won't hold together"; off = null; return false; }
             if (!t.Body.isKinematic)
@@ -133,9 +133,10 @@ namespace Offroad.Building
         }
 
         /// <summary>Why nobody can work on it right now, or null.</summary>
-        public static string Busy(PickupTruck t) =>
+        /// <param name="board">Asked from the drawing screen: being up on the lift is no trouble then.</param>
+        public static string Busy(PickupTruck t, bool board = false) =>
             t.hasDriver || VehicleSwitcher.DrivenByOther != null && VehicleSwitcher.DrivenByOther(t) ? "Somebody's driving it"
-            : GarageBuilder.Open && GarageBuilder.Instance.OnLift == t ? "It's up on the lift"
+            : !board && GarageBuilder.Open && GarageBuilder.Instance.OnLift == t ? "It's up on the lift"
             : !t.Remote && !t.Body.isKinematic && t.Body.linearVelocity.sqrMagnitude > 1f ? "Let it stop rolling first" : null;
 
         // ------------------------------------------------------------------ the fixtures

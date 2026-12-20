@@ -729,6 +729,9 @@ namespace Offroad.Net
 
         // ------------------------------------------------------------------ automated check (-nettest)
 
+        /// <summary>A short fingerprint of a build, to see two PCs have the same one.</summary>
+        static uint Hash(string s) { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; }
+
         IEnumerator NetTest()
         {
             string role = argMode;
@@ -863,6 +866,22 @@ namespace Offroad.Net
                 var sb = stand.GetComponent<Vehicle.Parts.VehicleAssembly>().Blueprint;
                 var names = sb.parts.FindAll(p => !Vehicle.Parts.PartIds.IsDolly(p.part)).ConvertAll(p => p.part); names.Sort(string.CompareOrdinal);
                 Debug.Log($"[NetTest] {role}: the stand has {string.Join(", ", names)}; loose axles {Salvage.LoosePart.All.FindAll(p => p.partId == Vehicle.Parts.PartIds.MicroRearAxle && Mathf.Abs(p.condition - 0.63f) < 0.01f).Count}");
+
+                // The drawing screen in a friend's game: the joiner draws a roll hoop on the same stand, the host makes it,
+                // and both end up with the very same build.
+                if (role == "join" && gb != null)
+                {
+                    MaterialStock.Add(MatKind.Steel, 40f);
+                    gb.OpenOn(null, stand);
+                    bool sent = gb.DrawTube(new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.4f, 1.6f, -0.6f));
+                    yield return new WaitForSeconds(1.5f);
+                    Debug.Log($"[NetTest] join: drew a hoop on the drawing screen: {(sent ? "sent" : "refused")}, {stand.GetComponent<Vehicle.Parts.VehicleAssembly>().Blueprint.parts.FindAll(p => p.IsTube).Count} beams now");
+                    gb.Done();
+                }
+                else yield return new WaitForSeconds(1.5f);
+                yield return new WaitForSeconds(2f);
+                string json = stand.GetComponent<Vehicle.Parts.VehicleAssembly>().blueprintJson;
+                Debug.Log($"[NetTest] {role}: drawn stand {stand.GetComponent<Vehicle.Parts.VehicleAssembly>().Blueprint.parts.FindAll(p => p.IsTube).Count} beams, build {Hash(json):x8}");
             }
 
             // Trailer: the host hitches Trailer 1 and pulls it a few metres; the other side watches it follow.

@@ -168,12 +168,12 @@ namespace Offroad.Salvage
             if (near != beamOn) { beamOn = near; beamStart = null; }
             if (near == null) return;
             var bp = BlueprintOf(near);
-            if (bp == null || !BuildRules.BeamPoint(bp, LocalLook(cam, near), beamStart, LiveBuild.HalfLong, out beamAt)) return;
+            if (bp == null || !BuildRules.BeamPoint(bp, LocalLook(cam, near), beamStart, LiveBuild.Limits, out beamAt)) return;
             if (!Reachable(me, cam, near.transform.TransformPoint(beamAt), beamStart.HasValue ? 5f : 4f)) return;
             beamSeen = true;
             beamWhy = LiveBuild.Busy(near);
             if (beamWhy != null || !beamStart.HasValue) return;
-            beamWhy = BuildRules.WhyNotBeam(bp, beamStart.Value, beamAt);
+            beamWhy = BuildRules.WhyNotBeam(bp, beamStart.Value, beamAt, LiveBuild.Limits);
             float size = TubeSizes.All[beamSize], kg = BuildRules.BeamKg(beamStart.Value, beamAt, size, beamMirror);
             var mat = TubeSizes.MatOf(size);
             if (beamWhy == null && MaterialStock.Kg(mat) + 0.001f < kg)
