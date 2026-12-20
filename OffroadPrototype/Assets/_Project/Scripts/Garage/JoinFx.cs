@@ -12,6 +12,31 @@ namespace Offroad.Garage
         Transform[] bits;
         Vector3[] vel;
         float age, life;
+        Vector3 size = new Vector3(0.02f, 0.02f, 0.08f);
+
+        /// <summary>Scraps of `look` thrown up out of something being torn to bits. They tumble and fall.</summary>
+        public static void Chips(Vector3 at, Vector3 up, Material look, int count)
+        {
+            if (Offroad.Audio.Sfx.Muted || look == null) return;
+            var go = new GameObject("Chips");
+            go.transform.position = at;
+            var fx = go.AddComponent<JoinFx>();
+            fx.life = 0.95f; fx.tumble = true;
+            fx.size = new Vector3(0.05f, 0.012f, 0.035f);
+            fx.bits = new Transform[count]; fx.vel = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(b.GetComponent<Collider>());
+                b.GetComponent<Renderer>().sharedMaterial = look;
+                b.transform.SetParent(go.transform, false);
+                b.transform.localScale = fx.size; b.transform.rotation = Random.rotation;
+                Vector3 off = Random.insideUnitSphere * 1.3f; off.y = 0f;
+                fx.vel[i] = up * Random.Range(2.4f, 4.2f) + off;
+                fx.bits[i] = b.transform;
+            }
+        }
+        bool tumble;
 
         static Material Hot
         {
@@ -68,8 +93,9 @@ namespace Offroad.Garage
                 vel[i] += Physics.gravity * dt;
                 var t = bits[i];
                 t.position += vel[i] * dt;
-                if (vel[i].sqrMagnitude > 0.0001f) t.rotation = Quaternion.LookRotation(vel[i]);
-                t.localScale = new Vector3(0.02f, 0.02f, 0.08f) * k;
+                if (tumble) t.Rotate(new Vector3(620f, 310f, 150f) * dt, Space.Self);
+                else if (vel[i].sqrMagnitude > 0.0001f) t.rotation = Quaternion.LookRotation(vel[i]);
+                t.localScale = size * (tumble ? Mathf.Clamp01(k * 4f) : k);
             }
         }
     }

@@ -6,8 +6,8 @@ namespace Offroad.Salvage
 {
     /// <summary>
     /// Bundles of raw material that come out of the grinder: strapped steel bars, a stack of rubber slabs, a coil of
-    /// copper wire. They're loose parts like any other: carry them, strap them in a bed, and leave them on the
-    /// PARTS IN pad to add them to your stock. Bigger bundles look bigger.
+    /// copper wire. The grinder's go into your stock by themselves; others (cut with a
+    /// torch) are loose parts like any other: carry them, strap them in a bed, and put them on the rack in the garage. Bigger bundles look bigger.
     /// </summary>
     public static class Bundles
     {

@@ -141,7 +141,9 @@ namespace Offroad.Tools
                 Box(r, new Color(0.06f, 0.07f, 0.08f, have ? 0.72f : 0.38f));
                 if (on) Frame(r, new Color(1f, 0.72f, 0.2f), 3f); else Frame(r, new Color(1f, 1f, 1f, have ? 0.25f : 0.1f), 1f);
                 var pic = have ? PartIcons.Get("tool." + i) : null;
-                if (pic != null) GUI.DrawTexture(new Rect(r.x + 5f, r.y + 5f, size - 10f, size - 10f), pic);
+                // (The wrench is so small it needs a closer look.)
+                float crop = t == Tool.Wrench ? 0.24f : 0f;
+                if (pic != null) GUI.DrawTextureWithTexCoords(new Rect(r.x + 5f, r.y + 5f, size - 10f, size - 10f), pic, new Rect(crop, crop, 1f - 2f * crop, 1f - 2f * crop));
                 else if (!have) { small.normal.textColor = new Color(1f, 1f, 1f, 0.35f); GUI.Label(r, NameOf(t), small); }
                 number.normal.textColor = new Color(1f, 1f, 1f, have ? 0.9f : 0.35f);
                 if (InputReader.Instance == null || !InputReader.Instance.UsingPad) GUI.Label(new Rect(r.x + 5f, r.y + 2f, 20f, 16f), (i + 1).ToString(), number);

@@ -94,6 +94,7 @@ namespace Offroad.Player
                 at.y = Offroad.Terrain.DeformableTerrain.At(at) != null ? Offroad.Terrain.DeformableTerrain.HeightAt(at) + 0.1f : (first != null ? first.transform.position.y : 1f);
                 player.Teleport(at, 0f);
                 GetOut();
+                if (chaseCamera != null) chaseCamera.Face(0f, 12f);   // looking in through the gate
                 Offroad.UI.Notice.Show("So this is the yard you bought. It looked better in the photo. See what's in the garage");
             }
             else if (StartOnFoot && first != null)

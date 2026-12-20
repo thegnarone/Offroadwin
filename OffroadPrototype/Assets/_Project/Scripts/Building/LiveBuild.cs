@@ -153,7 +153,7 @@ namespace Offroad.Building
             {
                 at = Rack + Vector3.up * 1.1f, reach = 2.6f,
                 text = () => $"Steel and timber rack:  steel {MaterialStock.Kg(MatKind.Steel):0} kg,  timber {MaterialStock.Kg(MatKind.Timber):0} kg\n" + (MaterialStock.Kg(MatKind.Steel) < 1f && MaterialStock.Kg(MatKind.Timber) < 1f
-                    ? "Empty. Metal junk goes in the grinder, old planks on the PARTS IN pad" : $"{Use}  take a length to build with"),
+                    ? "Empty. Metal junk goes in the grinder, old planks go straight on here" : $"{Use}  take a length to build with"),
                 press = () => { if (SalvageHands.Instance != null) SalvageHands.Instance.TakeBeam(); },
             });
             YardSpots.All.Add(new YardSpot
@@ -177,7 +177,7 @@ namespace Offroad.Building
         string ShelfText()
         {
             var ids = PartsBin.Ids();
-            if (ids.Count == 0) return "Parts shelf: empty\nWhat you leave on the PARTS IN pad ends up here";
+            if (ids.Count == 0) return "Parts shelf: empty\nCarry a good part here to keep it";
             int i = Mathf.Abs(onShelf) % ids.Count;
             return $"Parts shelf:  {PartCatalog.Get(ids[i])?.name} ({VehiclePart.Describe(PartsBin.Best(ids[i]))}), {PartsBin.Count(ids[i])} of them\n{Use}  take it down" + (ids.Count > 1 ? $".   {Turn}  next ({i + 1} of {ids.Count})" : "");
         }

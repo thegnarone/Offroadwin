@@ -11,8 +11,8 @@ namespace Offroad.Salvage
     /// <summary>
     /// A part lying loose in the world: a wheel or an engine you unbolted from a wreck. It's a real physics
     /// object: pick it up and carry it (E), drop it in a truck bed or on a trailer deck, and strap it down
-    /// (hold left click) or it slides about and can fall out. Left at rest on the garage's PARTS IN pad,
-    /// it goes into your parts bin.
+    /// (hold left click) or it slides about and can fall out. Put it on the parts shelf in
+    /// the garage to keep it (material goes on the rack).
     /// </summary>
     public class LoosePart : MonoBehaviour
     {
@@ -118,22 +118,26 @@ namespace Offroad.Salvage
             if (!fromNetwork) { owner = SalvageHands.LocalPlayer(); Body.isKinematic = false; Changed?.Invoke(this); }
         }
 
-        /// <summary>Riding along. Parked at the garage, the cart gets unloaded from the top, one thing at a time.</summary>
+        /// <summary>Riding along. Parked in the garage (or, for junk, by the grinder), the cart gets unloaded from the top, one thing at a time.</summary>
         void RideCart()
         {
             if (Cart == null) { Unboard(true); return; }
-            if (Remote || Delivered || !Cart.Parked || !InDropZone(Cart.transform.position)) { restTime = 0f; return; }
+            if (Remote || Delivered || Keep || !Cart.Parked) { restTime = 0f; return; }
+            var gr = Grinder.Instance;
+            bool grind = !Stows && gr != null && (gr.transform.position - Cart.transform.position).sqrMagnitude < 16f;
+            if (!grind && !(Stows && InDropZone(Cart.transform.position))) { restTime = 0f; return; }
+            if (grind && (gr.Grinding != null || Time.time - Cart.lastOut < 2f)) return;
             restTime += Time.fixedDeltaTime;
             if (restTime < 0.9f || Time.time - Cart.lastOut < 0.35f || !IsMine(this)) return;
-            for (int i = Cart.Cargo.Count - 1; i >= 0; i--) { var c = Cart.Cargo[i]; if (c == this) break; if (c != null && !c.Remote && !c.Delivered && !c.Keep) return; }
-            if (Keep) return;
+            for (int i = Cart.Cargo.Count - 1; i >= 0; i--) { var c = Cart.Cargo[i]; if (c == this) break; if (c != null && !c.Remote && !c.Delivered && !c.Keep && c.Stows == Stows) return; }
             Cart.lastOut = Time.time;
-            Deliver();
+            if (grind) { Unboard(); gr.ThrowIn(this); } else Deliver();
         }
 
         /// <summary>Made at the workbench to be used out in the world: the garage doesn't take it in.</summary>
         public bool Keep => Offroad.Crafting.Crafted.Is(partId);
         Bounds localBounds;
+        public Bounds LocalBox => localBounds;
 
         public static int NextId = 1;
 
@@ -396,12 +400,20 @@ namespace Offroad.Salvage
 
         // ------------------------------------------------------------------ delivery
 
-        /// <summary>The PARTS IN pad in front of the garage's closed bay, and the garage floor.</summary>
-        public static bool InDropZone(Vector3 p) =>
-            SandboxTown.PartsPad.Contains(new Vector2(p.x, p.z)) || SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z));
+        /// <summary>The garage floor.</summary>
+        public static bool InDropZone(Vector3 p) => SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z));
 
-        /// <summary>Left to lie here, it goes into your stock. Things to build with only do on the pad: on the garage floor they stay where you put them.</summary>
-        public bool GoesInAt(Vector3 p) => InDropZone(p) && (SandboxTown.PartsPad.Contains(new Vector2(p.x, p.z)) || !Offroad.Building.BuildRules.Goes(PartCatalog.Get(partId)));
+        /// <summary>Material as it is (bundles, planks, logs, stone): it goes on the rack.</summary>
+        public bool IsMaterial => IsBundle || stockAs.HasValue || partId == Junk.Planks;
+        /// <summary>Something the garage keeps: material, or a part worth having. Junk has to go through the grinder first.</summary>
+        public bool Stows => !Keep && (IsMaterial || !Junk.Is(partId));
+
+        /// <summary>Left to lie on the garage floor, material goes into your stock. Parts and junk stay where you put them.</summary>
+        public bool GoesInAt(Vector3 p) => InDropZone(p) && Stows && !Offroad.Building.BuildRules.Goes(PartCatalog.Get(partId));
+
+        /// <summary>Just made by the grinder: it lies there a moment, then it is in your stock.</summary>
+        public void StowSoon(float seconds) => stowAt = Time.fixedTime + seconds;
+        float stowAt;
 
         /// <summary>Set by the game: true if this PC's player should be the one to take a delivered part.</summary>
         public static Func<LoosePart, bool> IsMine = _ => true;
@@ -415,6 +427,7 @@ namespace Offroad.Salvage
             // Half buried: it doesn't move until something pulls it free (BuriedScrap).
             if (Stuck) { if (!Body.isKinematic) Body.isKinematic = true; return; }
             if (boarded) { RideCart(); return; }
+            if (stowAt > 0f && Time.fixedTime > stowAt && HeldBy < 0 && StrappedTo == null && !Remote && !Delivered) { Deliver(); return; }
             // Lying where the map put it, asleep: nothing to do. (There are hundreds of these.)
             if (Untouched && !hasNet && Body.IsSleeping()) return;
             // Strapped to a truck another PC moves (or one up on the lift): ride along exactly.
@@ -475,20 +488,19 @@ namespace Offroad.Salvage
             }
             else if (Junk.Is(partId))
             {
-                // Broken up by hand: some of it is wasted (the grinder gets it all). Planks are ready to use as they are.
-                float keep = partId == Junk.Planks ? 1f : Junk.ByHand;
+                // Planks: ready to use as they are.
                 var got = new List<string>();
                 foreach (var (m, kg) in Offroad.Garage.Scrap.Yield(Spec, condition))
                 {
-                    Offroad.Garage.MaterialStock.Add(m, kg * keep);
-                    got.Add($"+{kg * keep:0.#} kg {Offroad.Garage.MaterialStock.Name(m).ToLowerInvariant()}");
+                    Offroad.Garage.MaterialStock.Add(m, kg);
+                    got.Add($"+{kg:0.#} kg {Offroad.Garage.MaterialStock.Name(m).ToLowerInvariant()}");
                 }
-                Notice.Show(keep >= 1f ? $"{Spec?.name}: {string.Join(", ", got)}, good enough to build with" : $"{Spec?.name} broken up by hand: {string.Join(", ", got)}. (The grinder gets more out of it.)");
+                Notice.Show($"{Spec?.name}: {string.Join(", ", got)}, good enough to build with");
             }
             else
             {
                 Offroad.Garage.PartsBin.Put(partId, condition);
-                Notice.Show($"{Spec?.name ?? partId} ({VehiclePart.Describe(condition)}) is in your parts bin");
+                Notice.Show($"{Spec?.name ?? partId} ({VehiclePart.Describe(condition)}) is on the parts shelf");
             }
             DeliveredHere?.Invoke(this);
             Gone?.Invoke(id);

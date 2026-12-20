@@ -8,17 +8,14 @@ namespace Offroad.Salvage
 {
     /// <summary>
     /// The scrap that isn't a vehicle part: sheet steel, old tyres, oil drums, car doors, farm junk. Each is a
-    /// real thing you can pick up, haul and grind for what it's made of. Left on the PARTS IN pad it gets
-    /// broken up by hand, which wastes some: the grinder gets more out of it.
+    /// real thing you can pick up, haul and grind for what it's made of. Old planks go
+    /// straight on the rack; the rest has to go through the grinder.
     /// </summary>
     public static class Junk
     {
         public const string Sheet = "junk.sheet", Tyre = "junk.tyre", TractorTyre = "junk.tractor_tyre", Drum = "junk.drum", Door = "junk.door", Hood = "junk.hood",
             Radiator = "junk.radiator", Battery = "junk.battery", Gearbox = "junk.gearbox", Exhaust = "junk.exhaust", Wire = "junk.wire", Plough = "junk.plough",
             MilkCan = "junk.milkcan", JerryCan = "junk.jerrycan", Planks = "junk.planks", Washer = "junk.washer", Motor = "junk.motor", Sign = "junk.sign", Pipe = "junk.pipe";
-
-        /// <summary>Breaking something up by hand gets this much of what the grinder would.</summary>
-        public const float ByHand = 0.4f;
 
         public static bool Is(string id) => id != null && id.StartsWith("junk.");
         /// <summary>Long flat things: in a heap they lean on the rest of it.</summary>

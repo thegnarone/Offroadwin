@@ -369,7 +369,7 @@ namespace Offroad.Salvage
                 string what = $"{aimPart.Spec.name}, {aimPart.Spec.massKg:0} kg\n";
                 if (aimWild.Cuttable && aimWild.piece == WildPart.Piece.Trunk) return what + $"Hold {Hold}: cut it into logs and brush{Need(Tool.Axe)}.   Or drag it off whole with a winch";
                 string split = aimWild.Cuttable ? "   With the pickaxe out: split it." : "";
-                return what + (aimPart.VehicleUnder() != null ? $"Hold {Hold}: strap it down.   {Use}  grab it" : $"Hold {Hold}: {(aimPart.DragOnly ? "drag or roll it" : "grab it")}, let go to drop it.{split}   PARTS IN pad: into your stock" + (aimWild.from.kind == WildKind.Rock ? ".   Grinder: gravel" : ""));
+                return what + (aimPart.VehicleUnder() != null ? $"Hold {Hold}: strap it down.   {Use}  grab it" : $"Hold {Hold}: {(aimPart.DragOnly ? "drag or roll it" : "grab it")}, let go to drop it.{split}   Garage floor or rack: into your stock" + (aimWild.from.kind == WildKind.Rock ? ".   Grinder: gravel" : ""));
             }
             if (aimPart != null && hb.Current == Tool.Torch && Cuttable(aimPart)) { if (torch > 0f) bar = torch; return $"{aimPart.Spec.name}, {aimPart.Spec.massKg:0} kg\nHold {Hold}: cut it into bundles right here"; }
             if (aimGround && aimPart == null && aimWreck == null && (hb.Current == Tool.Hands || hb.Current == Tool.Wrench) && (sweep > 0f || Sticks(groundAt))) { if (sweep > 0f) bar = sweep; return $"Sticks and brush\nHold {Hold}: gather them all up"; }

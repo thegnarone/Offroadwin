@@ -147,9 +147,6 @@ namespace Offroad.World
             foreach (float s in new[] { -1f, 1f }) Solid(808f + s * 2.25f - 0.14f, 808f + s * 2.25f + 0.14f, 539.84f, 540.16f, 0f, 3.1f);
             foreach (float s in new[] { -1f, 1f }) SolidTurned(V(Mid + s * 4.1f, (Eave + Ridge) * 0.5f + 0.02f, 540f), V(8.7f, 0.05f, 17f), Quaternion.Euler(0f, 0f, -s * 16f));
             Solid(800.3f, 805.2f, GZ0 - 0.24f, GZ0 - 0.1f, 0f, 3.7f);
-
-            var sign = new GameObject("Parts in").transform; sign.SetParent(root, false);
-            SandboxTown.Sign(sign, "PARTS IN", V(815.6f, G + 2.4f, GZ0 - 0.07f), 2.6f, false, new Color(0.16f, 0.12f, 0.06f), new Color(0.72f, 0.55f, 0.16f)).transform.Rotate(0f, 0f, 2.5f);
         }
 
         /// <summary>The slab, and the posts, trusses and purlins, all of it bare inside.</summary>
@@ -263,15 +260,6 @@ namespace Offroad.World
                 foreach (float z in new[] { 539.1f, 540.9f }) k.Timber(V(x - s * 0.1f, 0.1f, 540f), V(x - s * 1.05f, 0.08f, z), 0.1f, 0.08f, YardKit.Rust(0));
             }
             m.Box(V(810.4f, 1.5f, 539.9f), V(0.12f, 0.3f, 0.2f), YardKit.Galv); m.Cyl(V(810.48f, 1.56f, 539.9f), 0.05f, 0.03f, YardKit.Rust(1), V(0f, 0f, 90f));
-
-            // PARTS IN: a concrete pad with what's left of its yellow edge.
-            k.Block(814.5f, 821.5f, 524.5f, 531.2f, -0.1f, 0.03f, YardKit.Concrete);
-            for (int i = 0; i < 14; i++)
-            {
-                float f = (i + 0.5f) / 14f, l = k.R(0.15f, 0.46f);
-                m.Box(V(Mathf.Lerp(814.6f, 821.4f, f), 0.031f, 524.65f), V(l, 0.004f, 0.11f), yellow);
-                foreach (float x in new[] { 814.65f, 821.35f }) m.Box(V(x, 0.031f, Mathf.Lerp(524.6f, 531.1f, f)), V(0.11f, 0.004f, l), yellow);
-            }
         }
 
         /// <summary>The big sliding door, pushed open, hanging a little crooked off one roller.</summary>

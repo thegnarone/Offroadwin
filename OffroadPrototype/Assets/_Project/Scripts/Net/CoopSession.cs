@@ -887,7 +887,7 @@ namespace Offroad.Net
             }
 
             // Salvage: the host takes a wheel off the wreck and carries it 4 m; the joiner should see it go
-            // and follow. Then the host leaves it on the PARTS IN pad and it vanishes on both.
+            // and follow. Then the host puts it on the parts shelf and it vanishes on both.
             var wreck = Salvage.Wreck.All.Count > 0 ? Salvage.Wreck.All[0] : null;
             Salvage.LoosePart wheel = null;
             if (role == "host" && wreck != null)
@@ -950,8 +950,10 @@ namespace Offroad.Net
             }
             if (role == "host" && wheel != null)
             {
-                Vector3 pad = new Vector3(World.SandboxTown.PartsPad.center.x, World.SandboxTown.Ground + 0.6f, World.SandboxTown.PartsPad.center.y);
-                wheel.Body.position = pad; wheel.transform.position = pad; wheel.Body.linearVelocity = Vector3.zero;
+                wheel.Deliver();
+                // And a lump of steel through the grinder: the joiner sees it go in, and the bundles come and go.
+                var hood = Salvage.LoosePart.All.Find(p => p.partId == Salvage.Junk.Hood && !p.Stuck);
+                if (hood != null) { hood.PickUp(0); hood.Drop(); Salvage.Grinder.Instance.ThrowIn(hood); Debug.Log($"[NetTest] host: ground part {hood.id}"); }
             }
             yield return new WaitForSeconds(role == "join" ? 9f : 5f);
             Debug.Log($"[NetTest] {role}: loose parts left {Salvage.LoosePart.All.Count}, pickup wheels in my bin {Garage.PartsBin.Count(Vehicle.Parts.PartIds.WheelPickup)}, part msgs sent {PartsSent} got {PartsGot} relayed {PartsRelayed}");

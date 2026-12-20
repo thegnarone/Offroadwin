@@ -18,7 +18,7 @@ namespace Offroad.Tests
     /// <summary>
     /// Field salvage: the wreck by the east road gives up its wheels and engine, a wheel rides home strapped
     /// in a micro truck's bed (an unstrapped one slides about), the engine can be dragged, and parts left on
-    /// the PARTS IN pad land in the parts bin. Saves pictures to logs/shots.
+    /// the shelf land in the parts bin. Saves pictures to logs/shots.
     /// </summary>
     public class SalvageTest
     {
@@ -124,13 +124,12 @@ namespace Offroad.Tests
             Assert.That(sMoved, Is.LessThan(0.1f), "the strapped wheel stays put");
             yield return ShotFrom(cam, "salvage_after_drive", truck.transform.TransformPoint(new Vector3(-3.2f, 2.4f, -3.2f)), truck.transform.TransformPoint(new Vector3(0f, 0.7f, -1f)));
 
-            // Unstrap it and leave it on the PARTS IN pad: into the bin.
+            // Unstrap it and put it on the shelf: into the bin.
             strapped.Unstrap();
             int before = PartsBin.Count(PartIds.WheelPickup);
-            Vector3 pad = new Vector3(SandboxTown.PartsPad.center.x, SandboxTown.Ground + 0.6f, SandboxTown.PartsPad.center.y);
-            strapped.Body.position = pad; strapped.transform.position = pad;
-            strapped.Body.linearVelocity = Vector3.zero;
-            yield return Fixed(3f);
+            Assert.That(strapped.Stows, Is.True);
+            strapped.Deliver();
+            yield return Fixed(0.2f);
             Assert.That(strapped == null, Is.True, "delivered parts leave the world");
             Assert.That(PartsBin.Count(PartIds.WheelPickup), Is.EqualTo(before + 1), "and land in the parts bin");
             Debug.Log($"[Salvage] parts bin now has {PartsBin.Count(PartIds.WheelPickup)} pickup wheel(s)");

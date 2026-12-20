@@ -101,42 +101,43 @@ namespace Offroad.Tests
                 Debug.Log($"[Yard] walked into the house: {me.transform.position}");
                 Assert.That(me.transform.position.z, Is.GreaterThan(547f)); Assert.That(me.transform.position.y, Is.GreaterThan(SandboxTown.Ground + 0.2f));
 
-                // ---- the to-do list, and planks left on the pad ----
+                // ---- the to-do list, planks on the rack, a car hood in the old grinder ----
                 var todo = Offroad.UI.FirstSteps.Instance;
                 yield return Fixed(0.5f);
                 Assert.That(todo.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Tools)); Assert.That(todo.Where.HasValue, Is.True);
                 var board = LoosePart.All.First(l => l.partId == Junk.Planks && SandboxLayout.InYard(l.Centre.x, l.Centre.z));
                 float timber = MaterialStock.Kg(MatKind.Timber);
-                board.LieStill(); board.Body.position = At(SandboxTown.PartsPad.center.x, 0.3f, SandboxTown.PartsPad.center.y); board.transform.position = board.Body.position; board.Body.WakeUp();
-                yield return Fixed(5f);
-                Debug.Log($"[Yard] planks on the pad: {MaterialStock.Kg(MatKind.Timber) - timber:0.0} kg of timber");
-                Assert.That(MaterialStock.Kg(MatKind.Timber) - timber, Is.GreaterThan(4f));
-
-                // ---- the way you would do it: pick up a car hood that has always lain there, put it on the pad; then one in the old grinder ----
+                Assert.That(GameObject.Find("Sign: PARTS IN"), Is.Null, "the old square is gone");
                 var hands = SalvageHands.Instance;
                 foreach (bool grind in new[] { false, true })
                 {
-                    var hood = LoosePart.All.First(l => l.partId == Junk.Hood && l.Centre.y < SandboxTown.Ground + 0.6f && SandboxLayout.InYard(l.Centre.x, l.Centre.z));
+                    var hood = grind ? LoosePart.All.First(l => l.partId == Junk.Hood && l.Centre.y < SandboxTown.Ground + 0.6f && SandboxLayout.InYard(l.Centre.x, l.Centre.z)) : board;
                     float had = MaterialStock.Kg(MatKind.Steel);
                     me.Teleport(new Vector3(hood.Centre.x, SandboxTown.Ground + 0.1f, hood.Centre.z - 1f), 0f);
                     yield return Fixed(0.3f);
                     hands.PickUp(hood);
                     yield return Fixed(0.5f);
-                    Vector3 spot = grind ? SandboxYard.GrinderAt + new Vector3(0f, 0.1f, -1.9f) : new Vector3(SandboxTown.PartsPad.center.x, SandboxTown.Ground + 0.1f, SandboxTown.PartsPad.yMin - 0.5f);
-                    me.Teleport(spot, 0f);
-                    cam.transform.position = spot + new Vector3(0.3f, 2.4f, -2f); cam.transform.LookAt(grind ? Grinder.Instance.Hopper : spot + new Vector3(0f, 0f, 1.9f));
-                    hood.Body.position = spot + new Vector3(0f, 0.8f, 1f);
+                    Vector3 spot = grind ? SandboxYard.GrinderAt + new Vector3(0f, 0.1f, -1.9f) : new Vector3(Offroad.Building.LiveBuild.Rack.x - 1.6f, SandboxTown.Ground + 0.1f, Offroad.Building.LiveBuild.Rack.z);
+                    me.Teleport(spot, grind ? 0f : 90f);
+                    cam.transform.position = spot + (grind ? new Vector3(0.3f, 2.4f, -2f) : new Vector3(-2f, 2.2f, 0.3f)); cam.transform.LookAt(grind ? Grinder.Instance.Hopper : Offroad.Building.LiveBuild.Rack + Vector3.up * 1.1f);
+                    hood.Body.position = spot + new Vector3(grind ? 0f : 0.8f, 0.9f, grind ? 1f : 0f);
                     yield return Fixed(1f);
-                    Assert.That(hands.AtGrinder, Is.EqualTo(grind));
-                    if (grind) yield return ScrapBuildShot.Take(cam, "grind_1_throw");
+                    Assert.That(hands.AtGrinder, Is.EqualTo(grind)); Assert.That(hands.AtStow, Is.EqualTo(!grind));
+                    yield return ScrapBuildShot.Take(cam, grind ? "grind_1_throw" : "grind_0_rack");
                     input.ScriptPressInteract();
                     yield return Fixed(1f);
                     Assert.That(hands.Carrying, Is.Null);
-                    if (grind) { Assert.That(Grinder.Old, Is.True); Assert.That(Grinder.Instance.Grinding, Is.EqualTo(hood), "the old grinder takes it"); yield return ScrapBuildShot.Take(cam, "grind_2_old"); }
+                    if (grind) { Assert.That(Grinder.Old, Is.True); Assert.That(Grinder.Instance.Grinding, Is.EqualTo(hood), "the old grinder takes it"); yield return ScrapBuildShot.Take(cam, "grind_2_old");
+                        Vector3 gr = SandboxYard.GrinderAt; cam.transform.position = gr + new Vector3(1.5f, 2.3f, -2.2f); cam.transform.LookAt(Grinder.Instance.Hopper);
+                        foreach (float f in new[] { 0.3f, 0.5f, 0.7f, 0.9f })
+                        {
+                            while (Grinder.Instance.Grinding != null && Grinder.Instance.Progress < f) yield return null;
+                            yield return ScrapBuildShot.Take(cam, $"grind_3_at_{f * 100f:0}");
+                        } }
                     yield return Fixed(grind ? Grinder.Seconds + 4f : 3f);
-                    float got = MaterialStock.Kg(MatKind.Steel) - had;
-                    Debug.Log($"[Yard] a car hood {(grind ? "in the old grinder" : "on the pad")}: {got:0.0} kg of steel in stock");
-                    Assert.That(got, Is.GreaterThan(grind ? 6f : 3f));
+                    float got = grind ? MaterialStock.Kg(MatKind.Steel) - had : MaterialStock.Kg(MatKind.Timber) - timber;
+                    Debug.Log($"[Yard] {(grind ? "a car hood in the old grinder: steel" : "planks on the rack: timber")} {got:0.0} kg in stock");
+                    Assert.That(got, Is.GreaterThan(grind ? 6f : 4f));
                 }
                 MaterialStock.Take(MatKind.Steel, MaterialStock.Kg(MatKind.Steel));
 

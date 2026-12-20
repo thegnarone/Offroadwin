@@ -16,7 +16,7 @@ namespace Offroad.Tests
 {
     /// <summary>
     /// The grinder: a wheel and the engine off the wreck go into the hopper, come out as steel, rubber and copper
-    /// bundles (aluminium straight into stock), and the bundles left on the PARTS IN pad go into stock.
+    /// bundles (aluminium straight into stock), and the bundles go into stock by themselves after a moment.
     /// </summary>
     public class GrinderTest
     {
@@ -51,7 +51,7 @@ namespace Offroad.Tests
             Put(wheel, gr.Hopper + Vector3.up * 0.6f);
             yield return Fixed(1.2f);
             Assert.That(gr.Grinding, Is.EqualTo(wheel), "the grinder takes the wheel");
-            yield return Fixed(Grinder.GrindSeconds + 0.5f);
+            yield return Fixed(Grinder.GrindSeconds - 0.6f);
             Assert.That(wheel == null, Is.True, "the wheel is gone");
             var bundles = LoosePart.All.Where(p => p.IsBundle && !already.Contains(p)).ToList();
             Debug.Log("[Grinder] wheel gave: " + string.Join(", ", bundles.Select(b => b.Spec.name)));
@@ -59,31 +59,31 @@ namespace Offroad.Tests
             Assert.That(bundles.Any(b => b.partId == Scrap.BundleId(MatKind.Steel)), "steel");
 
             // The engine: steel and copper bundles, aluminium and plastic into stock. Picture mid-grind.
+            yield return Fixed(2f);
+            Assert.That(MaterialStock.Kg(MatKind.Rubber), Is.GreaterThan(1f), "the wheel's rubber is in stock");
+            Assert.That(LoosePart.All.Count(p => p.IsBundle && !already.Contains(p)), Is.EqualTo(0), "nothing left lying about");
             float engineKg = engine.Spec.massKg;
             float cond = engine.condition;
             Put(engine, gr.Hopper + Vector3.up * 0.8f);
             yield return Fixed(1.5f);
             Assert.That(gr.Grinding, Is.EqualTo(engine));
             yield return ShotFrom(cam, "grinder_grinding", view, gr.Hopper, settle: 3);
-            yield return Fixed(Grinder.GrindSeconds);
+            yield return Fixed(Grinder.GrindSeconds - 0.6f);
             Assert.That(engine == null, Is.True, "the engine is gone");
             bundles = LoosePart.All.Where(p => p.IsBundle && !already.Contains(p)).ToList();
             Debug.Log("[Grinder] all bundles: " + string.Join(", ", bundles.Select(b => b.Spec.name)) + "   stock: " + MaterialStock.Summary());
             Assert.That(bundles.Any(b => b.partId == Scrap.BundleId(MatKind.Copper)), "copper from the engine");
             Assert.That(MaterialStock.Kg(MatKind.Aluminium), Is.EqualTo(engineKg * 0.2f * Scrap.Recovery(cond)).Within(0.5f), "aluminium straight to stock");
             Assert.That(bundles.All(b => b.amount <= Scrap.MaxBundleKg + 0.01f), "no bundle over 15 kg");
-            yield return Fixed(1.5f);
             Assert.That(bundles.All(b => b != null && b.transform.position.y > SandboxTown.Ground - 0.5f), "bundles land on the ground, not through it");
             yield return ShotFrom(cam, "grinder_bundles", view, gr.Chute);
 
-            // Carry them to the PARTS IN pad: into stock.
+            // A moment later: into stock.
             float bundled = bundles.Sum(b => b.amount);
             float before = MaterialStock.Kg(MatKind.Steel) + MaterialStock.Kg(MatKind.Rubber) + MaterialStock.Kg(MatKind.Copper);
-            int i = 0;
-            foreach (var b in bundles) Put(b, new Vector3(SandboxTown.PartsPad.center.x + (i % 4) * 0.6f - 0.9f, SandboxTown.Ground + 0.4f + (i++ / 4) * 0.4f, SandboxTown.PartsPad.center.y));
-            yield return Fixed(4f);
+            yield return Fixed(3f);
             float after = MaterialStock.Kg(MatKind.Steel) + MaterialStock.Kg(MatKind.Rubber) + MaterialStock.Kg(MatKind.Copper);
-            Debug.Log($"[Grinder] stock after the pad: {MaterialStock.Summary()}");
+            Debug.Log($"[Grinder] stock after: {MaterialStock.Summary()}");
             Assert.That(after - before, Is.EqualTo(bundled).Within(0.5f), "every bundle went into stock");
             Assert.That(LoosePart.All.Count(p => p.IsBundle && !already.Contains(p)), Is.EqualTo(0));
         }

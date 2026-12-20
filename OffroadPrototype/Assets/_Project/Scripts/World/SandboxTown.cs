@@ -15,7 +15,6 @@ namespace Offroad.World
         // The garage lift in the open left bay: drive on, press B, build (GarageBuilder).
         public const float Ground = SandboxLayout.Base;
         const float TownLiftX = 658f, TownLiftZ = 524f;
-        static readonly Rect TownPad = Rect.MinMaxRect(664.5f, 508.5f, 671.5f, 515.4f);
 
         // Which garage is yours: the junkyard's in the game you start from nothing, the one in town everywhere else. The
         // yard's is laid out the same inside, so everything in it is the town's spot moved over by Shift.
@@ -30,7 +29,6 @@ namespace Offroad.World
         /// <summary>The bay a vehicle has to be in to go up on the lift.</summary>
         public static Rect LiftBay => Moved(new Rect(655.5f, 517f, 5f, 12.5f));
         /// <summary>Salvage left at rest here goes into the parts bin: in front of the closed right bay.</summary>
-        public static Rect PartsPad => Moved(TownPad);
         /// <summary>Inside the garage shed (salvage dropped in here counts too).</summary>
         public static Rect GarageFloor => AtYard ? SandboxYard.Floor : Rect.MinMaxRect(652.3f, 516.3f, 675.7f, 531.7f);
 
@@ -104,11 +102,7 @@ namespace Offroad.World
             }
             Wall(g, TownLiftX - 1.1f, TownLiftX + 1.1f, TownLiftZ - 2.6f, TownLiftZ + 2.6f, 0f, 0.025f, yellow, collide: false);
             Wall(g, TownLiftX - 1.0f, TownLiftX + 1.0f, TownLiftZ - 2.5f, TownLiftZ + 2.5f, 0f, 0.03f, dark, collide: false);
-            // PARTS IN pad out front of the closed bay: drop salvage here and it goes in the parts bin.
-            Wall(g, TownPad.xMin, TownPad.xMax, TownPad.yMin, TownPad.yMax, 0f, 0.028f, yellow, collide: false);
-            Wall(g, TownPad.xMin + 0.15f, TownPad.xMax - 0.15f, TownPad.yMin + 0.15f, TownPad.yMax - 0.15f, 0f, 0.032f, concrete, collide: false);
-            Sign(g, "PARTS IN", new Vector3(668f, G + 3.4f, z0 - 0.05f), 3.4f, S180: false, ink: new Color(0.12f, 0.1f, 0.05f), board: new Color(0.98f, 0.78f, 0.15f));
-            // The scrap grinder beside the pad: parts dropped in its hopper come out as material bundles.
+            // The scrap grinder out front: parts dropped in its hopper become material in your stock.
             if (!AtYard) Offroad.Salvage.Grinder.Build(g, new Vector3(674.3f, G, 511.5f));
             // Floor inside is a little darker concrete.
             Wall(g, x0 + t, x1 - t, z0 + t, z1 - t, -0.05f, 0.02f, concrete, collide: false);

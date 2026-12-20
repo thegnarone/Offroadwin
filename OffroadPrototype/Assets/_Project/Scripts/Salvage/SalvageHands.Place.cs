@@ -105,7 +105,7 @@ namespace Offroad.Salvage
         /// <summary>Called from Update while carrying: rotate, find the spot, place on click.</summary>
         void PlaceUpdate(OnFootPlayer me, InputReader input)
         {
-            if (aimCart != null || aimGrinder) { HasSpot = false; TooHigh = false; } else FindSpot(me);
+            if (aimCart != null || aimGrinder || aimStow) { HasSpot = false; TooHigh = false; } else FindSpot(me);
             if (input != null && input.TurnPressed) Turns = (Turns + 1) % 4;
             bool click = input != null && input.Primary && !primaryWas;
             primaryWas = input != null && input.Primary;

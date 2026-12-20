@@ -110,13 +110,9 @@ namespace Offroad.Tests
             yield return Fixed(2f);
             foreach (var l in LoosePart.All) Assert.That(l.Centre.y, Is.GreaterThan(ScrapPiles.HeightAt(l.Centre) - 1.2f), $"{l.Spec.name} fell through the ground at {l.Centre}");
 
-            // Breaking a thing up by hand on the pad gives less than the grinder would.
-            MaterialStock.Reset();
-            var drum = LoosePart.All.First(l => l.partId == Junk.Drum);
-            float full = Scrap.Yield(drum.Spec, drum.condition).Sum(y => y.kg);
-            drum.Deliver();
-            Assert.That(MaterialStock.Kg(MatKind.Steel), Is.EqualTo(full * Junk.ByHand).Within(0.1f));
-            MaterialStock.Reset();
+            // Junk has to go through the grinder; planks go straight on the rack.
+            Assert.That(LoosePart.All.First(l => l.partId == Junk.Drum).Stows, Is.False);
+            Assert.That(planks.Stows && planks.IsMaterial, Is.True);
         }
 
         static IEnumerable<(string, Vector3, Vector3)> Views()
