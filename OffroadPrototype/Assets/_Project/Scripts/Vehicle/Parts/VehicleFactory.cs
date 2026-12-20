@@ -303,6 +303,12 @@ namespace Offroad.Vehicle.Parts
                 stress.Forget();
             }
 
+            if (assembly.parts.Exists(p => p.partId == PartIds.Tube))
+            {
+                if (!root.TryGetComponent<TackStress>(out var tacks)) tacks = root.AddComponent<TackStress>();
+                tacks.Forget();
+            }
+
             FuelSystem.On(truck);
 
             // ---- Winch and tow point ----

@@ -83,6 +83,7 @@ namespace Offroad.Net
             SetUpWildSync(server, client);
             SetUpMadeSync(server, client);
             SetUpFuelSync(server, client);
+            SetUpLiveBuildSync(server, client);
             SalvageHands.LocalPlayer = () => myId >= 0 ? myId : 0;
             Wreck.PartRemoved -= OnWreckPart;
             Wreck.PartRemoved += OnWreckPart;

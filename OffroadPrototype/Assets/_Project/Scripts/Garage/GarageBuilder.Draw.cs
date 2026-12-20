@@ -373,7 +373,7 @@ namespace Offroad.Garage
             var spec = PartCatalog.Get(p.part);
             Remember("take off " + (spec?.name ?? p.part));
             bp.parts.RemoveAt(index);
-            if (p.IsTube) MaterialStock.Add(TubeSizes.MatOf(p.Diameter), p.TubeKg);
+            if (p.IsTube) MaterialStock.Add(TubeSizes.MatOf(p.Diameter), p.TubeKg * (p.welded ? Offroad.Building.BuildRules.CutShare : 1f));
             else if (spec != null && spec.kind != PartKind.Driveshaft) PartsBin.Put(p.part, Mathf.Max(0f, p.condition));
             Normalise();
             bool ok = Apply(p.IsWood ? "Timber off: back on the pile" : p.IsTube ? "Tube off: the steel goes back on the rack" : $"{spec?.name} off, back in the bin");
@@ -725,6 +725,8 @@ namespace Offroad.Garage
             }
         }
 
+        /// <summary>See-through green (it fits) or red (it does not).</summary>
+        public static Material GhostMaterial(bool ok) => MakeGhostCached(ok);
         static Material ghostOk, ghostNo;
         static Material MakeGhostCached(bool ok) => ok ? (ghostOk ??= MakeGhost(new Color(0.3f, 1f, 0.45f, 0.45f))) : (ghostNo ??= MakeGhost(new Color(1f, 0.3f, 0.25f, 0.45f)));
 

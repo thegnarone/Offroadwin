@@ -74,6 +74,27 @@ namespace Offroad.Vehicle.Parts
             }
         }
 
+        /// <summary>Drop one drawn beam (its number in the blueprint) without rebuilding: nothing else on a moving vehicle may jump.</summary>
+        public bool Shed(int gone)
+        {
+            var bp = Blueprint;
+            if (bp == null || gone < 0 || gone >= bp.parts.Count) return false;
+            var part = parts.Find(p => p != null && p.index == gone);
+            if (part == null) return false;
+            bp.parts.RemoveAt(gone);
+            blueprintJson = bp.ToJson();
+            parts.Remove(part);
+            foreach (var p in parts) if (p != null && p.index > gone) p.index--;
+            part.gameObject.SetActive(false);
+            Destroy(part.gameObject);
+            ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out _);
+            var truck = GetComponent<PickupTruck>();
+            truck.mass = mass; truck.centerOfMass = com; truck.inertia = inertia;
+            truck.ApplyBody();
+            if (TryGetComponent(out WoodStress wood)) wood.Forget();
+            return true;
+        }
+
         public VehiclePart Find(PartKind kind)
         {
             foreach (var p in parts) if (p.Spec != null && p.Spec.kind == kind) return p;

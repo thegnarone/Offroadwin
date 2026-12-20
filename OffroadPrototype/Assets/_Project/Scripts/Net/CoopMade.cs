@@ -14,6 +14,7 @@ namespace Offroad.Net
         public int Id;
         public string What;
         public sbyte Owner;
+        public float Condition;
         public Vector3 Pos;
         public Quaternion Rot;
     }
@@ -31,24 +32,28 @@ namespace Offroad.Net
             Crafted.Made += OnMade;
         }
 
+        /// <summary>Something from the workbench, or a vehicle part off a shelf or a machine.</summary>
+        static bool Known(string what) => Crafted.Is(what) || Offroad.Building.BuildRules.Goes(Offroad.Vehicle.Parts.PartCatalog.Get(what));
+
         void OnMade(LoosePart lp)
         {
             if (!Connected || lp == null) return;
-            net.ClientManager.Broadcast(new MadeMsg { Id = lp.id, What = lp.partId, Owner = (sbyte)myId, Pos = lp.transform.position, Rot = lp.transform.rotation });
+            net.ClientManager.Broadcast(new MadeMsg { Id = lp.id, What = lp.partId, Condition = lp.condition, Owner = (sbyte)myId, Pos = lp.transform.position, Rot = lp.transform.rotation });
             SendPart(lp);
         }
 
         void ServerMade(NetworkConnection conn, MadeMsg msg, Channel channel)
         {
-            if (!Crafted.Is(msg.What) || serverMade.Exists(m => m.Id == msg.Id)) return;
+            if (!Known(msg.What) || serverMade.Exists(m => m.Id == msg.Id)) return;
             serverMade.Add(msg);
             net.ServerManager.BroadcastExcept(conn, msg, true);
         }
 
         void ClientMade(MadeMsg msg, Channel channel)
         {
-            if (!Crafted.Is(msg.What) || PartById(msg.Id) != null) return;
-            var lp = Crafted.Spawn(msg.What, msg.Pos, msg.Rot, msg.Id);
+            if (!Known(msg.What) || PartById(msg.Id) != null) return;
+            var lp = Crafted.Is(msg.What) ? Crafted.Spawn(msg.What, msg.Pos, msg.Rot, msg.Id)
+                : LoosePart.Spawn(msg.What, msg.Condition, PartLooks.Make(msg.What, msg.Condition), msg.Pos, msg.Rot, msg.Id);
             lp.owner = msg.Owner;
             lp.Body.isKinematic = lp.Remote;
         }

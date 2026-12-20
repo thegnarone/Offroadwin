@@ -60,6 +60,9 @@ namespace Offroad.Crafting
             WeighCan(can);
         }
 
+        /// <summary>A part that was not in the world a moment ago (off a shelf, off a machine): everyone hears about it.</summary>
+        public static void Tell(LoosePart lp) => Made?.Invoke(lp);
+
         /// <summary>Made here, by you: everyone hears about it.</summary>
         public static LoosePart Make(string what, Vector3 pos, Quaternion rot)
         {

@@ -92,7 +92,7 @@ namespace Offroad.Salvage
         Vector3 CarryTarget(OnFootPlayer me, bool heavy, Quaternion rot)
         {
             Vector3 fwd = me.transform.forward;
-            Vector3 front = me.transform.position + fwd * (0.75f + Carrying.Size * 0.6f) + Vector3.up * ((heavy ? 0.55f : 1.0f) + lift);
+            Vector3 front = me.transform.position + fwd * (snapped ? 0.5f + Carrying.Size * 0.45f : 0.75f + Carrying.Size * 0.6f) + Vector3.up * ((heavy ? 0.55f : 1.0f) + lift);
             if (!HasSpot) return front;
             float half = HalfHeight(Carrying, rot);
             Vector3 over = Spot + Vector3.up * (half + 0.08f + Mathf.Max(0f, lift));

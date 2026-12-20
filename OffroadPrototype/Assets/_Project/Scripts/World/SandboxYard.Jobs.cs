@@ -34,7 +34,7 @@ namespace Offroad.World
             });
             g.transform.SetParent(parent, false);
             g.transform.position = at + Vector3.up * G;
-            return Lamp(parent, at + Vector3.down * 0.08f, 900000f, 13f, new Color(1f, 0.85f, 0.62f));
+            return Lamp(parent, at + Vector3.down * 0.08f, 1700000f, 14f, new Color(1f, 0.85f, 0.62f));
         }
 
         static GameObject Add(Transform parent, string name, uint seed, System.Action<YardKit> draw)

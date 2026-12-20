@@ -17,7 +17,7 @@ namespace Offroad.Yard
     /// </summary>
     public class YardJobs : MonoBehaviour
     {
-        [Flags] public enum Job { None = 0, Grinder = 1, Roof = 2, SecondBay = 4 }
+        [Flags] public enum Job { None = 0, Grinder = 1, Roof = 2, SecondBay = 4, Hoist = 8 }
 
         public class Plan
         {
@@ -45,6 +45,8 @@ namespace Offroad.Yard
                        cost = new[] { (MatKind.Steel, 60f), (MatKind.Timber, 25f) }, at = new Vector3(812.2f, G + 1.35f, 533.2f), board = new Vector3(812.2f, G, 533.2f), yaw = 0f },
             new Plan { job = Job.SecondBay, after = Job.Roof, name = "Put up a second bay", gives = "a second build stand, so two things can be on the go", seconds = 9f,
                        cost = new[] { (MatKind.Steel, 140f), (MatKind.Timber, 120f) }, at = new Vector3(827.8f, G + 1.35f, 533f), board = new Vector3(827.8f, G, 533f), yaw = 0f },
+            new Plan { job = Job.Hoist, after = Job.Roof, name = "Put up a hoist", gives = "lift heavy engines on your own, and room on the stand for longer builds", seconds = 6f,
+                       cost = new[] { (MatKind.Steel, 85f) }, at = new Vector3(812.2f, G + 1.35f, 533.2f), board = new Vector3(812.2f, G, 533.2f), yaw = 0f },
         };
 
         readonly Dictionary<Job, GameObject> boards = new Dictionary<Job, GameObject>();
@@ -74,13 +76,13 @@ namespace Offroad.Yard
                 YardSpots.All.Add(new YardSpot
                 {
                     at = plan.at, reach = 2.6f, seconds = plan.seconds,
-                    text = () => Has(plan.job) ? null : Words(plan),
+                    text = () => Has(plan.job) || plan.job == Job.Hoist && !Has(plan.after) ? null : Words(plan),
                     may = () => { string no = WhyNot(plan); if (no != null) Notice.Show(no); return no == null; },
                     working = dt => Hammer(plan, dt), done = () => Finish(plan),
                 });
             }
             lamps = new[] { SandboxYard.GarageLamp(transform, new Vector3(807f, 3.45f, 538f)), SandboxYard.GarageLamp(transform, new Vector3(813.4f, 3.45f, 542f)) };
-            full = new[] { 900000f, 900000f };
+            full = new[] { 1700000f, 1700000f };
             Show();
         }
 
@@ -132,7 +134,7 @@ namespace Offroad.Yard
             Set(Done | p.job);
             Sfx.At("clunk", p.at, 1f, 0.8f, 6f);
             JoinFx.Sparks(p.at, Vector3.up, 24);
-            Notice.Show(p.job == Job.Grinder ? "It groans, coughs out a dead bird's nest, and turns" : p.job == Job.Roof ? "No more sky in the garage. And the lights stay on" : "Two bays. Getting to look like a business");
+            Notice.Show(p.job == Job.Grinder ? "It groans, coughs out a dead bird's nest, and turns" : p.job == Job.Roof ? "No more sky in the garage. And the lights stay on" : p.job == Job.Hoist ? "It lifts. The chain only slips a bit" : "Two bays. Getting to look like a business");
             Saving.SaveGame.Soon();
             Finished?.Invoke(p.job);
             return true;
@@ -148,7 +150,7 @@ namespace Offroad.Yard
         void Show()
         {
             Grinder.Seized = !Has(Job.Grinder);
-            foreach (var kv in boards) if (kv.Value != null) kv.Value.SetActive(!Has(kv.Key));
+            foreach (var kv in boards) if (kv.Value != null) kv.Value.SetActive(!Has(kv.Key) && (kv.Key != Job.Hoist || Has(Job.Roof)));
             Built(Job.Roof, SandboxYard.RoofMended);
             Built(Job.SecondBay, SandboxYard.SecondBayUp);
         }

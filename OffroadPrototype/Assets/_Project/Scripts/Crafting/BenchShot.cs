@@ -1,8 +1,10 @@
 using System.Collections;
 using System.IO;
+using Offroad.Building;
 using Offroad.Garage;
 using Offroad.Player;
 using Offroad.Salvage;
+using Offroad.Vehicle;
 using Offroad.Vehicle.Parts;
 using Offroad.World;
 using UnityEngine;
@@ -69,9 +71,65 @@ namespace Offroad.Crafting
                 yield return new WaitForSeconds(1.5f);
                 yield return Shot("yard_garage");
             }
+            yield return Building(sw, input);
             foreach (var l in FindObjectsByType<Light>()) if (l.type == LightType.Point) Debug.Log($"[BenchShot] lamp {l.name} at {l.transform.position}: {l.intensity:0}");
             Debug.Log("[BenchShot] done");
             Application.Quit();
+        }
+
+        /// <summary>A build coming together by hand, as the person doing it sees it.</summary>
+        IEnumerator Building(VehicleSwitcher sw, InputReader input)
+        {
+            PickupTruck stand = null;
+            foreach (var t in LiveBuild.Builds) if (t.name == "Stand 1") stand = t;
+            var hands = SalvageHands.Instance; var chase = FindAnyObjectByType<ChaseCamera>();
+            if (stand == null || chase == null) yield break;
+            Vector3 P(float x, float y, float z) => stand.transform.TransformPoint(new Vector3(x, y, z));
+            IEnumerator Stand(float x, float z, float pitch)
+            {
+                Vector3 at = P(x, 0f, z); at.y = SandboxTown.Ground + 0.1f;
+                float yaw = Quaternion.LookRotation(P(0f, 0f, z) - P(x, 0f, z)).eulerAngles.y;
+                sw.player.Teleport(at, yaw); chase.Face(yaw, pitch);
+                yield return new WaitForSeconds(1.2f);
+            }
+            void Beam(Vector3 a, Vector3 b, bool twin) => LiveBuild.Ask(stand, new BuildOp { kind = BuildOp.Kind.Beam, mirrored = twin, part = new PartPlacement(PartIds.Tube, a, 1f) { end = b, size = 0.042f } }, null);
+            MaterialStock.Add(MatKind.Steel, 60f);
+            foreach (var c in Handcart.All) c.transform.position += new Vector3(0f, 0f, -14f);   // out of the pictures
+            sw.player.Teleport(LiveBuild.Rack + new Vector3(-1.5f, 0.1f, 0f), 90f); chase.Face(90f, 12f);
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("build_1_rack");
+            hands.TakeBeam();
+            yield return Stand(-1.7f, 0.3f, 28f);
+            yield return Shot("build_2_start");
+            input.ScriptPrimary = true; yield return null; yield return null; input.ScriptPrimary = false;
+            chase.Face(sw.player.transform.eulerAngles.y + 24f, 24f);
+            yield return new WaitForSeconds(1f);
+            yield return Shot("build_3_beam");
+            hands.PutBeamAway();
+            Beam(new Vector3(-0.5f, 0.5f, -1.25f), new Vector3(-0.5f, 0.5f, 1.25f), true);
+            foreach (float z in new[] { -1.25f, 0f, 1.25f }) Beam(new Vector3(-0.5f, 0.5f, z), new Vector3(0.5f, 0.5f, z), false);
+            hands.Receive(PartIds.MicroRearAxle, 0.7f, Vector3.zero);
+            yield return Stand(-1.7f, -0.9f, 26f);
+            yield return Shot("build_4_axle");
+            if (hands.Carrying != null) hands.Carrying.Consume();
+            foreach (float z in new[] { -0.9f, 0.9f })
+                LiveBuild.Ask(stand, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(z < 0f ? PartIds.MicroRearAxle : PartIds.MicroFrontAxle, new Vector3(0f, 0f, z), 0.7f) }, null);
+            yield return null;
+            hands.Receive(PartIds.MicroWheel, 0.7f, Vector3.zero);
+            yield return Stand(-1.9f, -0.7f, 24f);
+            yield return Shot("build_5_wheel");
+            input.ScriptPrimary = true; yield return new WaitForSeconds(0.8f);
+            yield return Shot("build_6_bolting");
+            yield return new WaitForSeconds(1.2f); input.ScriptPrimary = false;
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("build_7_take_off");
+            sw.player.Teleport(LiveBuild.Welder + new Vector3(0.3f, 0.1f, -1.5f), 0f); chase.Face(0f, 15f);
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("build_8_welder");
+            sw.player.Teleport(new Vector3(LiveBuild.Shelf.x - 1.5f, SandboxTown.Ground + 0.1f, LiveBuild.Shelf.z), 90f); chase.Face(90f, 8f);
+            PartsBin.Put(PartIds.BucketSeat, 0.6f); PartsBin.Put(PartIds.MicroWheel, 0.5f, 3);
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("build_9_shelf");
         }
 
         IEnumerator Shot(string name)

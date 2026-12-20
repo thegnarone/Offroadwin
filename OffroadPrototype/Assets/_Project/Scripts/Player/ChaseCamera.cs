@@ -36,6 +36,9 @@ namespace Offroad.Player
         float restView, shownDistance = -1f;
         Vector3 lastTarget;
 
+        /// <summary>0 to 1: how far round your shoulder the camera is, so you can see what your hands are doing.</summary>
+        public float Shoulder { get; private set; }
+
         Vector3 vehiclePivot;
         float vehicleDistance, vehicleMin;
 
@@ -62,6 +65,9 @@ namespace Offroad.Player
             distance = onFoot ? onFootDistance : vehicleDistance;
             minDistance = onFoot ? 1.5f : vehicleMin;
         }
+
+        /// <summary>Look this way (test pictures).</summary>
+        public void Face(float toYaw, float toPitch) { yaw = toYaw; pitch = toPitch; idle = 0f; }
 
         void LateUpdate()
         {
@@ -97,7 +103,18 @@ namespace Offroad.Player
 
             Vector3 pivot = target.position + pivotOffset;
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
-            Vector3 wanted = pivot - rot * Vector3.forward * distance;
+            Shoulder = Mathf.MoveTowards(Shoulder, Offroad.Salvage.SalvageHands.AtABuild ? 1f : 0f, Time.deltaTime * 3f);
+            float far = distance;
+            if (Shoulder > 0f)
+            {
+                float s = Shoulder * Shoulder * (3f - 2f * Shoulder);
+                Vector3 over = Quaternion.Euler(0f, yaw, 0f) * new Vector3(0.62f, 0.22f, 0f) * s;
+                if (Physics.SphereCast(pivot, 0.15f, over.normalized, out RaycastHit side, over.magnitude, ~0, QueryTriggerInteraction.Ignore) && side.transform != target && side.rigidbody == null)
+                    over = over.normalized * Mathf.Max(0f, side.distance - 0.05f);
+                pivot += over;
+                far = Mathf.Lerp(distance, Mathf.Min(distance, 2.7f), s);
+            }
+            Vector3 wanted = pivot - rot * Vector3.forward * far;
 
             // Don't go through hills or below the ground.
             Vector3 dir = wanted - pivot;

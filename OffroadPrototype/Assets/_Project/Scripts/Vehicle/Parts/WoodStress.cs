@@ -135,16 +135,7 @@ namespace Offroad.Vehicle.Parts
             int gone = b.part.index;
             if (bp == null || gone < 0 || gone >= bp.parts.Count || !bp.parts[gone].IsWood) return;
             Vector3 mid = transform.TransformPoint(b.part.transform.localPosition + b.part.centerOverride);
-            bp.parts.RemoveAt(gone);
-            assembly.blueprintJson = bp.ToJson();
-            // Take just that beam off, without rebuilding: nothing else on the moving vehicle may jump.
-            assembly.parts.Remove(b.part);
-            foreach (var p in assembly.parts) if (p != null && p.index > gone) p.index--;
-            b.part.gameObject.SetActive(false);
-            Destroy(b.part.gameObject);
-            assembly.ComputeMass(out float mass, out Vector3 com, out Vector3 inertia, out _);
-            truck.mass = mass; truck.centerOfMass = com; truck.inertia = inertia;
-            truck.ApplyBody();
+            if (!assembly.Shed(gone)) return;
             Snapped++;
             known = false;
             calm = 0.25f;   // one at a time: the jolt that broke this one doesn't take the next as well

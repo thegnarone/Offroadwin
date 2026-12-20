@@ -17,6 +17,8 @@ namespace Offroad.Yard
         /// <summary>What it says when you look at it (null: it isn't there right now).</summary>
         public Func<string> text;
         public Action press;
+        /// <summary>The turn button (R), if it does anything here.</summary>
+        public Action turn;
         /// <summary>Seconds of holding the button, and whether you may (it says why not itself).</summary>
         public float seconds;
         public Func<bool> may;

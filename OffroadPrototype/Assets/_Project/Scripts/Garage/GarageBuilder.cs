@@ -126,6 +126,7 @@ namespace Offroad.Garage
             Vector3 p = sw.player.transform.position;
             if (!SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z)) && !SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) return;
             if (!Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) { Notice.Show("You need a wrench to build anything. Try the toolbox on the bench"); return; }
+            if (Offroad.Building.LiveBuild.Guest()) { Notice.Show("Build it by hand: the host has the drawing board"); return; }
             PickupTruck target = null;
             foreach (var t in FindObjectsByType<PickupTruck>()) if (!t.isTrailer && InBay(t)) { target = t; break; }
             if (target == null) { var st = Stands(); if (st.Count > 0) target = st[0]; }
@@ -199,7 +200,7 @@ namespace Offroad.Garage
         }
 
         /// <summary>The vehicle's blueprint with every part's wear written in, so nothing is re-rolled on rebuilds.</summary>
-        static Blueprint LoadBlueprint(PickupTruck v)
+        public static Blueprint LoadBlueprint(PickupTruck v)
         {
             var asm = v.GetComponent<VehicleAssembly>();
             var b = asm.Blueprint;

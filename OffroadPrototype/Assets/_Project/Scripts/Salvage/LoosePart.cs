@@ -399,6 +399,9 @@ namespace Offroad.Salvage
         public static bool InDropZone(Vector3 p) =>
             SandboxTown.PartsPad.Contains(new Vector2(p.x, p.z)) || SandboxTown.GarageFloor.Contains(new Vector2(p.x, p.z));
 
+        /// <summary>Left to lie here, it goes into your stock. Things to build with only do on the pad: on the garage floor they stay where you put them.</summary>
+        public bool GoesInAt(Vector3 p) => InDropZone(p) && (SandboxTown.PartsPad.Contains(new Vector2(p.x, p.z)) || !Offroad.Building.BuildRules.Goes(PartCatalog.Get(partId)));
+
         /// <summary>Set by the game: true if this PC's player should be the one to take a delivered part.</summary>
         public static Func<LoosePart, bool> IsMine = _ => true;
         public static event Action<LoosePart> DeliveredHere;
@@ -436,7 +439,7 @@ namespace Offroad.Salvage
             }
             if (Body.isKinematic) { Body.isKinematic = false; Body.linearVelocity = Vector3.zero; }
             if (StrappedTo != null && strapJoint == null) MakeStrapJoint();
-            if (Body.IsSleeping()) { if (HeldBy < 0 && StrappedTo == null && (Keep || !InDropZone(Centre))) return; }
+            if (Body.IsSleeping()) { if (HeldBy < 0 && StrappedTo == null && (Keep || !GoesInAt(Centre))) return; }
             // Ended up under the ground (filled over, or squeezed through): back on top.
             else if (HeldBy < 0 && StrappedTo == null && GetComponent<BuriedScrap>() == null)
             {
@@ -445,7 +448,7 @@ namespace Offroad.Salvage
             }
             // Fell through the world: put it back on the ground.
             if (transform.position.y < -50f) { Body.position += Vector3.up * 80f; Body.linearVelocity = Vector3.zero; }
-            if (!Keep && HeldBy < 0 && StrappedTo == null && !Delivered && InDropZone(Centre) && Body.linearVelocity.sqrMagnitude < 0.09f)
+            if (!Keep && HeldBy < 0 && StrappedTo == null && !Delivered && GoesInAt(Centre) && Body.linearVelocity.sqrMagnitude < 0.09f)
             {
                 restTime += Time.fixedDeltaTime;
                 if (restTime > 1f && IsMine(this)) Deliver();

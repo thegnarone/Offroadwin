@@ -28,7 +28,7 @@ namespace Offroad.Tests
         {
             var b = new Blueprint { name = "Wood buggy", displayName = "Wood buggy" };
             float y = GarageBuilder.RailY, half = PartCatalog.Get(PartIds.MicroFrontAxle).axle.track * 0.5f;
-            void T(Vector3 p, Vector3 q, float d) => b.parts.Add(new PartPlacement(PartIds.Tube, p, 1f) { end = q, size = d });
+            void T(Vector3 p, Vector3 q, float d) => b.parts.Add(new PartPlacement(PartIds.Tube, p, 1f) { end = q, size = d, welded = true });   // (tacked ones would shake off first)
             foreach (float s in new[] { -0.5f, 0.5f }) T(new Vector3(s, y, -1.25f), new Vector3(s, y, 1.25f), rail);
             foreach (float z in new[] { -1.25f, -0.25f, 1.25f }) T(new Vector3(-0.5f, y, z), new Vector3(0.5f, y, z), cross);
             foreach (float z in new[] { 0.85f, -0.85f })
@@ -86,7 +86,7 @@ namespace Offroad.Tests
                     snapped[n++] = ws != null ? ws.Snapped : 0;
                     Debug.Log($"[Wood] {dia * 1000f:0} mm, {t.mass:0} kg, dropped {drop:0.0} m: standing still {still * 100f:0}%, worst {worst * 100f:0}%, hardest push {g:0.0} g, snapped {(ws != null ? ws.Snapped : 0)}, {left} of 5 beams left");
                     Assert.That(still, Is.LessThan(0.65f), "just standing there doesn't strain it");
-                    Assert.That(left, Is.EqualTo(5 - snapped[n - 1]), "what's left is what the blueprint says");
+                    Assert.That(left, Is.EqualTo(5 - snapped[n - 1] - (t.TryGetComponent(out TackStress tack) ? tack.Lost : 0)), "what's left is what the blueprint says");
                     Assert.That(t.GetComponent<VehicleAssembly>().parts.All(p => p != null && p.index < t.GetComponent<VehicleAssembly>().Blueprint.parts.Count), Is.True);
                     if (snapped[n - 1] > 0)
                     {

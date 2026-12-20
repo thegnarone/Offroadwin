@@ -19,6 +19,8 @@ namespace Offroad.Vehicle.Parts
         public Vector3 end;
         /// <summary>A drawn tube: its outside diameter in metres (0 = the standard 42 mm).</summary>
         public float size;
+        /// <summary>Welded on for good, rather than bolted or tacked.</summary>
+        public bool welded;
         public float Diameter => size > 0f ? size : TubeSizes.Standard;
         /// <summary>A drawn tube: its weight, from length and size.</summary>
         public float TubeKg => Length * TubeSizes.KgPerMetre(Diameter);

@@ -71,6 +71,7 @@ namespace Offroad.Player
             Offroad.Tools.ToolPickup.EnsureAll();
             Offroad.Crafting.Workbench.EnsureExists();
             Offroad.Yard.YardJobs.EnsureExists();
+            Offroad.Building.LiveBuild.EnsureExists();
             FuelSystem.Needed = ScratchStart;
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;
@@ -126,6 +127,7 @@ namespace Offroad.Player
                 Offroad.UI.Notice.Show(anchor != null ? anchor.Toggle() : $"{InReach.displayName}: back a truck up to its tongue and press X to tow it");
             }
             else if (InReach != null && !MayDrive(InReach)) Offroad.UI.Notice.Show($"The {InReach.displayName} isn't yours: build your own on the stand in the garage");
+            else if (InReach != null && InReach.Locked) Offroad.UI.Notice.Show("It's still on the stand: it needs two axles and four wheels of its own before it goes anywhere");
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
         }
 

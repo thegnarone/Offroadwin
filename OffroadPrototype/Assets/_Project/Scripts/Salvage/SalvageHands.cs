@@ -65,10 +65,13 @@ namespace Offroad.Salvage
         void Update()
         {
             var me = Me;
+            NoteBuild(Closed ? null : me);
             if (me == null || Closed)
             {
                 aimCart = null;
                 if (Carrying != null) PutDown();
+                if (Beaming) PutBeamAway(); else HideBuildGhosts();
+                snapped = false; offPart = null; turning = 0f;
                 aimWreck = null; aimPart = null; working = false; HoldingSomething = false;
                 return;
             }
@@ -78,11 +81,12 @@ namespace Offroad.Salvage
             AimTools(me);
             AimCart(me);
             AimSpot(me);
+            AimBuild(me);
             // Scroll wheel or d-pad up and down: lift what you carry higher (onto a bed or deck) or lower it.
             var liftInput = InputReader.Instance;
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
-            HoldingSomething = Carrying != null;
-            if (Carrying != null && !Carrying.DragOnly && pushing == null) PlaceUpdate(me, liftInput); else { HasSpot = false; HideMarker(); }
+            HoldingSomething = Carrying != null || Beaming;
+            if (Carrying != null && !snapped && !Carrying.DragOnly && pushing == null) PlaceUpdate(me, liftInput); else { HasSpot = false; HideMarker(); }
 
             var input = InputReader.Instance;
             var tool = FindTool();
@@ -90,6 +94,8 @@ namespace Offroad.Salvage
             if (input == null || (tool != null && tool.Active)) return;
             if (FuelUpdate(me, input, Time.deltaTime)) return;
             bool press = input.Primary && !spotWas; spotWas = input.Primary;
+            if (BuildUpdate(me, input, Time.deltaTime)) return;
+            if (aimSpot != null && aimSpot.turn != null && input.TurnPressed && aimPart == null && aimWreck == null) aimSpot.turn();
             if (aimSpot != null && aimPart == null && aimWreck == null && aimSpot.Hold(input.Primary, press, Time.deltaTime)) { working = true; return; }
             if (ToolsUpdate(me, input) || Carrying != null) return;
             if (!input.Primary) { if (aimPart != null && aimPart.strapProgress < 1f) aimPart.strapProgress = 0f; return; }
@@ -127,7 +133,7 @@ namespace Offroad.Salvage
             var input = InputReader.Instance;
             var tool = FindTool();
             bool digging = tool != null && tool.Active && input != null && (input.Primary || input.Secondary);
-            me.Look.action = Carrying != null ? PlayerLook.Action.Carry : working || digging || Offroad.Crafting.Workbench.IsMaking ? PlayerLook.Action.Work : PlayerLook.Action.None;
+            me.Look.action = Carrying != null || Beaming ? PlayerLook.Action.Carry : working || digging || Offroad.Crafting.Workbench.IsMaking ? PlayerLook.Action.Work : PlayerLook.Action.None;
         }
 
         static TerrainTool FindTool() => toolCache != null ? toolCache : toolCache = FindAnyObjectByType<TerrainTool>();
@@ -171,7 +177,7 @@ namespace Offroad.Salvage
         {
             var cam = Camera.main;
             var was = aimSpot;
-            aimSpot = cam == null || Carrying != null ? null : Offroad.Yard.YardSpots.Aim(me.transform.position + Vector3.up, new Ray(cam.transform.position, cam.transform.forward));
+            aimSpot = cam == null || Carrying != null || Beaming ? null : Offroad.Yard.YardSpots.Aim(me.transform.position + Vector3.up, new Ray(cam.transform.position, cam.transform.forward));
             if (was != null && was != aimSpot) was.progress = 0f;
         }
 
@@ -212,6 +218,8 @@ namespace Offroad.Salvage
         bool Interact()
         {
             if (Me == null) return false;
+            if (Beaming) { PutBeamAway(); return true; }
+            if (waiting) return true;
             if (Carrying != null) { LoadOrPutDown(); return true; }
             if (aimTool != null) { aimTool.Take(); aimTool = null; return true; }
             if (aimSpot != null && aimSpot.press != null && aimPart == null && aimWreck == null) { aimSpot.press(); return true; }
@@ -292,6 +300,7 @@ namespace Offroad.Salvage
 
         void Ignore(LoosePart lp, bool on)
         {
+            PassThrough(lp, null);
             var me = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.player : null;
             if (me == null) return;
             cc ??= me.GetComponent<CharacterController>();
@@ -315,9 +324,17 @@ namespace Offroad.Salvage
                 bold.normal.textColor = Color.white;
             }
             var cam = Camera.main;
+            if (AtABuild && Event.current.type == EventType.Repaint)
+            {
+                float mx = Ui.W * 0.5f, my = Ui.H * 0.5f;
+                GUI.color = new Color(0f, 0f, 0f, 0.55f); GUI.DrawTexture(new Rect(mx - 4f, my - 4f, 8f, 8f), Texture2D.whiteTexture);
+                GUI.color = new Color(1f, 1f, 1f, 0.95f); GUI.DrawTexture(new Rect(mx - 2f, my - 2f, 4f, 4f), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+            }
             string text = null;
             float bar = -1f;
             string job = FuelText(out bar);
+            if (job == null) job = BuildText(cam, out bar);
             if (job == null && Carrying == null) job = ToolText(out bar);
             if (job != null) { text = job; if (aimThing != null && aimThing.kind == Offroad.Wilderness.WildKind.Rock && cam != null) Dot(cam, aimThing.pos); }
             else if (pushing != null && Carrying != null) text = $"Handcart: {pushing.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg\n{Use}  let go" + (LoosePart.InDropZone(pushing.transform.position) && pushing.Cargo.Count > 0 ? " and it unloads here" : "");
@@ -333,7 +350,7 @@ namespace Offroad.Salvage
                 string where = HasSpot ? "set it down on the green spot" : TooHigh ? "put it down (too high to lift it up there)" : "put it down";
                 text = $"Carrying: {Carrying.Spec?.name}.   {Use} or {Hold.Replace("left click", "click")}  {where}" + (truck != null ? $" in the {truck.displayName}" : "") +
                        $"\nLook where it should go.   {LiftHint}  higher / lower.   {Turn}  turn it" +
-                       (LoosePart.InDropZone(Carrying.Centre) ? "   (on the PARTS IN pad: it goes in your bin)" : "");
+                       (Carrying.GoesInAt(Carrying.Centre) ? "   (on the PARTS IN pad: it goes in your bin)" : "");
             }
             else if (aimWreck != null)
             {
@@ -364,7 +381,7 @@ namespace Offroad.Salvage
             if (text == null && aimSpot != null) { text = aimSpot.text(); if (aimSpot.progress > 0f) bar = aimSpot.progress; if (cam != null) Dot(cam, aimSpot.at); }
             if (text == null && Carrying == null && Offroad.Crafting.Workbench.Near(Me.transform.position)) text = $"Workbench\n{Use}  make something";
             if (text == null) return;
-            float w = 600f, h = Carrying != null ? 70f : 52f, x = (Ui.W - w) * 0.5f, y = Ui.H * 0.62f;
+            float w = 600f, h = Carrying != null ? 70f : 52f, x = (Ui.W - w) * 0.5f, y = AtABuild ? Ui.H * 0.79f : Ui.H * 0.62f;   // at a build, out of the way of what you're fitting
             GUI.Box(new Rect(x, y, w, h), text, box);
             if (bar >= 0f)
             {

@@ -300,6 +300,7 @@ namespace Offroad.Net
             myId = -1;
             waitingFor = null;
             outgoing.Clear();
+            Offroad.Building.LiveBuild.GiveUp();
             if (!keepStatus) Status = "Not connected";
         }
 
@@ -836,6 +837,30 @@ namespace Offroad.Net
                 var asm = t.GetComponent<Vehicle.Parts.VehicleAssembly>();
                 if (asm != null && asm.blueprintJson.Contains(Vehicle.Parts.PartIds.EngineRattler))
                     Debug.Log($"[NetTest] {role}: {t.name} has the Rattler engine ({t.mass:0} kg, {(t.Remote ? "shown" : "simulated")})");
+            }
+
+            // Building by hand: both at once on the same stand. Every change should get on, except the one both go for.
+            var stand = trucks.Find(GarageBuilder.IsStand);
+            if (stand != null)
+            {
+                void Try(string what, Offroad.Building.BuildOp op) => Offroad.Building.LiveBuild.Ask(stand, op, (ok, why, off) =>
+                    Debug.Log($"[NetTest] {role}: build {what}: {(ok ? "done" : "refused, " + why)}{(off != null ? $", got back {off.part} {off.condition:0.00}" : "")}"));
+                Offroad.Building.BuildOp Beam(Vector3 a, Vector3 b) => new Offroad.Building.BuildOp { kind = Offroad.Building.BuildOp.Kind.Beam, part = new Vehicle.Parts.PartPlacement(Vehicle.Parts.PartIds.Tube, a, 1f) { end = b, size = 0.042f } };
+                float z = role == "host" ? 1f : -1f;
+                Try("rail", Beam(new Vector3(-0.5f * z, 0.5f, -1.25f), new Vector3(-0.5f * z, 0.5f, 1.25f)));
+                Try("crossbar", Beam(new Vector3(-0.5f, 0.5f, z), new Vector3(0.5f, 0.5f, z)));
+                Try("middle bar (both want it)", Beam(new Vector3(-0.5f, 0.5f, 0f), new Vector3(0.5f, 0.5f, 0f)));
+                yield return new WaitForSeconds(role == "host" ? 2f : 6f);   // (the host gets here a little later)
+                var axle = new Vehicle.Parts.PartPlacement(role == "host" ? Vehicle.Parts.PartIds.MicroFrontAxle : Vehicle.Parts.PartIds.MicroRearAxle, new Vector3(0f, 0f, 0.9f * z), 0.63f);
+                Try("axle", new Offroad.Building.BuildOp { kind = Offroad.Building.BuildOp.Kind.Add, part = axle });
+                yield return new WaitForSeconds(1.5f);
+                if (role == "join") Try("axle off", new Offroad.Building.BuildOp { kind = Offroad.Building.BuildOp.Kind.TakeOff, part = axle });
+                yield return new WaitForSeconds(1.5f);
+                if (role == "join") Offroad.Salvage.SalvageHands.Instance.Receive(Vehicle.Parts.PartIds.MicroRearAxle, 0.63f, Offroad.Building.LiveBuild.Shelf);
+                yield return new WaitForSeconds(1.5f);
+                var sb = stand.GetComponent<Vehicle.Parts.VehicleAssembly>().Blueprint;
+                var names = sb.parts.FindAll(p => !Vehicle.Parts.PartIds.IsDolly(p.part)).ConvertAll(p => p.part); names.Sort(string.CompareOrdinal);
+                Debug.Log($"[NetTest] {role}: the stand has {string.Join(", ", names)}; loose axles {Salvage.LoosePart.All.FindAll(p => p.partId == Vehicle.Parts.PartIds.MicroRearAxle && Mathf.Abs(p.condition - 0.63f) < 0.01f).Count}");
             }
 
             // Trailer: the host hitches Trailer 1 and pulls it a few metres; the other side watches it follow.

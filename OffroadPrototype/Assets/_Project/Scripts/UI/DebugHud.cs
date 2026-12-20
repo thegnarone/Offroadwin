@@ -62,7 +62,7 @@ namespace Offroad.UI
             }
             if (showWheels && !GarageBuilder.Open) GUI.Label(new Rect(Ui.W - 230, 8, 220, 22), $"{fpsShown:0} fps   slowest {worstShown:0} ms", label);
             if (GarageBuilder.Open) return;   // the garage draws its own screen (and notices)
-            if (Notice.Visible) GUI.Box(new Rect(Ui.W * 0.5f - 300, 70, 600, 32), Notice.Text, box);
+            if (Notice.Visible) GUI.Box(new Rect(Ui.W * 0.5f - 380, 70, 760, 32), Notice.Text, box);
             var hh = VehicleSwitcher.HitchHint;
             if (hh != null && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) GUI.Box(new Rect(Ui.W * 0.5f - 300, 108, 600, 32), hh, box);
             var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
@@ -151,7 +151,7 @@ namespace Offroad.UI
         void OnFootGui(VehicleSwitcher sw)
         {
             string key = Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A";
-            string text = sw.InReach == null ? (VehicleSwitcher.ScratchStart ? "On foot" : "On foot      walk up to a truck to get in")
+            string text = sw.InReach == null || sw.InReach.Locked || Offroad.Salvage.SalvageHands.HoldingSomething ? (VehicleSwitcher.ScratchStart ? "On foot" : "On foot      walk up to a truck to get in")
                 : !sw.InReach.isTrailer ? $"On foot      {key}  get in: {sw.InReach.displayName}"
                 : sw.InReach.TryGetComponent(out EarthAnchor anchor) ? $"On foot      {key}  {(anchor.Planted ? "pull up" : "plant")} the anchor on {sw.InReach.displayName}"
                 : $"On foot      {sw.InReach.displayName}: tow it with a truck (X at the tongue)";

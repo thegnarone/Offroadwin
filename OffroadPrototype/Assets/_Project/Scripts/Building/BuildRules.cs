@@ -1,0 +1,387 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Offroad.Garage;
+using Offroad.Vehicle.Parts;
+using UnityEngine;
+
+namespace Offroad.Building
+{
+    /// <summary>One thing somebody does to a build. Small, so it travels: the host does it, and everyone gets the result.</summary>
+    [Serializable]
+    public class BuildOp
+    {
+        public enum Kind { Add, TakeOff, Beam, Weld }
+        public Kind kind;
+        /// <summary>The part going on, the beam, or the one coming off (found by what and where it is, as numbering shifts).</summary>
+        public PartPlacement part;
+        /// <summary>The same beam on the other side.</summary>
+        public bool mirrored;
+        /// <summary>You have a hoist, or a friend beside you to lift with.</summary>
+        public bool help;
+    }
+
+    /// <summary>
+    /// What fits where on a drawn machine, and what a change does to it. Nothing here knows about hands, screens or the
+    /// network, so building by hand, the drawing screen and the host in co-op all go by the same rules. Everything is in
+    /// the vehicle's own space: x right, y up from the ground, z forward.
+    /// </summary>
+    public static class BuildRules
+    {
+        public const float RailY = 0.5f, Grid = 0.25f, AngleStep = 15f, MinTube = 0.1f, MaxTube = 3.5f, HalfWide = 1.5f, TopY = 2.25f;
+        /// <summary>Heavier than this takes two people, or a hoist.</summary>
+        public const float OneManKg = 110f;
+        /// <summary>How much of a welded beam you get back when you cut it out.</summary>
+        public const float CutShare = 0.5f;
+
+        public static IEnumerable<PartPlacement> Own(Blueprint bp, PartKind kind) => bp.parts.Where(p => !PartIds.IsDolly(p.part) && PartCatalog.Get(p.part)?.kind == kind);
+        public static bool Same(Vector3 a, Vector3 b) => (a - b).sqrMagnitude < 1e-4f;
+        public static bool Same(PartPlacement a, PartPlacement b) => a.part == b.part && Same(a.position, b.position) && (!a.IsTube || Same(a.end, b.end));
+        public static Vector3 Mirror(Vector3 p) => new Vector3(-p.x, p.y, p.z);
+        /// <summary>Whether a beam has another side to be copied to (one lying across the middle doesn't).</summary>
+        public static bool HasTwin(Vector3 a, Vector3 b) => !(Same(Mirror(a), a) && Same(Mirror(b), b)) && !(Same(Mirror(a), b) && Same(Mirror(b), a));
+        public static string NameOf(PartPlacement p) => p.IsTube ? $"{(p.IsWood ? "Timber" : "Steel tube")}, {p.Length:0.0} m" : PartCatalog.Get(p.part)?.name ?? p.part;
+
+        // ------------------------------------------------------------------ what fits
+
+        /// <summary>The things you can bolt to a drawn machine.</summary>
+        public static bool Goes(PartSpec s) => s != null && !PartIds.IsDolly(s.id) &&
+            (s.kind == PartKind.Axle || s.kind == PartKind.Wheel || s.kind == PartKind.Springs || OnATube(s.kind)) && s.id != PartIds.TrailerAxle && s.id != PartIds.TrailerDeck;
+
+        static bool OnATube(PartKind k) => k == PartKind.Seat || k == PartKind.Engine || k == PartKind.Winch || k == PartKind.Plate || k == PartKind.Tank;
+
+        /// <summary>The rails an axle here would clamp to.</summary>
+        public static List<Vector3> Rails(Blueprint bp, float z)
+        {
+            var at = new List<Vector3>();
+            foreach (var p in bp.parts)
+            {
+                if (!p.IsTube) continue;
+                float z0 = Mathf.Min(p.position.z, p.end.z) - 0.02f, z1 = Mathf.Max(p.position.z, p.end.z) + 0.02f;
+                if (z < z0 || z > z1 || Mathf.Abs(p.end.z - p.position.z) < 0.05f) continue;
+                Vector3 c = Vector3.Lerp(p.position, p.end, Mathf.InverseLerp(p.position.z, p.end.z, z));
+                if (c.y <= 1f && c.y >= 0.2f && Mathf.Abs(c.x) > 0.15f) at.Add(c);
+            }
+            return at;
+        }
+
+        static bool BothSides(List<Vector3> rails) => rails.Exists(c => c.x < 0f) && rails.Exists(c => c.x > 0f);
+
+        public static bool AxleFits(Blueprint bp, float z, out string why, out List<Vector3> clamps)
+        {
+            clamps = Rails(bp, z);
+            why = !BothSides(clamps) ? "An axle clamps to a rail on each side: it needs two rails running front to back"
+                : Own(bp, PartKind.Axle).Count() >= 2 ? "It already has two axles"
+                : Own(bp, PartKind.Axle).Any(a => Mathf.Abs(a.position.z - z) < 1f) ? "Too close to the other axle: keep them at least 1 m apart"
+                : null;
+            return why == null;
+        }
+
+        /// <summary>Axle ends without a wheel on them.</summary>
+        public static List<Vector3> FreeHubs(Blueprint bp)
+        {
+            var hubs = new List<Vector3>();
+            foreach (var a in Own(bp, PartKind.Axle))
+            {
+                float half = (PartCatalog.Get(a.part)?.axle?.track ?? 1.3f) * 0.5f;
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    var hub = new Vector3(s * half, 0f, a.position.z);
+                    if (!Own(bp, PartKind.Wheel).Any(w => (w.position - hub).sqrMagnitude < 0.01f)) hubs.Add(hub);
+                }
+            }
+            return hubs;
+        }
+
+        static string Plain(PartKind k) => k == PartKind.Seat ? "a seat" : k == PartKind.Winch ? "a winch" : k == PartKind.Plate ? "a bed" : k == PartKind.Tank ? "four tanks" : "an engine";
+
+        /// <summary>Whether this part can go exactly here.</summary>
+        public static bool Fits(Blueprint bp, string partId, Vector3 at, bool help, out string why)
+        {
+            var s = PartCatalog.Get(partId);
+            why = null;
+            if (!Goes(s)) { why = "That doesn't go on this"; return false; }
+            if (s.massKg > OneManKg && !help) { why = $"{s.massKg:0} kg: that takes two people, or a hoist"; return false; }
+            switch (s.kind)
+            {
+                case PartKind.Axle: return AxleFits(bp, at.z, out why, out _);
+                case PartKind.Wheel:
+                    if (!FreeHubs(bp).Any(h => (h - at).sqrMagnitude < 0.01f)) why = "Wheels go on axle ends";
+                    break;
+                case PartKind.Springs:
+                    if (!Own(bp, PartKind.Axle).Any(a => Mathf.Abs(a.position.z - at.z) < 0.05f)) why = "Springs go on an axle";
+                    else if (Own(bp, PartKind.Springs).Any(x => Mathf.Abs(x.position.z - at.z) < 0.3f)) why = "That axle has springs already";
+                    break;
+                default:
+                    int n = Own(bp, s.kind).Count();
+                    if (n >= (s.kind == PartKind.Tank ? 4 : 1)) why = $"It has {Plain(s.kind)} already";
+                    else if (!bp.parts.Any(p => p.IsTube && SitsOn(p, at))) why = "It bolts onto a beam";
+                    break;
+            }
+            return why == null;
+        }
+
+        static float ToSegment(Vector3 p, Vector3 a, Vector3 b, out Vector3 on)
+        {
+            Vector3 ab = b - a;
+            on = a + ab * Mathf.Clamp01(Vector3.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f));
+            return (p - on).magnitude;
+        }
+
+        /// <summary>A part whose foot is here rests on this beam.</summary>
+        static bool SitsOn(PartPlacement beam, Vector3 at) => ToSegment(at, beam.position, beam.end, out _) < beam.Diameter * 0.5f + 0.09f;
+
+        // ------------------------------------------------------------------ where you're pointing
+
+        static float Off(Ray r, Vector3 p) => Vector3.Dot(p - r.origin, r.direction) < 0f ? float.MaxValue : Vector3.Cross(r.direction, p - r.origin).magnitude;
+
+        /// <summary>The closest point of a beam to where you look, and how far off that is.</summary>
+        static float Along(Ray r, Vector3 a, Vector3 b, out Vector3 at)
+        {
+            at = a; float best = float.MaxValue;
+            int n = Mathf.Clamp(Mathf.CeilToInt((b - a).magnitude / 0.05f), 2, 80);
+            for (int i = 0; i <= n; i++) { Vector3 q = Vector3.Lerp(a, b, i / (float)n); float d = Off(r, q); if (d < best) { best = d; at = q; } }
+            return best;
+        }
+
+        static float Snap(float v, float step) => Mathf.Round(v / step) * step;
+
+        /// <summary>
+        /// The place this part would go for somebody looking along `look`. False if they aren't looking at anywhere for it;
+        /// true with a reason if they are but it won't go.
+        /// </summary>
+        public static bool Spot(Blueprint bp, string partId, Ray look, bool help, out Vector3 at, out string why)
+        {
+            at = default; why = null;
+            var s = PartCatalog.Get(partId);
+            if (!Goes(s)) return false;
+            float best = float.MaxValue;
+            if (s.kind == PartKind.Wheel)
+            {
+                foreach (var h in FreeHubs(bp)) { float d = Off(look, h + Vector3.up * 0.3f); if (d < 0.6f && d < best) { best = d; at = h; } }
+                if (best == float.MaxValue) return false;
+            }
+            else if (s.kind == PartKind.Springs)
+            {
+                foreach (var a in Own(bp, PartKind.Axle)) { float d = Along(look, a.position + new Vector3(-0.6f, 0.3f, 0f), a.position + new Vector3(0.6f, 0.3f, 0f), out _); if (d < 0.5f && d < best) { best = d; at = new Vector3(0f, 0f, a.position.z); } }
+                if (best == float.MaxValue) return false;
+            }
+            else
+            {
+                float lift = 0f;
+                foreach (var p in bp.parts)
+                {
+                    if (!p.IsTube) continue;
+                    float d = Along(look, p.position, p.end, out var q);
+                    if (d < 0.45f && d < best) { best = d; at = q; lift = p.Diameter * 0.5f; }
+                }
+                if (best == float.MaxValue) return false;
+                if (s.kind == PartKind.Axle)
+                {
+                    float z = Snap(at.z, 0.05f);
+                    foreach (var p in bp.parts) if (p.IsTube) foreach (float e in new[] { p.position.z, p.end.z }) if (Mathf.Abs(e - at.z) < 0.08f) z = e;
+                    at = new Vector3(0f, 0f, z);
+                }
+                else
+                {
+                    at.y += lift;
+                    if (Mathf.Abs(at.x) < 0.15f) at.x = 0f;   // the middle pulls
+                    at.z = Snap(at.z, 0.05f);
+                }
+            }
+            Fits(bp, partId, at, help, out why);
+            return true;
+        }
+
+        /// <summary>The bolted-on thing you're looking at, or null.</summary>
+        public static PartPlacement Pointed(Blueprint bp, Ray look)
+        {
+            PartPlacement best = null; float score = 1f;
+            foreach (var p in bp.parts)
+            {
+                if (PartIds.IsDolly(p.part)) continue;
+                float d;
+                if (p.IsTube) d = Along(look, p.position, p.end, out _) / 0.12f;
+                else
+                {
+                    var s = PartCatalog.Get(p.part);
+                    if (s == null || s.kind == PartKind.Driveshaft) continue;
+                    Vector3 c = p.position + (s.kind == PartKind.Wheel || s.kind == PartKind.Axle || s.kind == PartKind.Springs ? Vector3.up * 0.3f : s.massCenter);
+                    d = Off(look, c) / 0.28f;
+                }
+                if (d < score) { score = d; best = p; }
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ beams
+
+        /// <summary>The ends and middles of the beams there are, which new ones jump to.</summary>
+        public static IEnumerable<Vector3> Joints(Blueprint bp)
+        {
+            foreach (var p in bp.parts) if (p.IsTube) { yield return p.position; yield return p.end; yield return (p.position + p.end) * 0.5f; }
+        }
+
+        static Vector3 Keep(Vector3 p, float halfLong) => new Vector3(Mathf.Clamp(p.x, -HalfWide, HalfWide), Mathf.Clamp(p.y, 0.1f, TopY), Mathf.Clamp(p.z, -halfLong, halfLong));
+
+        /// <summary>
+        /// Where a beam would start or end for somebody looking along `look`: on a joint if one is near, else on a beam,
+        /// else in the air. With a start, the end is measured in whichever flat or upright plane you look at most squarely,
+        /// and turns in steps of 15 degrees.
+        /// </summary>
+        public static bool BeamPoint(Blueprint bp, Ray look, Vector3? start, float halfLong, out Vector3 at)
+        {
+            at = default;
+            float best = 0.13f; bool found = false;
+            foreach (var j in Joints(bp))
+            {
+                if (start.HasValue && Same(j, start.Value)) continue;
+                float d = Off(look, j);
+                if (d < best) { best = d; at = j; found = true; }
+            }
+            if (found) return true;
+            best = 0.08f;
+            foreach (var p in bp.parts)
+            {
+                if (!p.IsTube) continue;
+                if (start.HasValue && ToSegment(start.Value, p.position, p.end, out _) < 0.02f) continue;   // not back along the one it starts on
+                float d = Along(look, p.position, p.end, out var q);
+                if (d >= best) continue;
+                best = d; found = true;
+                float len = p.Length, t = Snap((q - p.position).magnitude, 0.05f);
+                at = Vector3.Lerp(p.position, p.end, t / Mathf.Max(len, 0.01f));
+            }
+            if (found) return true;
+            if (!start.HasValue)
+            {
+                // On the jig: a flat grid at rail height.
+                if (!OnPlane(look, Vector3.up * RailY, Vector3.up, out var flat)) return false;
+                if (Mathf.Abs(flat.x) > HalfWide + 0.2f || Mathf.Abs(flat.z) > halfLong + 0.2f) return false;
+                at = Keep(new Vector3(Snap(flat.x, Grid), RailY, Snap(flat.z, Grid)), halfLong);
+                return true;
+            }
+            Vector3 a = start.Value, dir = look.direction;
+            // A little in favour of flat: most of a frame is.
+            float fx = Mathf.Abs(dir.x), fy = Mathf.Abs(dir.y) * 1.5f, fz = Mathf.Abs(dir.z);
+            Vector3 n = fy >= fx && fy >= fz ? Vector3.up : fx >= fz ? Vector3.right : Vector3.forward;
+            if (!OnPlane(look, a, n, out var raw) || (raw - a).magnitude > MaxTube + 1.5f) return false;
+            Vector3 u = n == Vector3.right ? Vector3.forward : Vector3.right, v = n == Vector3.up ? Vector3.forward : Vector3.up;
+            float x = Vector3.Dot(raw - a, u), y = Vector3.Dot(raw - a, v), run = Mathf.Sqrt(x * x + y * y);
+            if (run < 0.05f) return false;
+            float ang = Snap(Mathf.Atan2(y, x) * Mathf.Rad2Deg, AngleStep) * Mathf.Deg2Rad;
+            run = Mathf.Clamp(Snap(run, 0.05f), MinTube, MaxTube);
+            at = Keep(a + (u * Mathf.Cos(ang) + v * Mathf.Sin(ang)) * run, halfLong);
+            return true;
+        }
+
+        static bool OnPlane(Ray r, Vector3 point, Vector3 normal, out Vector3 at)
+        {
+            float d = Vector3.Dot(r.direction, normal);
+            at = default;
+            if (Mathf.Abs(d) < 1e-3f) return false;
+            float t = Vector3.Dot(point - r.origin, normal) / d;
+            if (t <= 0f) return false;
+            at = r.origin + r.direction * t;
+            return true;
+        }
+
+        /// <summary>Why this beam can't go on, or null. (What it costs is up to whoever is holding it.)</summary>
+        public static string WhyNotBeam(Blueprint bp, Vector3 a, Vector3 b)
+        {
+            float len = (b - a).magnitude;
+            foreach (var p in new[] { a, b }) if (!(Mathf.Abs(p.x) < HalfWide + 0.01f && Mathf.Abs(p.z) < 3.3f && p.y > 0.05f && p.y < TopY + 0.01f)) return "That is off the stand";
+            if (len < MinTube - 0.001f) return "Too short";
+            if (len > MaxTube + 0.001f) return $"Too long: {MaxTube:0.0} m at most in one piece";
+            return bp.parts.Any(p => p.IsTube && (Same(p.position, a) && Same(p.end, b) || Same(p.position, b) && Same(p.end, a))) ? "There's one there already" : null;
+        }
+
+        /// <summary>What a beam weighs, and so costs, with its twin if it has one.</summary>
+        public static float BeamKg(Vector3 a, Vector3 b, float size, bool mirrored) => (b - a).magnitude * TubeSizes.KgPerMetre(size) * (mirrored && HasTwin(a, b) ? 2f : 1f);
+
+        // ------------------------------------------------------------------ taking apart
+
+        /// <summary>What has to come off first, or null.</summary>
+        public static string HeldBy(Blueprint bp, PartPlacement p)
+        {
+            var s = PartCatalog.Get(p.part);
+            if (s == null) return null;
+            if (s.kind == PartKind.Axle)
+                return Own(bp, PartKind.Wheel).Any(w => Mathf.Abs(w.position.z - p.position.z) < 0.1f) ? "Its wheels come off first"
+                     : Own(bp, PartKind.Springs).Any(x => Mathf.Abs(x.position.z - p.position.z) < 0.1f) ? "Its springs come off first" : null;
+            if (!p.IsTube) return null;
+            var rest = new Blueprint { parts = bp.parts.Where(x => !Same(x, p)).ToList() };
+            foreach (var a in Own(bp, PartKind.Axle)) if (BothSides(Rails(bp, a.position.z)) && !BothSides(Rails(rest, a.position.z))) return "An axle hangs on this one";
+            foreach (var x in rest.parts)
+            {
+                var xs = PartCatalog.Get(x.part);
+                if (xs == null || x.IsTube || !OnATube(xs.kind) || !SitsOn(p, x.position)) continue;
+                if (!rest.parts.Any(t => t.IsTube && SitsOn(t, x.position))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
+            }
+            return null;
+        }
+
+        /// <summary>Beams nothing hangs on: these are what shakes loose if they're only tacked.</summary>
+        public static bool Spare(Blueprint bp, PartPlacement p) => p.IsTube && !p.welded && HeldBy(bp, p) == null;
+
+        /// <summary>Beams and parts not fixed for good yet.</summary>
+        public static int Tacked(Blueprint bp) => bp.parts.Count(p => !p.welded && Counts(p));
+        static bool Counts(PartPlacement p) => !PartIds.IsDolly(p.part) && p.part != PartIds.Driveshaft;
+
+        // ------------------------------------------------------------------ doing it
+
+        /// <summary>
+        /// Keep a build sensible after any change: the dolly goes once its own wheels are all on (and comes back if they
+        /// come off), and a driveshaft runs from the engine whenever there is one. Returns what to say about it, if anything.
+        /// </summary>
+        public static string Tidy(Blueprint bp)
+        {
+            string say = null;
+            bool complete = VehicleFactory.OwnGearComplete(bp), dolly = VehicleFactory.HasDolly(bp);
+            if (complete && dolly) { bp.parts.RemoveAll(p => PartIds.IsDolly(p.part)); say = "Off the dolly: it stands on its own wheels now"; }
+            else if (!complete && !dolly) foreach (var p in Blueprints.Stand().parts) if (PartIds.IsDolly(p.part)) bp.parts.Add(p);
+            bool engine = Own(bp, PartKind.Engine).Any(), shaft = bp.parts.Any(p => p.part == PartIds.Driveshaft);
+            if (engine && !shaft) bp.parts.Add(new PartPlacement(PartIds.Driveshaft, Vector3.zero, 1f));
+            if (!engine && shaft) bp.parts.RemoveAll(p => p.part == PartIds.Driveshaft);
+            bp.displayName = engine && VehicleFactory.OwnGearComplete(bp) ? (string.IsNullOrEmpty(bp.displayName) || bp.displayName == "Build stand" ? "Buggy" : bp.displayName) : "Build stand";
+            return say;
+        }
+
+        /// <summary>Make the change. False, and nothing changed, if it can't be (somebody else got there first, say).</summary>
+        /// <param name="off">For taking off: the piece as it was, with its wear.</param>
+        public static bool Do(Blueprint bp, BuildOp op, out string why, out PartPlacement off)
+        {
+            why = null; off = null;
+            var p = op.part;
+            switch (op.kind)
+            {
+                case BuildOp.Kind.Add:
+                    if (!Fits(bp, p.part, p.position, op.help, out why)) return false;
+                    bp.parts.Add(new PartPlacement(p.part, p.position, p.condition));
+                    break;
+                case BuildOp.Kind.Beam:
+                {
+                    why = WhyNotBeam(bp, p.position, p.end);
+                    bool twin = op.mirrored && HasTwin(p.position, p.end);
+                    if (why == null && twin) why = WhyNotBeam(bp, Mirror(p.position), Mirror(p.end));
+                    if (why != null) return false;
+                    bp.parts.Add(new PartPlacement(PartIds.Tube, p.position, 1f) { end = p.end, size = p.size });
+                    if (twin) bp.parts.Add(new PartPlacement(PartIds.Tube, Mirror(p.position), 1f) { end = Mirror(p.end), size = p.size });
+                    break;
+                }
+                case BuildOp.Kind.TakeOff:
+                    off = bp.parts.Find(x => Same(x, p));
+                    if (off == null) { why = "It's gone already"; return false; }
+                    why = HeldBy(bp, off);
+                    if (why != null) return false;
+                    bp.parts.Remove(off);
+                    break;
+                case BuildOp.Kind.Weld:
+                    if (Tacked(bp) == 0) { why = "Nothing to weld"; return false; }
+                    foreach (var x in bp.parts) if (Counts(x)) x.welded = true;
+                    break;
+            }
+            Tidy(bp);
+            return true;
+        }
+    }
+}
