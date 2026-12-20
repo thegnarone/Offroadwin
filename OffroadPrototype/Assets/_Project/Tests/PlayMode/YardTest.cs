@@ -87,7 +87,7 @@ namespace Offroad.Tests
                 me.Teleport(At(808f, 0.1f, 505f), 0f);
                 cam.transform.SetPositionAndRotation(At(808f, 2f, 500f), Quaternion.identity);
                 input.ScriptMove = new Vector2(0f, 1f);
-                yield return Fixed(9f);
+                yield return Fixed(14f);
                 input.ScriptMove = Vector2.zero;
                 Debug.Log($"[Yard] walked from the gate to {me.transform.position}");
                 Assert.That(me.transform.position.z, Is.GreaterThan(534f), "you can walk in through the gate and the garage door");
@@ -96,7 +96,7 @@ namespace Offroad.Tests
                 me.Teleport(At(838.4f, 0.1f, 541.5f), 0f);
                 cam.transform.SetPositionAndRotation(At(838.4f, 2f, 537f), Quaternion.identity);
                 input.ScriptMove = new Vector2(0f, 1f);
-                yield return Fixed(2.5f);
+                yield return Fixed(4f);
                 input.ScriptMove = Vector2.zero;
                 Debug.Log($"[Yard] walked into the house: {me.transform.position}");
                 Assert.That(me.transform.position.z, Is.GreaterThan(547f)); Assert.That(me.transform.position.y, Is.GreaterThan(SandboxTown.Ground + 0.2f));
@@ -182,7 +182,7 @@ namespace Offroad.Tests
                 foreach (var l in LoosePart.All.ToList()) if (SandboxYard.SecondBay.Contains(new Vector2(l.Centre.x, l.Centre.z))) l.Vanish();
                 yield return null;
                 Assert.That(jobs.Finish(bay), Is.True);
-                yield return Fixed(2.5f);
+                yield return Fixed(4f);
                 Assert.That(GameObject.Find("Stand 2"), Is.Not.Null, "a second stand in the second bay");
                 yield return Shot("yard_20_mended", At(805f, 1.8f, 517f), At(817f, 2.6f, 534f));
                 yield return Shot("yard_21_mended_in", At(809.5f, 1.8f, 533.5f), At(810f, 1.9f, 545f));

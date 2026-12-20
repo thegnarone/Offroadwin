@@ -9,4 +9,4 @@ if not exist "%GAME%" (
 )
 start "" "%GAME%" -screen-fullscreen 0 -host -input keyboard -window screen1 -logFile "%~dp0Builds\Sandbox\host.log"
 timeout /t 2 /nobreak >nul
-start "" "%GAME%" -screen-fullscreen 0 -join 127.0.0.1 -input gamepad -window screen2 -logFile "%~dp0Builds\Sandbox\join.log"
+start "" "%GAME%" -screen-fullscreen 0 -join 127.0.0.1 -input gamepad -outfit 1 -window screen2 -logFile "%~dp0Builds\Sandbox\join.log"

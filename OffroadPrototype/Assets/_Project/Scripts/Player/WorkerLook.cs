@@ -6,26 +6,25 @@ using UnityEngine.Playables;
 namespace Offroad.Player
 {
     /// <summary>
-    /// The player as a real rigged person: the Quaternius base body (CC0) dressed in code as a mechanic in coloured
-    /// overalls, boots and a cap, animated with the Quaternius Universal Animation Library (CC0, same skeleton).
-    /// Files live in Resources/Worker. The clips are blended from how fast the root moves, so it needs nothing
-    /// from game code but <see cref="PlayerLook.action"/> and <see cref="PlayerLook.grounded"/>.
-    /// To change the body later: drop another humanoid FBX in Resources/Worker and point <see cref="BodyName"/> at it.
+    /// The player as a real rigged person: one of the Quaternius base bodies (CC0), reshaped to an everyday build and
+    /// dressed in code from an <see cref="Outfits.Outfit"/> (clothes, boots, hair, beard, cap), animated with the
+    /// Quaternius Universal Animation Library (CC0, same skeleton). Files live in Resources/Worker.
+    /// The clips are blended from how fast the root moves, so it needs nothing from game code but
+    /// <see cref="PlayerLook.action"/> and <see cref="PlayerLook.grounded"/>. Movement is kept calm on purpose:
+    /// a walk, not a jog, for normal speed, and a standing breath rather than the clip's full sway.
     /// </summary>
     public class WorkerLook : PlayerLook
     {
-        public static string BodyName = "Superhero_Male_FullBody";
-        public const float Height = 1.75f;
-
         // Loaded once and shared by every player.
-        static GameObject body;
+        static readonly Dictionary<string, GameObject> bodies = new Dictionary<string, GameObject>();
         static AnimationClip[] clips;
-        static Mesh splitMesh;
         static bool looked;
+        static int made;
 
         /// <summary>Debug: every clip name in the animation library.</summary>
         public static IEnumerable<string> ClipNames { get { Load(); foreach (var c in clips) yield return c.name; } }
 
+        public int Outfit { get; private set; }
         Animator animator;
         Transform rightHand;
         /// <summary>The hand that holds the tool.</summary>
@@ -40,7 +39,8 @@ namespace Offroad.Player
         float speed, carry, work, air;
 
         // Mixer inputs: what each one is, and the clip names to look for (first match wins).
-        enum Slot { Idle, Walk, Jog, Sprint, Air, Work, Count }
+        // Still is the idle clip held on one frame: mixed with the live idle it keeps a person breathing, not swaying.
+        enum Slot { Idle, Walk, Jog, Sprint, Air, Work, Still, Count }
         static readonly string[][] Wanted =
         {
             new[] { "Idle_Loop", "Idle" },
@@ -49,19 +49,26 @@ namespace Offroad.Player
             new[] { "Sprint_Loop" },
             new[] { "Jump_Loop", "Fall", "Jump" },
             new[] { "Fixing_Kneeling", "Crouch_Idle_Loop", "Interact" },
+            new[] { "Idle_Loop", "Idle" },
         };
         // How fast the clip itself walks (m/s), so feet don't slide when we speed it up or slow it down.
-        static readonly float[] Natural = { 0f, 1.4f, 3.4f, 6.2f, 0f, 0f };
+        static readonly float[] Natural = { 0f, 1.5f, 3.4f, 6.2f, 0f, 0f, 0f };
 
         static void Load()
         {
             if (looked) return;
             looked = true;
-            body = Resources.Load<GameObject>("Worker/" + BodyName);
             var all = Resources.LoadAll<AnimationClip>("Worker/UAL1_Standard");
             var list = new List<AnimationClip>();
             foreach (var c in all) if (c != null && !c.name.StartsWith("__preview__")) list.Add(c);
             clips = list.ToArray();
+        }
+
+        static GameObject Body(bool female)
+        {
+            string name = female ? "Superhero_Female_FullBody" : "Superhero_Male_FullBody";
+            if (!bodies.TryGetValue(name, out var b)) bodies[name] = b = Resources.Load<GameObject>("Worker/" + name);
+            return b;
         }
 
         /// <summary>Clip name without the "Armature|" the FBX puts in front.</summary>
@@ -78,146 +85,170 @@ namespace Offroad.Player
             return null;
         }
 
-        /// <summary>Make a worker under `parent`, or null if the model files aren't there (then use the mannequin).</summary>
-        public static new WorkerLook Build(Transform parent, Color overalls)
+        /// <summary>Make outfit number `outfit` under `parent`, or null if the model files aren't there (then use the mannequin).</summary>
+        public static WorkerLook Build(Transform parent, int outfit)
         {
             Load();
+            var o = Outfits.Get(outfit);
+            var body = Body(o.female);
             if (body == null || clips.Length == 0) return null;
             var go = Instantiate(body, parent, false);
-            go.name = "Worker";
+            go.name = "Worker " + o.name;
             go.transform.localPosition = Vector3.zero;
             go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);   // the model faces -Z; the player faces +Z
             var anim = go.GetComponentInChildren<Animator>();
             if (anim == null || anim.avatar == null || !anim.avatar.isHuman) { Destroy(go); return null; }
 
             var w = go.AddComponent<WorkerLook>();
+            w.Outfit = outfit;
             w.animator = anim;
             anim.applyRootMotion = false;
             anim.runtimeAnimatorController = null;
             anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
-            w.Dress(overalls);
-            w.FitHeight();
-                        w.StartAnimation();
+            w.FitHeight(o.height);
+            w.Dress(o);
+            w.StartAnimation();
             return w;
         }
 
-        void FitHeight()
+        void FitHeight(float height)
         {
-            var r = GetComponentInChildren<SkinnedMeshRenderer>();
+            SkinnedMeshRenderer r = null;
+            foreach (var s in GetComponentsInChildren<SkinnedMeshRenderer>()) if (r == null || s.sharedMesh.vertexCount > r.sharedMesh.vertexCount) r = s;
             if (r == null) return;
             float h = r.sharedMesh.bounds.size.y * r.transform.lossyScale.y / Mathf.Max(transform.lossyScale.y, 0.0001f);
             // The mesh's own bounds are in the renderer's space; fall back to the world box if that looks wrong.
             if (h < 0.5f || h > 4f) h = r.bounds.size.y / Mathf.Max(transform.lossyScale.y, 0.0001f);
-            if (h > 0.5f && h < 4f) transform.localScale *= Height / h;
+            if (h > 0.5f && h < 4f) transform.localScale *= height / h;
         }
 
         // ------------------------------------------------------------------ clothes
 
-        void Dress(Color overalls)
+        void Dress(Outfits.Outfit o)
         {
-            var skinTex = Resources.Load<Texture2D>("Worker/T_Superhero_Male_Ligh");
-            var skinNormal = Resources.Load<Texture2D>("Worker/T_Superhero_Male_Normal");
-            var skin = Mat("Worker skin", Color.white, 0.35f, skinTex, skinNormal, 1f);
-            var suit = Mat("Worker overalls", overalls, 0.18f, null, null, 0f);
-            var boots = Mat("Worker boots", new Color(0.13f, 0.1f, 0.08f), 0.3f, null, null, 0f);
-            var eye = Mat("Worker eyes", Color.white, 0.8f, Resources.Load<Texture2D>("Worker/T_Eye_Brown"), null, 0f);
+            string skinName = o.female ? (o.darkSkin ? "T_Superhero_Female_Dark_BaseColor" : "T_Superhero_Female_Light_BaseColor")
+                                       : (o.darkSkin ? "T_Superhero_Male_Dark" : "T_Superhero_Male_Ligh");
+            var skinTex = Resources.Load<Texture2D>("Worker/" + skinName);
+            var skinNormal = Resources.Load<Texture2D>("Worker/" + (o.female ? "T_Superhero_Female_Normal" : "T_Superhero_Male_Normal"));
+            var skin = Mat("Worker skin", Color.white, 0.3f, skinTex, skinNormal, 0.6f, 1f);
+            // Worn, washed-out cloth: a little grey and dust mixed into every colour.
+            Color Worn(Color c) => Color.Lerp(c, new Color(0.47f, 0.44f, 0.39f), 0.18f);
+            var top = Mat("Worker top", o.topPattern == Outfits.Pattern.Check ? Color.white : Worn(o.top), 0.12f,
+                BodyShaper.Cloth(o.topPattern, Worn(o.top), Worn(o.check)), null, 0f, 14f);
+            var bottom = o.coveralls ? top : Mat("Worker trousers", Worn(o.bottom), 0.12f, BodyShaper.Cloth(o.bottomPattern, o.bottom, o.bottom), null, 0f, 14f);
+            var boots = Mat("Worker boots", o.boots, 0.28f, null, null, 0f, 1f);
+            var eye = Mat("Worker eyes", Color.white, 0.8f, Resources.Load<Texture2D>("Worker/T_Eye_Brown"), null, 0f, 1f);
+            var hair = Mat("Worker hair", o.hairColour, 0.25f, null, Resources.Load<Texture2D>("Worker/Hair/T_Hair_1_Normal"), 1f, 1f);
+            var capMat = Mat("Worker cap", Worn(o.cap ? o.capColour : o.top), 0.1f, BodyShaper.Cloth(Outfits.Pattern.Canvas, o.capColour, o.capColour), null, 0f, 10f);
+            string shapeKey = null;
 
             foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>())
             {
                 string n = r.name.ToLowerInvariant();
                 if (n.Contains("eye") && !n.Contains("brow")) { r.sharedMaterial = eye; continue; }
-                if (n.Contains("brow") || n.Contains("lash") || n.Contains("hair")) { r.sharedMaterial = Mat("Worker brows", new Color(0.12f, 0.09f, 0.07f), 0.2f, null, null, 0f); continue; }
-                var split = Split(r);
-                if (split != null)
+                if (n.Contains("brow") || n.Contains("lash") || n.Contains("hair")) { r.sharedMaterial = hair; continue; }
+                shapeKey = BodyShaper.Key(r, o);
+                var shaped = BodyShaper.Make(r, animator, o);
+                if (shaped != null)
                 {
-                    r.sharedMesh = split;
-                    r.sharedMaterials = new[] { suit, skin, boots };
+                    r.sharedMesh = shaped;
+                    r.sharedMaterials = new[] { top, skin, boots, bottom, capMat };
                 }
-                else r.sharedMaterial = suit;
+                else r.sharedMaterial = top;
             }
 
-            // A work cap, so the head reads at a distance and the look stays neutral.
+            Attach(o.female ? "Eyebrows_Female" : "Eyebrows_Regular", hair);
+            switch (o.hair)
+            {
+                case Outfits.Hair.Buzzed: Attach("Hair_Buzzed", hair); break;
+                case Outfits.Hair.BuzzedFemale: Attach("Hair_BuzzedFemale", hair); break;
+                case Outfits.Hair.Parted: Attach("Hair_SimpleParted", hair); break;
+                case Outfits.Hair.Long: Attach("Hair_Long", hair); break;
+                case Outfits.Hair.Buns: Attach("Hair_Buns", hair); break;
+            }
+            if (o.beard) Attach("Hair_Beard", hair);
+
+            if (o.cap && shapeKey != null && BodyShaper.Peaks.TryGetValue(shapeKey, out var peak)) Peak(peak, capMat);
+        }
+
+        /// <summary>The cap's peak: a curved half-oval out over the brow, on the head bone (the cap itself is part of the body mesh).</summary>
+        void Peak((Vector3 at, Vector3 forward, Vector3 up, float width) p, Material m)
+        {
             var head = animator.GetBoneTransform(HumanBodyBones.Head);
-            if (head != null)
+            if (head == null) return;
+            float k = p.width / 0.19f;   // metres to the bone's own units
+            Vector3 f = p.forward, u = p.up, s = Vector3.Cross(u, f);
+            const int N = 14;
+            var vs = new List<Vector3>();
+            var tris = new List<int>();
+            for (int face = 0; face < 2; face++)
             {
-                var cap = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Destroy(cap.GetComponent<Collider>());
-                cap.name = "Cap";
-                cap.transform.SetParent(head, false);
-                capFor = cap.transform;
-                cap.GetComponent<Renderer>().sharedMaterial = suit;
-                var brim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                Destroy(brim.GetComponent<Collider>());
-                brim.name = "Brim";
-                brim.transform.SetParent(cap.transform, false);
-                brim.transform.localPosition = new Vector3(0f, -0.12f, 0.42f);
-                brim.transform.localScale = new Vector3(0.85f, 0.02f, 0.7f);
-                brim.GetComponent<Renderer>().sharedMaterial = suit;
-            }
-        }
-
-        Transform capFor;
-
-        /// <summary>Place the cap on the head once the model is scaled (head size from the head bone to the top of the mesh).</summary>
-        void FitCap()
-        {
-            if (capFor == null) return;
-            var head = capFor.parent;
-            // Cap sizes are in metres; undo the head bone's own world scale.
-            float s = Mathf.Max(head.lossyScale.x, 0.0001f);
-            capFor.localScale = Vector3.one * (0.215f * (transform.parent != null ? transform.parent.lossyScale.y : 1f) / s);
-            float world = transform.parent != null ? transform.parent.lossyScale.y : 1f;   // metres in the player's own scale
-            capFor.position = head.position + transform.up * 0.15f * world - transform.forward * 0.015f * world;   // -forward is the face side
-            capFor.rotation = transform.rotation * Quaternion.Euler(4f, 180f, 0f);   // brim over the face
-            var sc = capFor.localScale; sc.y *= 0.62f; capFor.localScale = sc;
-            capFor = null;
-        }
-
-        /// <summary>Copy the body mesh into three parts by which bone moves each triangle: clothes, bare skin (head and hands), boots.</summary>
-        Mesh Split(SkinnedMeshRenderer r)
-        {
-            if (splitMesh != null) return splitMesh;
-            var src = r.sharedMesh;
-            if (src == null || !src.isReadable || src.subMeshCount < 1) return null;
-            var bones = r.bones;
-            var kind = new int[bones.Length];   // 0 clothes, 1 skin, 2 boots
-            void Mark(HumanBodyBones hb, int k)
-            {
-                var t = animator.GetBoneTransform(hb);
-                if (t == null) return;
-                for (int i = 0; i < bones.Length; i++)
-                    if (bones[i] != null && (bones[i] == t || bones[i].IsChildOf(t))) kind[i] = k;
-            }
-            Mark(HumanBodyBones.Neck, 1);
-            Mark(HumanBodyBones.Head, 1);
-            Mark(HumanBodyBones.LeftHand, 1);
-            Mark(HumanBodyBones.RightHand, 1);
-            Mark(HumanBodyBones.LeftFoot, 2);
-            Mark(HumanBodyBones.RightFoot, 2);
-
-            var weights = src.boneWeights;
-            if (weights == null || weights.Length != src.vertexCount) return null;
-            var lower = new List<int>[] { new List<int>(), new List<int>(), new List<int>() };
-            int VertexKind(int v) => kind[weights[v].boneIndex0];
-            for (int sm = 0; sm < src.subMeshCount; sm++)
-            {
-                var tris = src.GetTriangles(sm);
-                for (int i = 0; i < tris.Length; i += 3)
+                Vector3 down = -u * (face * 0.005f * k);
+                for (int i = 0; i <= N; i++)
                 {
-                    int a = VertexKind(tris[i]), b = VertexKind(tris[i + 1]), c = VertexKind(tris[i + 2]);
-                    int k = a == b || a == c ? a : b == c ? b : 0;
-                    lower[k].Add(tris[i]); lower[k].Add(tris[i + 1]); lower[k].Add(tris[i + 2]);
+                    float a = Mathf.PI * (i / (float)N - 0.5f), sn = Mathf.Sin(a), cs = Mathf.Cos(a);
+                    vs.Add(p.at + down + s * (sn * p.width * 0.47f) - f * (0.012f * k * cs) - u * (0.004f * k));
+                    vs.Add(p.at + down + s * (sn * p.width * 0.5f) + f * (0.072f * k * cs) - u * (0.018f * k * cs));
+                }
+                int b = face * (N + 1) * 2;
+                for (int i = 0; i < N; i++)
+                {
+                    int a0 = b + i * 2, a1 = a0 + 1, b0 = a0 + 2, b1 = a0 + 3;
+                    if (face == 0) tris.AddRange(new[] { a0, b0, a1, a1, b0, b1 });
+                    else tris.AddRange(new[] { a0, a1, b0, a1, b1, b0 });
                 }
             }
-            var m = Instantiate(src);
-            m.name = src.name + " (dressed)";
-            m.subMeshCount = 3;
-            for (int k = 0; k < 3; k++) m.SetTriangles(lower[k], k);
-            splitMesh = m;
-            return m;
+            var mesh = new Mesh { name = "Cap peak" };
+            mesh.SetVertices(vs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            var go = new GameObject("Cap peak");
+            go.transform.SetParent(head, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
         }
 
-        static Material Mat(string name, Color c, float smooth, Texture2D albedo, Texture2D normal, float bump)
+        /// <summary>
+        /// Put on a hair piece. The pieces are skinned to their own copy of the skeleton, so each one's bones are
+        /// swapped for the body's bones of the same name; a piece that can't be matched is hung on the head.
+        /// </summary>
+        void Attach(string file, Material m)
+        {
+            var prefab = Resources.Load<GameObject>("Worker/Hair/" + file);
+            if (prefab == null) return;
+            var byName = new Dictionary<string, Transform>();
+            foreach (var t in GetComponentsInChildren<Transform>()) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+            var go = Instantiate(prefab, transform, false);
+            go.name = file;
+            var head = animator.GetBoneTransform(HumanBodyBones.Head);
+            foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var bones = r.bones;
+                bool all = bones.Length > 0;
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (bones[i] != null && byName.TryGetValue(bones[i].name, out var mine)) bones[i] = mine;
+                    else all = false;
+                }
+                if (all)
+                {
+                    r.bones = bones;
+                    if (r.rootBone != null && byName.TryGetValue(r.rootBone.name, out var root)) r.rootBone = root;
+                    r.transform.SetParent(transform, false);
+                }
+                else if (head != null) r.transform.SetParent(head, true);
+                r.sharedMaterial = m;
+            }
+            foreach (var r in go.GetComponentsInChildren<MeshRenderer>())
+            {
+                r.sharedMaterial = m;
+                if (head != null) r.transform.SetParent(head, true);
+            }
+            Destroy(go);
+        }
+
+        static Material Mat(string name, Color c, float smooth, Texture2D albedo, Texture2D normal, float bump, float tile)
         {
             var template = Resources.Load<Material>("Surfaces/WornLit");
             Material m;
@@ -231,7 +262,7 @@ namespace Offroad.Player
                 m.SetFloat("_SmoothnessRemapMin", smooth);
                 m.SetFloat("_SmoothnessRemapMax", smooth);
                 m.SetTexture("_BaseColorMap", albedo);
-                m.SetTextureScale("_BaseColorMap", Vector2.one);
+                m.SetTextureScale("_BaseColorMap", Vector2.one * tile);
                 m.SetTexture("_NormalMap", normal);
                 m.SetFloat("_NormalScale", bump);
             }
@@ -268,6 +299,11 @@ namespace Offroad.Player
                 graph.Connect(slots[i], 0, mixer, i);
                 naturalSpeed[i] = Natural[i];
             }
+            // Each person breathes on their own beat, so a crew standing about doesn't move as one.
+            var idleSlot = slots[(int)Slot.Idle];
+            if (idleSlot.IsValid()) idleSlot.SetTime((++made * 0.37f % 1f) * idleSlot.GetAnimationClip().length);
+            var still = slots[(int)Slot.Still];
+            if (still.IsValid()) { still.SetTime(0.0); still.SetSpeed(0.0); }
             mixer.SetInputWeight(0, 1f);
             // Carrying: the arms (only) take the arms-forward pose from the driving clip, over whatever the legs are doing.
             layers = AnimationLayerMixerPlayable.Create(graph, 2);
@@ -295,6 +331,9 @@ namespace Offroad.Player
             if (graph.IsValid()) graph.Destroy();
         }
 
+        /// <summary>How much of the clip's own idle sway is kept (the rest is held still).</summary>
+        public static float IdleSway = 0.4f;
+
         void Update()
         {
             if (!graph.IsValid()) return;
@@ -305,31 +344,28 @@ namespace Offroad.Player
             lastPos = p;
             float flat = new Vector2(v.x, v.z).magnitude;
             if (flat > 20f) flat = 0f;   // teleported
-            speed = Mathf.Lerp(speed, flat, 1f - Mathf.Exp(-10f * dt));
+            // Eased, so a change of gait takes a step or two rather than snapping.
+            speed = Mathf.Lerp(speed, flat, 1f - Mathf.Exp(-5f * dt));
 
-            carry = Mathf.MoveTowards(carry, action == Action.Carry ? 1f : 0f, dt * 4f);
-            work = Mathf.MoveTowards(work, action == Action.Work && speed < 0.5f ? 1f : 0f, dt * 3f);
-            air = Mathf.MoveTowards(air, grounded ? 0f : 1f, dt * 6f);
+            carry = Mathf.MoveTowards(carry, action == Action.Carry ? 1f : 0f, dt * 3f);
+            work = Mathf.MoveTowards(work, action == Action.Work && speed < 0.5f ? 1f : 0f, dt * 2.5f);
+            air = Mathf.MoveTowards(air, grounded ? 0f : 1f, dt * 5f);
 
-            // Ground movement: idle -> walk -> jog -> sprint by speed.
+            // Ground movement: stand, walk (up to a brisk 2.7 m/s), jog, and a real sprint only at the very top.
             float idle, walk = 0f, jog = 0f, sprint = 0f;
-            if (speed < 1.4f) { walk = Mathf.Clamp01(speed / 1.0f); idle = 1f - walk; }
-            else if (speed < 4.5f) { float t = Mathf.InverseLerp(2.2f, 4.0f, speed); jog = t; walk = 1f - t; idle = 0f; }
-            else { float t = Mathf.InverseLerp(5.2f, 7.5f, speed); sprint = t; jog = 1f - t; idle = 0f; }
+            if (speed < 1.2f) { walk = Mathf.Clamp01(speed / 0.9f); idle = 1f - walk; }
+            else if (speed < 5.5f) { float t = Mathf.InverseLerp(2.7f, 3.6f, speed); jog = t; walk = 1f - t; idle = 0f; }
+            else { float t = Mathf.InverseLerp(6.0f, 7.5f, speed); sprint = t; jog = 1f - t; idle = 0f; }
             float ground = (1f - air) * (1f - work);
-            float[] wts = { idle * ground, walk * ground, jog * ground, sprint * ground, air, work * (1f - air) };
+            float[] wts = { idle * ground * IdleSway, walk * ground, jog * ground, sprint * ground, air, work * (1f - air), idle * ground * (1f - IdleSway) };
             for (int i = 0; i < wts.Length; i++)
             {
                 if (!slots[i].IsValid()) continue;
                 mixer.SetInputWeight(i, wts[i]);
-                if (naturalSpeed[i] > 0f) slots[i].SetSpeed(Mathf.Clamp(speed / naturalSpeed[i], 0.6f, 1.6f));
+                if (naturalSpeed[i] > 0f) slots[i].SetSpeed(Mathf.Clamp(speed / naturalSpeed[i], 0.6f, 1.8f));
             }
             if (layers.GetInputCount() > 1 && layers.GetInput(1).IsValid()) layers.SetInputWeight(1, carry * (1f - work));
         }
 
-        void LateUpdate()
-        {
-            FitCap();
-        }
     }
 }

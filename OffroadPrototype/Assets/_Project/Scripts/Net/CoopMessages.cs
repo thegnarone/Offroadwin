@@ -51,6 +51,8 @@ namespace Offroad.Net
         /// <summary>What they are doing on foot (PlayerLook.Action: carrying, working).</summary>
         public byte Action;
         public bool Grounded;
+        /// <summary>Who they look like (Outfits number).</summary>
+        public byte Outfit;
     }
 
     /// <summary>"May I drive this truck?" or "I got out".</summary>

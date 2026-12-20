@@ -33,7 +33,6 @@ namespace Offroad.Net
             p.Id = id;
             p.look = new GameObject("Look");
             p.look.transform.SetParent(go.transform, false);
-            p.person = Offroad.Player.PlayerLook.Build(p.look.transform, ColourOf(id));
             return p;
         }
 
@@ -57,6 +56,7 @@ namespace Offroad.Net
         }
 
         bool placed;
+        int outfit = -1;
 
         public void Receive(in PlayerStateMsg msg, PickupTruck driving)
         {
@@ -65,6 +65,13 @@ namespace Offroad.Net
             target = msg.Position;
             targetYaw = msg.Yaw;
             if (!placed || !OnFoot) { transform.SetPositionAndRotation(target, Quaternion.Euler(0f, targetYaw, 0f)); placed = true; }
+            if (person == null || outfit != msg.Outfit)
+            {
+                // Built on the first update, and again if they pick someone else.
+                if (person != null) Destroy(person.gameObject);
+                outfit = msg.Outfit;
+                person = Offroad.Player.PlayerLook.Build(look.transform, outfit);
+            }
             look.SetActive(OnFoot);
             if (person != null) { person.action = (Offroad.Player.PlayerLook.Action)msg.Action; person.grounded = msg.Grounded; }
         }

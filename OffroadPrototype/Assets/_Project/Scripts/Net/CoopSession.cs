@@ -672,6 +672,7 @@ namespace Offroad.Net
                     Yaw = where.eulerAngles.y,
                     Action = (byte)(onFoot && sw.player.Look != null ? sw.player.Look.action : 0),
                     Grounded = !onFoot || sw.player.Look == null || sw.player.Look.grounded,
+                    Outfit = (byte)Offroad.Player.Outfits.Mine,
                 }, Channel.Unreliable);
             }
 

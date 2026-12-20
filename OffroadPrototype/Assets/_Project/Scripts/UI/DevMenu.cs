@@ -49,7 +49,7 @@ namespace Offroad.UI
             public List<float> values = new List<float>();
         }
 
-        static readonly string[] Tabs = { "Places", "Co-op", "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
+        static readonly string[] Tabs = { "Places", "You", "Co-op", "Tyres", "Truck", "Engine", "Suspension", "Soils", "World" };
         readonly List<Tweak> tweaks = new List<Tweak>();
         int tab;
         int padPick;
@@ -205,8 +205,8 @@ namespace Offroad.UI
             var who = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.player : null;
             if (who != null)
             {
-                Add("World", "foot.walk", "Walk speed (m/s)", 1f, 10f, "0.0", () => who.walkSpeed, v => who.walkSpeed = v);
-                Add("World", "foot.run", "Run speed (m/s)", 2f, 20f, "0.0", () => who.sprintSpeed, v => who.sprintSpeed = v);
+                Add("World", "foot.walk2", "Walk speed (m/s)", 1f, 10f, "0.0", () => who.walkSpeed, v => who.walkSpeed = v);
+                Add("World", "foot.run2", "Run speed (m/s)", 2f, 20f, "0.0", () => who.sprintSpeed, v => who.sprintSpeed = v);
                 Add("World", "foot.jump", "Jump height (m)", 0.2f, 4f, "0.0", () => who.jumpHeight, v => who.jumpHeight = v);
                 Add("World", "foot.reach", "Get-in distance (m)", 0.5f, 5f, "0.0", () => VehicleSwitcher.Instance.reach, v => VehicleSwitcher.Instance.reach = v);
             }
@@ -287,6 +287,7 @@ namespace Offroad.UI
             scroll = GUILayout.BeginScrollView(scroll);
 
             if (Tabs[tab] == "Places") PlacesTab();
+            if (Tabs[tab] == "You") YouTab();
             if (Tabs[tab] == "Co-op") CoopTab();
             if (Tabs[tab] == "Tyres") TyreInfo();
             if (Tabs[tab] == "Soils") SoilsHeader();
@@ -351,6 +352,15 @@ namespace Offroad.UI
             soilsShowAll = GUILayout.Toggle(soilsShowAll, " show every soil", GUILayout.Width(130));
             GUILayout.EndHorizontal();
             GUILayout.Space(4);
+        }
+
+        void YouTab()
+        {
+            var o = Outfits.Get(Outfits.Mine);
+            GUILayout.Label($"You are {o.name}: {o.blurb}", small);
+            GUILayout.Space(6f);
+            if (GUILayout.Button("Pick someone else", GUILayout.Width(220f), GUILayout.Height(34f))) { Open = false; CharacterPicker.Open(); }
+            GUILayout.Label("Works on foot. In co-op the others see who you pick.", small);
         }
 
         void PlacesTab()

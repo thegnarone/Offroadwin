@@ -16,12 +16,12 @@ namespace Offroad.Player
         /// <summary>Set false while in the air.</summary>
         public bool grounded = true;
 
-        /// <summary>Make the current player look under `parent` (feet at its origin, facing +Z), in this overall colour.</summary>
-        public static PlayerLook Build(Transform parent, Color overalls)
+        /// <summary>Make person number `outfit` (see <see cref="Outfits"/>) under `parent`, feet at its origin, facing +Z.</summary>
+        public static PlayerLook Build(Transform parent, int outfit)
         {
-            var worker = WorkerLook.Build(parent, overalls);
+            var worker = WorkerLook.Build(parent, outfit);
             if (worker != null) return worker;
-            return Mannequin.Build(parent, overalls);
+            return Mannequin.Build(parent, Outfits.Get(outfit).top);
         }
     }
 }
