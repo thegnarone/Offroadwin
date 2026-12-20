@@ -186,6 +186,8 @@ namespace Offroad.Tests
                 yield return ScrapBuildShot.Take(cam, "live_5_welder");
                 yield return Hold(4.6f);
                 Assert.That(BuildRules.Tacked(Bp), Is.EqualTo(0), "welded");
+                yield return Fixed(0.6f);
+                Assert.That(Offroad.UI.FirstSteps.Instance.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Fuel), "next on the to-do list");
 
                 // ---- cutting a weld wastes half ----
                 MaterialStock.Add(MatKind.Steel, 10f);

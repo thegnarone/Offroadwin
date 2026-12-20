@@ -163,7 +163,7 @@ namespace Offroad.Tests
                 Assert.That(PartsBin.Count(PartIds.MicroWheel), Is.EqualTo(wheels));
                 Assert.That(Hotbar.Has(Tool.Axe), Is.True); Assert.That(Hotbar.Has(Tool.Shovel), Is.False);
                 Assert.That(Offroad.Yard.YardJobs.Done, Is.EqualTo(Offroad.Yard.YardJobs.Job.Grinder | Offroad.Yard.YardJobs.Job.Roof), "the yard is as mended as you left it");
-                Assert.That(Grinder.Seized, Is.False); Assert.That(GameObject.Find("Yard: roof mended"), Is.Not.Null);
+                Assert.That(Grinder.Old, Is.False); Assert.That(GameObject.Find("Yard: roof mended"), Is.Not.Null);
                 Assert.That(ToolPickup.All.Any(t => t.tool == Tool.Axe), Is.False); Assert.That(ToolPickup.All.Any(t => t.tool == Tool.Shovel), Is.True);
                 Assert.That(Workbench.BestTool, Is.EqualTo(HandTool.Ratchet));
                 Assert.That(ScrapPiles.HeightAt(hole), Is.EqualTo(holeY).Within(0.01f), "the hole");

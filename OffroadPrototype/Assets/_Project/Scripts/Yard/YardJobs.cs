@@ -39,8 +39,8 @@ namespace Offroad.Yard
         const float G = SandboxLayout.Base;
         public static readonly Plan[] Plans =
         {
-            new Plan { job = Job.Grinder, name = "Free up the grinder", gives = "it gets far more out of junk than you can by hand", seconds = 5f,
-                       cost = new[] { (MatKind.Steel, 20f) }, at = SandboxYard.GrinderAt + new Vector3(0f, 1.1f, -0.7f), board = Vector3.zero },
+            new Plan { job = Job.Grinder, name = "Fix up the old grinder", gives = "nearly three times as quick, and half as much again out of everything", seconds = 5f,
+                       cost = new[] { (MatKind.Steel, 40f) }, at = SandboxYard.GrinderAt + new Vector3(0f, 1.1f, -0.7f), board = Vector3.zero },
             new Plan { job = Job.Roof, name = "Mend the roof and the wiring", gives = "dry, and you can see what you're doing", seconds = 6f,
                        cost = new[] { (MatKind.Steel, 60f), (MatKind.Timber, 25f) }, at = new Vector3(812.2f, G + 1.35f, 533.2f), board = new Vector3(812.2f, G, 533.2f), yaw = 0f },
             new Plan { job = Job.SecondBay, after = Job.Roof, name = "Put up a second bay", gives = "a second build stand, so two things can be on the go", seconds = 9f,
@@ -57,15 +57,15 @@ namespace Offroad.Yard
         {
             YardSpots.SetUp();
             Done = Job.None;
-            Grinder.Seized = SandboxTown.AtYard;
+            Grinder.Old = SandboxTown.AtYard;
             if (Instance != null) Destroy(Instance.gameObject);
             Instance = null;
-            if (!SandboxTown.AtYard || GameObject.Find("Junkyard") == null) { Grinder.Seized = false; return; }
+            if (!SandboxTown.AtYard || GameObject.Find("Junkyard") == null) { Grinder.Old = false; return; }
             Instance = new GameObject("Yard jobs").AddComponent<YardJobs>();
             Instance.SetUp();
         }
 
-        void OnDestroy() { if (Instance == this) { Instance = null; Grinder.Seized = false; } }
+        void OnDestroy() { if (Instance == this) { Instance = null; Grinder.Old = false; } }
 
         void SetUp()
         {
@@ -134,7 +134,7 @@ namespace Offroad.Yard
             Set(Done | p.job);
             Sfx.At("clunk", p.at, 1f, 0.8f, 6f);
             JoinFx.Sparks(p.at, Vector3.up, 24);
-            Notice.Show(p.job == Job.Grinder ? "It groans, coughs out a dead bird's nest, and turns" : p.job == Job.Roof ? "No more sky in the garage. And the lights stay on" : p.job == Job.Hoist ? "It lifts. The chain only slips a bit" : "Two bays. Getting to look like a business");
+            Notice.Show(p.job == Job.Grinder ? "It groans, coughs out a dead bird's nest, and runs like new. Well, newer" : p.job == Job.Roof ? "No more sky in the garage. And the lights stay on" : p.job == Job.Hoist ? "It lifts. The chain only slips a bit" : "Two bays. Getting to look like a business");
             Saving.SaveGame.Soon();
             Finished?.Invoke(p.job);
             return true;
@@ -149,7 +149,7 @@ namespace Offroad.Yard
 
         void Show()
         {
-            Grinder.Seized = !Has(Job.Grinder);
+            Grinder.Old = !Has(Job.Grinder);
             foreach (var kv in boards) if (kv.Value != null) kv.Value.SetActive(!Has(kv.Key) && (kv.Key != Job.Hoist || Has(Job.Roof)));
             Built(Job.Roof, SandboxYard.RoofMended);
             Built(Job.SecondBay, SandboxYard.SecondBayUp);

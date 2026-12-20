@@ -32,6 +32,9 @@ namespace Offroad.Salvage
         float lift;
         /// <summary>The cart you have by the handles, and the one you'd put this on if you let go now.</summary>
         Offroad.Crafting.Handcart pushing, aimCart;
+        bool aimGrinder;
+        /// <summary>Holding something up to the grinder: E throws it in.</summary>
+        public bool AtGrinder => aimGrinder && Carrying != null;
         static bool Closed => GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen;
         float MaxLift() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return m > 80f ? 0.7f : 0.9f; }
         // What you're looking at: a wreck point, or a loose part.
@@ -68,7 +71,7 @@ namespace Offroad.Salvage
             NoteBuild(Closed ? null : me);
             if (me == null || Closed)
             {
-                aimCart = null;
+                aimCart = null; aimGrinder = false;
                 if (Carrying != null) PutDown();
                 if (Beaming) PutBeamAway(); else HideBuildGhosts();
                 snapped = false; offPart = null; turning = 0f;
@@ -243,9 +246,16 @@ namespace Offroad.Salvage
         /// <summary>The cart you look at while carrying something, if it's close enough to lift it onto.</summary>
         void AimCart(OnFootPlayer me)
         {
-            aimCart = null;
+            aimCart = null; aimGrinder = false;
             var cam = Camera.main;
             if (cam == null || Carrying == null || pushing != null) return;
+            var gr = Grinder.Instance;
+            if (gr != null && Grinder.Takes(Carrying) && Vector3.Distance(gr.Hopper, me.transform.position + Vector3.up * 0.7f) < 2.5f + Carrying.Size * 0.5f)
+            {
+                Vector3 to = gr.Hopper - cam.transform.position;
+                aimGrinder = Vector3.Dot(to, cam.transform.forward) > 0f && Vector3.Cross(cam.transform.forward, to).magnitude < 1.1f;
+                if (aimGrinder) return;
+            }
             float best = 0.95f;
             foreach (var c in Offroad.Crafting.Handcart.All)
             {
@@ -262,6 +272,7 @@ namespace Offroad.Salvage
         void LoadOrPutDown()
         {
             var lp = Carrying; var cart = aimCart;
+            if (AtGrinder) { HasSpot = false; PutDown(); Grinder.Instance.ThrowIn(lp); return; }
             if (cart == null || lp == null) { PutDown(); return; }
             string no = cart.WhyNot(lp);
             if (no != null) { Notice.Show(no); if (!grabbed) return; }
@@ -338,6 +349,7 @@ namespace Offroad.Salvage
             if (job == null && Carrying == null) job = ToolText(out bar);
             if (job != null) { text = job; if (aimThing != null && aimThing.kind == Offroad.Wilderness.WildKind.Rock && cam != null) Dot(cam, aimThing.pos); }
             else if (pushing != null && Carrying != null) text = $"Handcart: {pushing.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg\n{Use}  let go" + (LoosePart.InDropZone(pushing.transform.position) && pushing.Cargo.Count > 0 ? " and it unloads here" : "");
+            else if (AtGrinder) text = $"{Carrying.Spec?.name}, {Carrying.Kg:0} kg\n" + (grabbed ? "Let go" : $"{Use}") + $"  throw it in the grinder: {Offroad.Garage.Scrap.YieldText(Carrying.Spec, Carrying.condition, Grinder.Share)}";
             else if (Carrying != null && aimCart != null)
             {
                 string no = aimCart.WhyNot(Carrying);
@@ -367,7 +379,7 @@ namespace Offroad.Salvage
                 string what = aimPart.StrappedTo != null ? $"Strapped down.   Hold {Hold}: undo the straps"
                             : under != null ? $"{Use}  pick it up.   Hold {Hold}: strap it down to the {under.displayName}"
                             : aimPart.IsBundle ? $"{Use}  pick it up.   Take it to the PARTS IN pad to add it to your stock"
-                            : Junk.Is(aimPart.partId) ? $"{Use}  pick it up.   Grinder: {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition)}.   PARTS IN pad: broken up by hand for less"
+                            : Junk.Is(aimPart.partId) ? $"{Use}  pick it up.   " + (aimPart.partId == Junk.Planks ? $"On the PARTS IN pad it gives {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition)}" : $"Grinder: {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition, Grinder.Share)}.   PARTS IN pad: by hand, for less")
                             : $"{Use}  pick it up.   PARTS IN pad: into your bin.   Grinder: break it down for materials";
                 if (aimPart.TryGetComponent(out Offroad.Crafting.Handcart cart)) what = $"{cart.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg aboard.   {Use}  take the handles" + (under != null ? $".   Hold {Hold}: strap it down" : "") + (cart.Cargo.Count == 0 ? "\nCarry something to it to load it" : "");
                 else if (aimPart.Keep) what = $"{Use}  pick it up.   Lay it under a stuck wheel";

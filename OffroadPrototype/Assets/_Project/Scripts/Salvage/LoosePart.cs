@@ -232,6 +232,7 @@ namespace Offroad.Salvage
             if (StrappedTo != null) return;
             if (boarded) Unboard(true);
             HeldBy = player;
+            untouched = false;   // (or, set down, it would go back to lying still and never be taken in)
             if (!fromNetwork) owner = player;
             if (!fromNetwork) Changed?.Invoke(this);
         }
@@ -415,7 +416,7 @@ namespace Offroad.Salvage
             if (Stuck) { if (!Body.isKinematic) Body.isKinematic = true; return; }
             if (boarded) { RideCart(); return; }
             // Lying where the map put it, asleep: nothing to do. (There are hundreds of these.)
-            if (untouched && !hasNet && HeldBy < 0 && StrappedTo == null && Body.IsSleeping()) return;
+            if (Untouched && !hasNet && Body.IsSleeping()) return;
             // Strapped to a truck another PC moves (or one up on the lift): ride along exactly.
             if (StrappedTo != null && (StrappedTo.Remote || StrappedTo.Body.isKinematic))
             {
@@ -474,14 +475,15 @@ namespace Offroad.Salvage
             }
             else if (Junk.Is(partId))
             {
-                // Broken up by hand: some of it is wasted (the grinder gets it all).
+                // Broken up by hand: some of it is wasted (the grinder gets it all). Planks are ready to use as they are.
+                float keep = partId == Junk.Planks ? 1f : Junk.ByHand;
                 var got = new List<string>();
                 foreach (var (m, kg) in Offroad.Garage.Scrap.Yield(Spec, condition))
                 {
-                    Offroad.Garage.MaterialStock.Add(m, kg * Junk.ByHand);
-                    got.Add($"+{kg * Junk.ByHand:0.#} kg {Offroad.Garage.MaterialStock.Name(m).ToLowerInvariant()}");
+                    Offroad.Garage.MaterialStock.Add(m, kg * keep);
+                    got.Add($"+{kg * keep:0.#} kg {Offroad.Garage.MaterialStock.Name(m).ToLowerInvariant()}");
                 }
-                Notice.Show($"{Spec?.name} broken up by hand: {string.Join(", ", got)}. (The grinder gets more out of it.)");
+                Notice.Show(keep >= 1f ? $"{Spec?.name}: {string.Join(", ", got)}, good enough to build with" : $"{Spec?.name} broken up by hand: {string.Join(", ", got)}. (The grinder gets more out of it.)");
             }
             else
             {

@@ -87,7 +87,7 @@ namespace Offroad.Garage
         }
 
         /// <summary>"12 kg steel, 3 kg copper": what grinding it gives.</summary>
-        public static string YieldText(PartSpec s, float condition) => string.Join(", ", Yield(s, condition).Select(y => $"{y.kg:0} kg {MaterialStock.Name(y.mat).ToLowerInvariant()}"));
+        public static string YieldText(PartSpec s, float condition, float keep = 1f) => string.Join(", ", Yield(s, condition).Select(y => $"{y.kg * keep:0} kg {MaterialStock.Name(y.mat).ToLowerInvariant()}"));
 
         /// <summary>Splits an amount into bundles of at most MaxBundleKg, as even as possible.</summary>
         public static List<float> Bundles(float kg)

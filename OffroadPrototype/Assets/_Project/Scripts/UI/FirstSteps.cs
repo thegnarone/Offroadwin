@@ -1,0 +1,232 @@
+using System.Collections.Generic;
+using Offroad.Building;
+using Offroad.Garage;
+using Offroad.Player;
+using Offroad.Salvage;
+using Offroad.Tools;
+using Offroad.Vehicle;
+using Offroad.Vehicle.Parts;
+using Offroad.World;
+using Offroad.Yard;
+using UnityEngine;
+
+namespace Offroad.UI
+{
+    /// <summary>
+    /// The scratch game's first hour: what to do next and how, from bare hands to driving your first machine out of the
+    /// yard, with a marker on the thing to go to. Every step is worked out from how things are (nothing is scripted), so
+    /// doing it in another order just skips ahead. Once something of yours has left the yard it never comes back.
+    /// </summary>
+    public class FirstSteps : MonoBehaviour
+    {
+        public enum Step { Tools, Steel, Frame, Parts, Weld, Fuel, Drive, Done }
+        public static FirstSteps Instance { get; private set; }
+        public Step Now { get; private set; }
+        public string Title { get; private set; } = "";
+        public string How { get; private set; } = "";
+        public Vector3? Where { get; private set; }
+        string mark;
+
+        const float G = SandboxLayout.Base, SteelFirst = 25f;
+        static readonly (PartKind kind, string id, int many, string name)[] Needs =
+        {
+            (PartKind.Axle, PartIds.MicroFrontAxle, 2, "axles"), (PartKind.Wheel, PartIds.MicroWheel, 4, "wheels"), (PartKind.Engine, PartIds.MicroEngine, 1, "engine"),
+            (PartKind.Seat, PartIds.BucketSeat, 1, "seat"), (PartKind.Tank, PartIds.TankSmall, 1, "tank"),
+        };
+
+        public static void EnsureExists()
+        {
+            if (Instance != null) Destroy(Instance.gameObject);
+            Instance = null;
+            if (!SandboxTown.AtYard) return;
+            Instance = new GameObject("First steps").AddComponent<FirstSteps>();
+        }
+
+        void OnDestroy() { if (Instance == this) Instance = null; }
+
+        /// <summary>From a save: the steps already behind you.</summary>
+        public static int Saved { get => Instance != null ? (int)Instance.Now : 0; set { if (Instance != null) Instance.Now = (Step)Mathf.Clamp(value, 0, (int)Step.Done); } }
+
+        float next;
+        void Update()
+        {
+            if (Now == Step.Done || Time.time < next) return;
+            next = Time.time + 0.4f;
+            Look();
+        }
+
+        static string Use => InputReader.Button("E", "B", "A");
+        static string Hold => InputReader.Button("left click", "RB", "R");
+
+        void Look()
+        {
+            var player = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.player : null;
+            if (player == null) return;
+            PickupTruck best = null; Blueprint bp = null; int most = -1;
+            bool left = false;
+            foreach (var t in LiveBuild.Builds)
+            {
+                var b = t.TryGetComponent(out VehicleAssembly a) ? a.Blueprint : null;
+                if (b == null) continue;
+                int n = b.parts.FindAll(p => !PartIds.IsDolly(p.part)).Count;
+                if (n > most) { most = n; best = t; bp = b; }
+                Vector3 at = t.transform.position;
+                if (n > 0 && t.hasDriver && !SandboxLayout.InYard(at.x, at.z)) left = true;
+            }
+            if (left)
+            {
+                Now = Step.Done; Where = null;
+                Notice.Show("Your first machine, out of the yard on its own wheels. The valley is yours");
+                return;
+            }
+
+            int beams = bp != null ? bp.parts.FindAll(p => p.IsTube).Count : 0;
+            bool frame = bp != null && beams >= 4 && (Any(bp, PartKind.Axle) || BuildRules.AxleFits(bp, 0.8f, out _, out _));
+            int missing = 0; string lacks = "";
+            string wanted = null;
+            foreach (var need in Needs)
+            {
+                int on = 0;
+                if (bp != null) foreach (var _ in BuildRules.Own(bp, need.kind)) on++;
+                if (on >= need.many) continue;
+                missing += need.many - on;
+                lacks += (lacks == "" ? "" : ", ") + (need.many > 1 ? $"{need.many - on} {(need.many - on == 1 ? need.name.TrimEnd('s') : need.name)}" : need.name);
+                wanted ??= need.kind == PartKind.Axle && on == 1 && Has(bp, PartIds.MicroFrontAxle) ? PartIds.MicroRearAxle : need.id;
+            }
+            bool parts = bp != null && frame && missing == 0;
+            bool welded = parts && BuildRules.Tacked(bp) == 0;
+            bool fuelled = parts && best.TryGetComponent(out FuelSystem fuel) && fuel.Litres > 0.5f;
+
+            // The furthest thing that is done says where you are.
+            Step s = Step.Tools;
+            if (Hotbar.Has(Tool.Wrench)) s = Step.Steel;
+            if (s == Step.Steel && MaterialStock.Kg(MatKind.Steel) >= SteelFirst) s = Step.Frame;
+            if (beams > 0) s = Step.Frame;
+            if (frame) s = Step.Parts;
+            if (parts) s = Step.Weld;
+            if (parts && welded) s = Step.Fuel;
+            if (parts && fuelled && (welded || Now == Step.Drive)) s = Step.Drive;
+            Now = s;
+
+            var held = SalvageHands.Instance != null ? SalvageHands.Instance.Carrying : null;
+            Vector3 me = player.transform.position;
+            var pad = new Vector3(SandboxTown.PartsPad.center.x, G + 0.6f, SandboxTown.PartsPad.center.y);
+            float steel = MaterialStock.Kg(MatKind.Steel);
+            Vector3 hopper = SandboxYard.GrinderAt + Vector3.up * 1.3f;
+            Where = null; mark = null;
+            switch (s)
+            {
+                case Step.Tools:
+                    Say("Find some tools", $"Clear a way into the garage ({Use} picks things up) and open the toolbox on the bench", SandboxTown.Home(654.1f, G + 1.3f, 530.6f), "Toolbox");
+                    break;
+                case Step.Steel:
+                    if (held != null) Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", held.IsBundle ? $"Put it on the PARTS IN pad ({Use}) and step back: that's it in your stock" : $"Throw it in the grinder ({Use}). It's old and slow, but it works", held.IsBundle ? pad : hopper, held.IsBundle ? "PARTS IN" : "Grinder");
+                    else { var j = Nearest(me, IsSteelJunk); Say($"Get some steel: {steel:0} of {SteelFirst:0} kg", $"{Use} picks up metal junk. Carry it to the old grinder by the garage. What comes out has to land on the PARTS IN pad", j != null ? j.Centre : pad, j != null ? j.Spec?.name : "PARTS IN"); }
+                    break;
+                case Step.Frame:
+                    bool low = steel < 8f && MaterialStock.Kg(MatKind.Timber) < 12f;
+                    if (low) { var j = held != null ? null : Nearest(me, IsSteelJunk); Say("Get steel for a frame, about 25 kg", "Metal junk in the grinder. Old planks on the PARTS IN pad give you timber, that works too", j != null ? j.Centre : hopper, j != null ? j.Spec?.name : "Grinder"); }
+                    else if (SalvageHands.Instance != null && SalvageHands.Instance.Beaming && best != null) Say("Build a frame", "Click where a beam starts, then where it ends: two long rails, front to back, and bars across", best.transform.position + Vector3.up * 0.8f, "Build stand");
+                    else Say("Build a frame", $"{Use} at the rack takes a beam to the stand. Two long rails, front to back, and bars across", LiveBuild.Rack + Vector3.up * 1.3f, "Rack");
+                    break;
+                case Step.Parts:
+                    if (held != null && BuildRules.Goes(held.Spec)) Say("Bolt the parts on", $"Hold it up to the stand. Where it turns green, hold {Hold}.  Still needs: {lacks}", best.transform.position + Vector3.up * 0.8f, "Build stand");
+                    else
+                    {
+                        var p = Nearest(me, l => l.partId == wanted);
+                        bool shelf = PartsBin.Count(wanted) > 0;
+                        Say("Bolt the parts on", $"They're lying about the yard. Still needs: {lacks}", shelf ? LiveBuild.Shelf : p != null ? p.Centre : (Vector3?)null, shelf ? "On the shelf" : PartCatalog.Get(wanted)?.name);
+                    }
+                    break;
+                case Step.Weld:
+                    Say("Weld it up", $"Hold {Hold} at the welder. Until then it's only tacked and can shake apart, but you can change it for free", LiveBuild.Welder + Vector3.up, "Welder");
+                    break;
+                case Step.Fuel:
+                    var can = Nearest(me, l => l.partId == Offroad.Crafting.Crafted.Can && l.amount > 0.5f);
+                    bool got = held != null && held.partId == Offroad.Crafting.Crafted.Can;
+                    Say("Put petrol in it", got ? $"Hold the can by the tank and hold {Hold}" : "There's a jerry can by the bench, and the dead cars have some left in them", got ? best.transform.position + Vector3.up * 0.8f : can != null ? can.Centre : (Vector3?)null, got ? "Tank" : "Jerry can");
+                    break;
+                case Step.Drive:
+                    Say("Take it for a drive", $"{Use} gets you in. Out of the gate and into the valley", best.hasDriver ? (Vector3?)null : best.transform.position + Vector3.up, "Yours");
+                    break;
+            }
+        }
+
+        static bool Has(Blueprint bp, string id) => bp != null && bp.parts.Exists(p => p.part == id);
+        static bool Any(Blueprint bp, PartKind kind) { foreach (var _ in BuildRules.Own(bp, kind)) return true; return false; }
+        static bool IsSteelJunk(LoosePart l)
+        {
+            if (!Junk.Is(l.partId) || l.Spec == null || l.Spec.massKg > 40f) return false;
+            foreach (var (m, share) in Scrap.MadeOf(l.Spec)) if (m == MatKind.Steel && share > 0.5f) return true;
+            return false;
+        }
+
+        void Say(string title, string how, Vector3? at, string what) { Title = title; How = how; Where = at; mark = what; }
+
+        static LoosePart Nearest(Vector3 me, System.Func<LoosePart, bool> ok)
+        {
+            LoosePart best = null; float near = 130f * 130f;
+            foreach (var l in LoosePart.All)
+            {
+                if (l == null || l.Delivered || l.HeldBy >= 0 || l.Stuck || !ok(l)) continue;
+                float d = (l.Centre - me).sqrMagnitude;
+                if (d < near) { near = d; best = l; }
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ screen
+
+        GUIStyle head, body, tag;
+        void OnGUI()
+        {
+            if (Now == Step.Done || Title == "" || Event.current.type != EventType.Repaint) return;
+            if (GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen || VehicleSwitcher.Busy || Offroad.Saving.SaveGame.Asking) return;
+            Ui.Begin();
+            if (head == null)
+            {
+                head = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold };
+                body = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true };
+                tag = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Overflow };
+                head.normal.textColor = new Color(1f, 0.8f, 0.3f); body.normal.textColor = Color.white; tag.normal.textColor = new Color(1f, 0.85f, 0.4f);
+            }
+            const float w = 400f;
+            float tall = body.CalcHeight(new GUIContent(How), w - 28f), x = Ui.W - w - 14f, y = 40f;
+            Fill(new Rect(x, y, w, tall + 48f), new Color(0.05f, 0.05f, 0.05f, 0.72f));
+            Fill(new Rect(x, y, 4f, tall + 48f), new Color(1f, 0.7f, 0.15f));
+            GUI.Label(new Rect(x + 16f, y + 7f, w - 28f, 26f), Title, head);
+            GUI.Label(new Rect(x + 16f, y + 35f, w - 28f, tall + 4f), How, body);
+            Marker();
+        }
+
+        void Marker()
+        {
+            var cam = Camera.main;
+            if (cam == null || !Where.HasValue || string.IsNullOrEmpty(mark)) return;
+            Vector3 s = cam.WorldToScreenPoint(Where.Value + Vector3.up * 0.5f);
+            float far = Vector3.Distance(VehicleSwitcher.Instance.player.transform.position, Where.Value);
+            if (far < 2.2f) return;   // you're there: its own hint takes over
+            Vector2 at = Ui.At(s);
+            bool seen = s.z > 0f && at.x > 60f && at.x < Ui.W - 60f && at.y > 60f && at.y < Ui.H - 130f;
+            if (!seen)
+            {
+                // Off the screen: an edge marker on the side to turn to.
+                bool right = Vector3.Dot(Where.Value - cam.transform.position, cam.transform.right) > 0f;
+                if (s.z > 0f && at.x > 60f && at.x < Ui.W - 60f) at.y = Mathf.Clamp(at.y, 60f, Ui.H - 130f);
+                else at = new Vector2(right ? Ui.W - 90f : 90f, Ui.H * 0.5f);
+            }
+            var m = GUI.matrix;
+            GUI.matrix = m * Matrix4x4.TRS(at, Quaternion.Euler(0f, 0f, 45f), Vector3.one);
+            Fill(new Rect(-7f, -7f, 14f, 14f), new Color(0f, 0f, 0f, 0.6f));
+            Fill(new Rect(-5f, -5f, 10f, 10f), new Color(1f, 0.75f, 0.2f));
+            GUI.matrix = m;
+            var r = new Rect(at.x - 90f, at.y - 34f, 180f, 20f);
+            string text = $"{mark}  {far:0} m";
+            var c = tag.normal.textColor;
+            tag.normal.textColor = new Color(0f, 0f, 0f, 0.8f); GUI.Label(new Rect(r.x + 1f, r.y + 1f, r.width, r.height), text, tag);
+            tag.normal.textColor = c; GUI.Label(r, text, tag);
+        }
+
+        static void Fill(Rect r, Color c) { GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = Color.white; }
+    }
+}

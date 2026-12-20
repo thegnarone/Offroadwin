@@ -18,7 +18,7 @@ namespace Offroad.Salvage
             MilkCan = "junk.milkcan", JerryCan = "junk.jerrycan", Planks = "junk.planks", Washer = "junk.washer", Motor = "junk.motor", Sign = "junk.sign", Pipe = "junk.pipe";
 
         /// <summary>Breaking something up by hand gets this much of what the grinder would.</summary>
-        public const float ByHand = 0.6f;
+        public const float ByHand = 0.4f;
 
         public static bool Is(string id) => id != null && id.StartsWith("junk.");
         /// <summary>Long flat things: in a heap they lean on the rest of it.</summary>
@@ -56,7 +56,7 @@ namespace Offroad.Salvage
             yield return S(Plough, "Plough blade", 26f, (MatKind.Steel, 1f));
             yield return S(MilkCan, "Milk can", 8f, (MatKind.Aluminium, 1f));
             yield return S(JerryCan, "Jerry can", 4f, (MatKind.Steel, 1f));
-            yield return S(Planks, "Old planks", 12f, (MatKind.Logs, 1f));
+            yield return S(Planks, "Old planks", 12f, (MatKind.Timber, 1f));
             yield return S(Washer, "Washing machine", 52f, (MatKind.Steel, 0.7f), (MatKind.Copper, 0.1f), (MatKind.Plastic, 0.2f));
             yield return S(Motor, "Electric motor", 19f, (MatKind.Steel, 0.55f), (MatKind.Copper, 0.35f), (MatKind.Aluminium, 0.1f));
             yield return S(Sign, "Road sign", 5f, (MatKind.Aluminium, 1f));

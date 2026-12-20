@@ -304,7 +304,7 @@ namespace Offroad.Crafting
 
         static readonly (MatKind mat, string from)[] Sources =
         {
-            (MatKind.Steel, "wrecks and scrap heaps"), (MatKind.Logs, "fell a tree, or planks"), (MatKind.Timber, "saw it from logs"), (MatKind.Rubber, "tyres, in the grinder"),
+            (MatKind.Steel, "wrecks and scrap heaps"), (MatKind.Logs, "fell a tree"), (MatKind.Timber, "old planks, or saw logs"), (MatKind.Rubber, "tyres, in the grinder"),
             (MatKind.Copper, "wire, motors, engines"), (MatKind.Aluminium, "engines, in the grinder"),
         };
 

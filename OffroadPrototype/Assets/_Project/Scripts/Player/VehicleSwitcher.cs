@@ -71,6 +71,7 @@ namespace Offroad.Player
             Offroad.Tools.ToolPickup.EnsureAll();
             Offroad.Crafting.Workbench.EnsureExists();
             Offroad.Yard.YardJobs.EnsureExists();
+            Offroad.UI.FirstSteps.EnsureExists();
             Offroad.Building.LiveBuild.EnsureExists();
             FuelSystem.Needed = ScratchStart;
             vehicles.AddRange(FindObjectsByType<PickupTruck>());

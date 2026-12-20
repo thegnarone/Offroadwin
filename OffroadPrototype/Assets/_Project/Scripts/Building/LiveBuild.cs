@@ -152,7 +152,8 @@ namespace Offroad.Building
             YardSpots.All.Add(new YardSpot
             {
                 at = Rack + Vector3.up * 1.1f, reach = 2.6f,
-                text = () => $"Steel and timber rack:  steel {MaterialStock.Kg(MatKind.Steel):0} kg,  timber {MaterialStock.Kg(MatKind.Timber):0} kg\n{Use}  take a length to build with",
+                text = () => $"Steel and timber rack:  steel {MaterialStock.Kg(MatKind.Steel):0} kg,  timber {MaterialStock.Kg(MatKind.Timber):0} kg\n" + (MaterialStock.Kg(MatKind.Steel) < 1f && MaterialStock.Kg(MatKind.Timber) < 1f
+                    ? "Empty. Metal junk goes in the grinder, old planks on the PARTS IN pad" : $"{Use}  take a length to build with"),
                 press = () => { if (SalvageHands.Instance != null) SalvageHands.Instance.TakeBeam(); },
             });
             YardSpots.All.Add(new YardSpot

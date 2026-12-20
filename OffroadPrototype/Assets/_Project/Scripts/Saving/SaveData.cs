@@ -26,6 +26,8 @@ namespace Offroad.Saving
         public int tools, hands;
         /// <summary>Which of the yard's jobs are done (YardJobs.Job).</summary>
         public int jobs;
+        /// <summary>How far through the first steps you are (UI.FirstSteps.Step).</summary>
+        public int steps;
         public List<Stock> stock = new List<Stock>();
         public List<Bin> bin = new List<Bin>();
         public List<Car> cars = new List<Car>();

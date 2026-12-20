@@ -33,6 +33,13 @@ namespace Offroad.Crafting
             if (sw == null || sw.player == null || Workbench.Instance == null) { Debug.LogError("[BenchShot] no bench"); Application.Quit(); yield break; }
             var input = InputReader.Instance;
             input.Scripted = true;
+            if (SandboxTown.AtYard)
+            {
+                yield return Shot("first_1_gate");
+                sw.player.Teleport(new Vector3(808f, SandboxTown.Ground + 0.1f, 520f), 0f);
+                yield return new WaitForSeconds(1.5f);
+                yield return Shot("first_2_front");
+            }
             MaterialStock.Add(MatKind.Steel, 34f); MaterialStock.Add(MatKind.Logs, 70f); MaterialStock.Add(MatKind.Rubber, 7f); MaterialStock.Add(MatKind.Copper, 2f);
             sw.player.Teleport(SandboxTown.Home(655f, SandboxTown.Ground + 0.1f, 528.5f), 0f);
             yield return new WaitForSeconds(1.5f);

@@ -101,6 +101,45 @@ namespace Offroad.Tests
                 Debug.Log($"[Yard] walked into the house: {me.transform.position}");
                 Assert.That(me.transform.position.z, Is.GreaterThan(547f)); Assert.That(me.transform.position.y, Is.GreaterThan(SandboxTown.Ground + 0.2f));
 
+                // ---- the to-do list, and planks left on the pad ----
+                var todo = Offroad.UI.FirstSteps.Instance;
+                yield return Fixed(0.5f);
+                Assert.That(todo.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Tools)); Assert.That(todo.Where.HasValue, Is.True);
+                var board = LoosePart.All.First(l => l.partId == Junk.Planks && SandboxLayout.InYard(l.Centre.x, l.Centre.z));
+                float timber = MaterialStock.Kg(MatKind.Timber);
+                board.LieStill(); board.Body.position = At(SandboxTown.PartsPad.center.x, 0.3f, SandboxTown.PartsPad.center.y); board.transform.position = board.Body.position; board.Body.WakeUp();
+                yield return Fixed(5f);
+                Debug.Log($"[Yard] planks on the pad: {MaterialStock.Kg(MatKind.Timber) - timber:0.0} kg of timber");
+                Assert.That(MaterialStock.Kg(MatKind.Timber) - timber, Is.GreaterThan(4f));
+
+                // ---- the way you would do it: pick up a car hood that has always lain there, put it on the pad; then one in the old grinder ----
+                var hands = SalvageHands.Instance;
+                foreach (bool grind in new[] { false, true })
+                {
+                    var hood = LoosePart.All.First(l => l.partId == Junk.Hood && l.Centre.y < SandboxTown.Ground + 0.6f && SandboxLayout.InYard(l.Centre.x, l.Centre.z));
+                    float had = MaterialStock.Kg(MatKind.Steel);
+                    me.Teleport(new Vector3(hood.Centre.x, SandboxTown.Ground + 0.1f, hood.Centre.z - 1f), 0f);
+                    yield return Fixed(0.3f);
+                    hands.PickUp(hood);
+                    yield return Fixed(0.5f);
+                    Vector3 spot = grind ? SandboxYard.GrinderAt + new Vector3(0f, 0.1f, -1.9f) : new Vector3(SandboxTown.PartsPad.center.x, SandboxTown.Ground + 0.1f, SandboxTown.PartsPad.yMin - 0.5f);
+                    me.Teleport(spot, 0f);
+                    cam.transform.position = spot + new Vector3(0.3f, 2.4f, -2f); cam.transform.LookAt(grind ? Grinder.Instance.Hopper : spot + new Vector3(0f, 0f, 1.9f));
+                    hood.Body.position = spot + new Vector3(0f, 0.8f, 1f);
+                    yield return Fixed(1f);
+                    Assert.That(hands.AtGrinder, Is.EqualTo(grind));
+                    if (grind) yield return ScrapBuildShot.Take(cam, "grind_1_throw");
+                    input.ScriptPressInteract();
+                    yield return Fixed(1f);
+                    Assert.That(hands.Carrying, Is.Null);
+                    if (grind) { Assert.That(Grinder.Old, Is.True); Assert.That(Grinder.Instance.Grinding, Is.EqualTo(hood), "the old grinder takes it"); yield return ScrapBuildShot.Take(cam, "grind_2_old"); }
+                    yield return Fixed(grind ? Grinder.Seconds + 4f : 3f);
+                    float got = MaterialStock.Kg(MatKind.Steel) - had;
+                    Debug.Log($"[Yard] a car hood {(grind ? "in the old grinder" : "on the pad")}: {got:0.0} kg of steel in stock");
+                    Assert.That(got, Is.GreaterThan(grind ? 6f : 3f));
+                }
+                MaterialStock.Take(MatKind.Steel, MaterialStock.Kg(MatKind.Steel));
+
                 // ---- the toolbox ----
                 me.Teleport(SandboxTown.Home(655f, SandboxTown.Ground + 0.1f, 528.5f), 0f);
                 cam.transform.position = me.transform.position + new Vector3(0f, 1.7f, -2f); cam.transform.LookAt(me.transform.position + new Vector3(0f, 0.9f, 2f));
@@ -115,18 +154,24 @@ namespace Offroad.Tests
                 Assert.That(Workbench.IsOpen, Is.True, "and then it's a workbench");
                 Workbench.Instance.Close();
 
+                yield return Fixed(0.6f);
+                Assert.That(todo.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Steel)); Assert.That(todo.Where.HasValue, Is.True, "it points at some junk");
+                Debug.Log($"[Yard] to do: {todo.Title} / {todo.How}");
+
                 // ---- the jobs ----
                 var jobs = YardJobs.Instance;
-                Assert.That(Grinder.Seized, Is.True); Assert.That(YardJobs.Done, Is.EqualTo(YardJobs.Job.None));
+                Assert.That(Grinder.Old, Is.True); Assert.That(YardJobs.Done, Is.EqualTo(YardJobs.Job.None));
                 var grinder = YardJobs.Plans[0]; var roof = YardJobs.Plans[1]; var bay = YardJobs.Plans[2];
                 Assert.That(jobs.Finish(grinder), Is.False, "not without steel");
-                MaterialStock.Add(MatKind.Steel, 20f);
+                MaterialStock.Add(MatKind.Steel, 40f);
                 me.Teleport(grinder.at + new Vector3(0f, -1f, -1.1f), 0f);
                 cam.transform.position = grinder.at + new Vector3(0f, 0.8f, -3f); cam.transform.LookAt(grinder.at);
                 yield return Fixed(0.3f);
                 input.ScriptPrimary = true; yield return new WaitForSeconds(grinder.seconds + 1f); input.ScriptPrimary = false;
-                Assert.That(Grinder.Seized, Is.False, "holding the button frees the grinder");
+                Assert.That(Grinder.Old, Is.False, "holding the button fixes the grinder");
                 Assert.That(MaterialStock.Kg(MatKind.Steel), Is.LessThan(0.1f));
+                yield return Fixed(0.6f);
+                Assert.That(todo.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Steel));
                 MaterialStock.Add(MatKind.Steel, 300f); MaterialStock.Add(MatKind.Timber, 300f);
                 Assert.That(jobs.Finish(bay), Is.False, "the roof comes first");
                 Assert.That(jobs.Finish(roof), Is.True);
@@ -142,8 +187,8 @@ namespace Offroad.Tests
                 yield return Shot("yard_21_mended_in", At(809.5f, 1.8f, 533.5f), At(810f, 1.9f, 545f));
                 yield return Shot("yard_22_second_bay", At(829f, 1.8f, 523.5f), At(821f, 1.8f, 538f));
                 int saved = (int)YardJobs.Done;
-                YardJobs.Set(YardJobs.Job.None); Assert.That(Grinder.Seized, Is.True);
-                YardJobs.Set((YardJobs.Job)saved); Assert.That(Grinder.Seized, Is.False);
+                YardJobs.Set(YardJobs.Job.None); Assert.That(Grinder.Old, Is.True);
+                YardJobs.Set((YardJobs.Job)saved); Assert.That(Grinder.Old, Is.False);
 
                 // ---- a truck fits: in at the gate, across the yard, onto the lift ----
                 var truck = VehicleFactory.Build(Blueprints.MicroTruck("Stand 9", "Yard truck"), At(808f, 0.3f, 503f), Quaternion.identity, seed: 4);

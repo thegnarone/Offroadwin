@@ -27,15 +27,26 @@ namespace Offroad.Salvage
 
         /// <summary>The middle of the hopper's floor, and where bundles come out.</summary>
         public Vector3 Hopper => transform.TransformPoint(new Vector3(0f, FloorY, 0f));
-        public Vector3 Chute => transform.TransformPoint(new Vector3(1.05f, 0.45f, 0f));
+        public Vector3 Chute => transform.TransformPoint(new Vector3(side * 1.05f, 0.45f, 0f));
         /// <summary>The part being ground now, and how far (0..1).</summary>
         public LoosePart Grinding { get; private set; }
-        public float Progress => Grinding != null ? grindTime / GrindSeconds : 0f;
+        public float Progress => Grinding != null ? grindTime / Seconds : 0f;
 
         const float FloorY = 0.62f, Inner = 1.1f, WallH = 0.5f;
         float grindTime, sparkWait;
         Offroad.Audio.MotorVoice motor;
         Transform drum;
+        /// <summary>Which side the chute is on, and whether it throws what it makes (the yard's).</summary>
+        float side = 1f; bool spits;
+        bool painted;
+        readonly List<MeshRenderer> sheet = new List<MeshRenderer>();
+        static Material green, rust;
+
+        void Repaint()
+        {
+            painted = Old;
+            foreach (var r in sheet) if (r != null) r.sharedMaterial = Old ? rust : green;
+        }
 
         void Awake() => Instance = this;
         void OnDestroy() { if (Instance == this) Instance = null; }
@@ -47,6 +58,7 @@ namespace Offroad.Salvage
             go.transform.SetParent(parent, false);
             go.transform.position = at;
             var gr = go.AddComponent<Grinder>();
+            if (onPosts) { gr.side = -1f; gr.spits = true; }
             gr.MakeLook(onPosts);
             return gr;
         }
@@ -55,6 +67,8 @@ namespace Offroad.Salvage
         {
             var frame = Surfaces.Worn("Grinder frame", new Color(0.25f, 0.27f, 0.28f), 0.35f, 0.6f, Surfaces.Bump.Grime, 0.7f);
             var paint = Surfaces.Worn("Grinder paint", new Color(0.12f, 0.42f, 0.22f), 0.35f, 0.2f, Surfaces.Bump.Grime, 0.6f);
+            green = paint;
+            rust = Surfaces.Worn("Grinder rust", new Color(0.3f, 0.15f, 0.08f), 0.15f, 0.25f, Surfaces.Bump.Grime, 0.9f);
             var black = Surfaces.Worn("Grinder black", new Color(0.05f, 0.05f, 0.05f), 0.3f, 0.3f, Surfaces.Bump.Grime, 0.5f);
             var hazard = Surfaces.Worn("Grinder hazard", new Color(0.9f, 0.65f, 0.08f), 0.25f, 0f, Surfaces.Bump.Grime, 0.5f);
             float h = Inner * 0.5f;
@@ -77,10 +91,10 @@ namespace Offroad.Salvage
             d.transform.localScale = new Vector3(0.3f, Inner * 0.45f, 0.3f);
             d.GetComponent<Renderer>().sharedMaterial = frame;
             drum = d.transform;
-            Block("Motor", new Vector3(-h - 0.35f, FloorY - 0.1f, 0f), new Vector3(0.5f, 0.45f, 0.45f), paint, true);
-            Block("Motor fins", new Vector3(-h - 0.62f, FloorY - 0.1f, 0f), new Vector3(0.05f, 0.38f, 0.38f), black, false);
-            var chute = Block("Chute", new Vector3(h + 0.3f, FloorY - 0.15f, 0f), new Vector3(0.6f, 0.06f, 0.5f), frame, true);
-            chute.transform.localRotation = Quaternion.Euler(0f, 0f, -25f);
+            Block("Motor", new Vector3(side * (-h - 0.35f), FloorY - 0.1f, 0f), new Vector3(0.5f, 0.45f, 0.45f), paint, true);
+            Block("Motor fins", new Vector3(side * (-h - 0.62f), FloorY - 0.1f, 0f), new Vector3(0.05f, 0.38f, 0.38f), black, false);
+            var chute = Block("Chute", new Vector3(side * (h + 0.3f), FloorY - 0.15f, 0f), new Vector3(0.6f, 0.06f, 0.5f), frame, true);
+            chute.transform.localRotation = Quaternion.Euler(0f, 0f, side * -25f);
             // A sign above it on the garage wall.
             var tex = PixelFont.Render("GRINDER", new Color(0.97f, 0.9f, 0.8f), new Color(0.12f, 0.42f, 0.22f));
             var sign = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -107,7 +121,9 @@ namespace Offroad.Salvage
             go.transform.SetParent(transform, false);
             go.transform.localPosition = local;
             go.AddComponent<MeshFilter>().sharedMesh = Surfaces.MetricBox(size);
-            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = m;
+            if (m == green) sheet.Add(r);
             if (solid) go.AddComponent<BoxCollider>().size = size;
             return go;
         }
@@ -120,19 +136,27 @@ namespace Offroad.Salvage
             return Mathf.Abs(p.x) < Inner * 0.5f + 0.15f && Mathf.Abs(p.z) < Inner * 0.5f + 0.15f && p.y > FloorY - 0.1f && p.y < FloorY + 1.2f;
         }
 
-        /// <summary>Rusted solid: nothing gets ground until somebody frees it up (YardJobs).</summary>
-        public static bool Seized;
-        LoosePart told;
+        /// <summary>The one that came with the yard: it works, but it is slow and half of what goes in is lost, until it is fixed up (YardJobs).</summary>
+        public static bool Old;
+        const float OldSeconds = 8f, OldShare = 0.65f;
+        public static float Seconds => Old ? OldSeconds : GrindSeconds;
+        /// <summary>How much of what is in a part comes out.</summary>
+        public static float Share => Old ? OldShare : 1f;
+
+        /// <summary>Thrown in by hand. False if it doesn't take that.</summary>
+        public static bool Takes(LoosePart lp) => lp != null && !lp.IsBundle && !lp.DragOnly && !lp.Keep;
+        public void ThrowIn(LoosePart lp)
+        {
+            Vector3 to = Hopper + Vector3.up * (0.3f + Mathf.Min(lp.Size * 0.25f, 0.35f));
+            lp.Body.position += to - lp.Centre;
+            lp.transform.position = lp.Body.position;
+            lp.Body.linearVelocity = Vector3.zero; lp.Body.angularVelocity = Vector3.zero;
+            lp.Body.WakeUp();
+            Offroad.Audio.Sfx.At("clunk", to, 0.7f, 1.1f, 3f);
+        }
 
         void FixedUpdate()
         {
-            if (Seized)
-            {
-                Grinding = null; grindTime = 0f;
-                foreach (var lp in LoosePart.All)
-                    if (lp != told && Grindable(lp)) { told = lp; Notice.Show("The grinder is rusted solid. Free it up first"); break; }
-                return;
-            }
             // Keep grinding the same part while it stays put; otherwise look for one.
             if (Grinding == null || !Grindable(Grinding)) { Grinding = null; grindTime = 0f; }
             if (Grinding == null)
@@ -146,7 +170,8 @@ namespace Offroad.Salvage
         {
             float dt = Time.deltaTime;
             bool on = Grinding != null;
-            if (motor != null) { motor.spin = Mathf.MoveTowards(motor.spin, on ? 1f : 0f, dt * 2f); motor.load = on ? 0.6f + 0.3f * Mathf.PerlinNoise(Time.time * 6f, 0f) : 0f; }
+            if (motor != null) { motor.spin = Mathf.MoveTowards(motor.spin, on ? Old ? 0.55f + 0.12f * Mathf.Sin(Time.time * 9f) : 1f : 0f, dt * 2f);
+            if (painted != Old) Repaint(); motor.load = on ? 0.6f + 0.3f * Mathf.PerlinNoise(Time.time * 6f, 0f) : 0f; }
             if (drum != null && motor != null) drum.Rotate(Vector3.up, motor.spin * 1400f * dt, Space.Self);
             if (!on) return;
             grindTime += dt;
@@ -158,7 +183,7 @@ namespace Offroad.Salvage
                 // The part shudders as the cutters bite.
                 if (Grinding.Body != null && !Grinding.Body.isKinematic) Grinding.Body.AddForce(UnityEngine.Random.insideUnitSphere * Grinding.Body.mass * 0.3f + Vector3.up * Grinding.Body.mass * 0.15f, ForceMode.Impulse);
             }
-            if (grindTime >= GrindSeconds) Finish();
+            if (grindTime >= Seconds) Finish();
         }
 
         /// <summary>The part is gone: bundles out the chute, the rest into stock. Tests call this to skip the wait.</summary>
@@ -173,21 +198,24 @@ namespace Offroad.Salvage
             lp.Consume();
             var straight = new List<string>();
             int n = 0;
-            foreach (var (mat, kg) in yield)
+            foreach (var (mat, all) in yield)
             {
+                float kg = all * Share;
+                if (kg < 0.3f) continue;
                 if (!Scrap.IsBundled(mat)) { MaterialStock.Add(mat, kg); straight.Add($"+{kg:0} kg {MaterialStock.Name(mat).ToLowerInvariant()}"); continue; }
                 foreach (var b in Scrap.Bundles(kg))
                 {
-                    var at = Chute + transform.right * (0.15f * (n % 3)) + Vector3.up * (0.25f * (n / 3)) + transform.forward * ((n % 2) * 0.3f - 0.15f);
+                    var at = Chute + transform.right * (side * 0.15f * (n % 3)) + Vector3.up * (0.25f * (n / 3)) + transform.forward * ((n % 2) * 0.3f - 0.15f);
                     var bundle = Bundles.Spawn(mat, b, at, transform.rotation * Quaternion.Euler(0f, 90f, 0f));
-                    bundle.Body.linearVelocity = transform.right * 0.8f + Vector3.up * 0.5f;
+                    // The yard's is none too gentle: it spits them across onto the PARTS IN pad.
+                    bundle.Body.linearVelocity = spits ? transform.right * (side * UnityEngine.Random.Range(4f, 4.8f)) + Vector3.up * UnityEngine.Random.Range(2.2f, 2.8f) : transform.right * 0.8f + Vector3.up * 0.5f;
                     made.Add(bundle);
                     BundleSpawned?.Invoke(bundle);
                     n++;
                 }
             }
             Offroad.Audio.Sfx.At("clunk", Chute, 0.9f, 0.8f, 3f);
-            Notice.Show($"{spec?.name} ground down: {made.Count} bundle{(made.Count == 1 ? "" : "s")} out the chute" + (straight.Count > 0 ? $" ({string.Join(", ", straight)} into stock)" : ""));
+            Notice.Show($"{spec?.name} ground down: {made.Count} bundle{(made.Count == 1 ? "" : "s")} out the chute{(spits ? ", onto the pad" : "")}" + (straight.Count > 0 ? $" ({string.Join(", ", straight)} into stock)" : ""));
             return made;
         }
     }
