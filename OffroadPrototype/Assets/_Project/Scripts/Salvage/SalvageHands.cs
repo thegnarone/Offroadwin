@@ -64,6 +64,7 @@ namespace Offroad.Salvage
         {
             if (Instance != null) return;
             Instance = new GameObject("SalvageHands").AddComponent<SalvageHands>();
+            Offroad.Building.LooseShow.EnsureExists();
             VehicleSwitcher.OnFootInteract = () => Instance != null && Instance.Interact();
         }
 
@@ -106,6 +107,7 @@ namespace Offroad.Salvage
             var liftInput = InputReader.Instance;
             hoisted = Carrying != null && pushing == null && LiftingHelp(me);
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
+            if (Carrying != null && snapped && liftInput != null && liftInput.TurnPressed) Turns = (Turns + 1) % 8;   // turning it to fit the build
             HoldingSomething = Carrying != null || Beaming;
             if (Carrying != null && !snapped && !Carrying.DragOnly && pushing == null) PlaceUpdate(me, liftInput); else { HasSpot = false; HideMarker(); }
 
@@ -187,11 +189,15 @@ namespace Offroad.Salvage
             Vector3 target = CarryTarget(me, heavy, hold * Quaternion.Inverse(Carrying.CarryPose));
             lastTarget = target;
             Carrying.Carry(target, hold, Time.fixedDeltaTime);
-            // Dropped it (it snagged on something and got left behind): let go.
-            if (Vector3.Distance(Carrying.Centre, target) > (HasSpot ? 4.5f : 2.5f)) PutDown();
+            // Snagged on something and left behind: it is still in your hands, so it comes free and back to them
+            // (a fence post doesn't take it off you). Only a long way off, like over a drop, do you let go.
+            float behind = Vector3.Distance(Carrying.Centre, target);
+            snagFor = behind > 1.2f ? snagFor + Time.fixedDeltaTime : 0f;
+            if (behind > 6f) PutDown();
+            else if (snagFor > 0.35f && !Carrying.Remote) { Carrying.Body.position += target - Carrying.Centre; Carrying.Body.linearVelocity = Vector3.zero; snagFor = 0f; }
         }
 
-        Offroad.Yard.YardSpot aimSpot; bool spotWas;
+        Offroad.Yard.YardSpot aimSpot; bool spotWas; float snagFor;
 
         /// <summary>Something in the yard you can use, if nothing to pick up is nearer the middle of the view.</summary>
         void AimSpot(OnFootPlayer me)

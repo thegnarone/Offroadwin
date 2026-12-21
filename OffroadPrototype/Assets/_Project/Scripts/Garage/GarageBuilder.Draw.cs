@@ -340,7 +340,7 @@ namespace Offroad.Garage
             var spec = PartCatalog.Get(id);
             if (spec == null || PartsBin.Count(id) == 0) { Notice.Show("None of those in the bin"); return false; }
             int quarters = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? dTurns : 0;
-            if (!BuildRules.Fits(bp, id, at, quarters, Help, out var why)) { Notice.Show(why); return false; }
+            if (!BuildRules.Fits(bp, id, at, quarters * 90f, Help, out var why)) { Notice.Show(why); return false; }
             bool rolled = VehicleFactory.HasDolly(bp);
             var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f) { turn = new Vector3(0f, quarters * 90f, 0f) }, help = Help };
             return AskBoard(spec.name, op, () => { op.part.condition = PartsBin.Take(id); return true; }, () => PartsBin.Put(id, op.part.condition), _ =>
@@ -509,7 +509,7 @@ namespace Offroad.Garage
         /// <summary>The part in hand would go here as far as pointing goes: now the rules have their say (the same ones your hands follow).</summary>
         void Ruled(Vector3 at)
         {
-            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, HoldMount == Mount.OnBeam ? dTurns : 0, Help, out hoverWhy)) hoverValid = false;
+            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, HoldMount == Mount.OnBeam ? dTurns * 90f : 0f, Help, out hoverWhy)) hoverValid = false;
         }
 
         /// <summary>Where the part in hand would go, found the way its mount rule says (rails, an axle end, an axle, a beam).</summary>

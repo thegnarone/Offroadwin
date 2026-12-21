@@ -84,6 +84,30 @@ namespace Offroad.Building
             return left && right;
         }
 
+        /// <summary>
+        /// A friendly tip about how it's built, never a rule: an open end on the frame (a rail end with no bar across it)
+        /// lets it twist. Null when there's nothing worth saying.
+        /// </summary>
+        public static string Advice(Blueprint bp)
+        {
+            if (bp == null) return null;
+            var tubes = bp.parts.Where(p => p.IsTube).ToList();
+            if (tubes.Count < 2) return null;
+            foreach (var r in tubes.Where(t => Mathf.Abs(t.end.z - t.position.z) > 0.8f))
+                foreach (var e in new[] { r.position, r.end })
+                {
+                    bool joined = tubes.Any(o => o != r && Mathf.Abs(o.end.x - o.position.x) > 0.3f && ToSeg(e, o.position, o.end) < 0.12f);
+                    if (!joined) return "Tip: one end of the frame is open. A bar across it stops it twisting";
+                }
+            return null;
+        }
+
+        static float ToSeg(Vector3 p, Vector3 a, Vector3 b)
+        {
+            Vector3 ab = b - a;
+            return (p - (a + ab * Mathf.Clamp01(Vector3.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f)))).magnitude;
+        }
+
         /// <summary>A frame is done when it has rails each side, bars across, nothing hanging loose, and an axle has somewhere to go.</summary>
         public static bool FrameDone(Blueprint bp)
         {
@@ -136,6 +160,12 @@ namespace Offroad.Building
                 Add("anchor", BuildCategory.Extras, "An anchor post", "Bolt an anchor post on: it spikes the ground so a pull can't drag it", BuildRules.Own(bp, PartKind.Tool).Any(), PartKind.Tool);
             }
             if (FuelSystem.Needed && purpose != BuildPurpose.Trailer) Add("tank", BuildCategory.Engine, "A fuel tank", "Bolt a fuel tank on, then pour petrol in", BuildRules.Own(bp, PartKind.Tank).Any(), PartKind.Tank);
+            // Anything sitting on its own, not joined to the rest: first on the list for its group, named, so it can't be missed.
+            foreach (var p in Joinery.Loose(bp).Where(p => !p.IsTube))
+            {
+                var s = PartCatalog.Get(p.part);
+                if (s != null) list.Insert(0, new BuildNeed { id = "attach " + p.id, category = Of(s.kind), label = s.name + " attached", how = $"The {s.name.ToLowerInvariant()} isn't attached to the rest: take it off (right-click) and put it on a beam", done = false, kind = s.kind });
+            }
             return list;
         }
 
@@ -167,7 +197,7 @@ namespace Offroad.Building
             bool beams = bp.parts.Any(p => p.IsTube);
             return c switch
             {
-                BuildCategory.Axles when !frame => "Needs the frame first",
+                BuildCategory.Axles when !bp.parts.Any(p => p.IsTube && Mathf.Abs(p.end.z - p.position.z) > 0.5f) => "Needs a beam running front to back",
                 BuildCategory.Wheels when !axle => "Needs an axle first",
                 BuildCategory.Seat or BuildCategory.Engine or BuildCategory.Extras when !beams => "Needs some beams first",
                 _ => null,

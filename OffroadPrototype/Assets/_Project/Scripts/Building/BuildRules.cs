@@ -95,19 +95,20 @@ namespace Offroad.Building
                 float z0 = Mathf.Min(p.position.z, p.end.z) - 0.02f, z1 = Mathf.Max(p.position.z, p.end.z) + 0.02f;
                 if (z < z0 || z > z1 || Mathf.Abs(p.end.z - p.position.z) < 0.05f) continue;
                 Vector3 c = Vector3.Lerp(p.position, p.end, Mathf.InverseLerp(p.position.z, p.end.z, z));
-                if (c.y <= 1f && c.y >= 0.2f && Mathf.Abs(c.x) > 0.15f) at.Add(c);
+                if (c.y <= 1f && c.y >= 0.2f) at.Add(c);
             }
             return at;
         }
 
-        static bool BothSides(List<Vector3> rails) => rails.Exists(c => c.x < 0f) && rails.Exists(c => c.x > 0f);
+        /// <summary>An axle can hang here: a rail each side, or one beam down the middle (a spine) it clamps under.</summary>
+        static bool BothSides(List<Vector3> rails) => rails.Exists(c => c.x < -0.15f) && rails.Exists(c => c.x > 0.15f) || rails.Exists(c => Mathf.Abs(c.x) <= 0.2f);
 
         public static bool AxleFits(Blueprint bp, float z, out string why, out List<Vector3> clamps)
         {
             clamps = Rails(bp, z);
             int most = MountRules.For(PartKind.Axle)?.most ?? 2;
             var axles = Mounted(bp, Mount.Rails).ToList();
-            why = !BothSides(clamps) ? "An axle clamps to a rail on each side: it needs two rails running front to back"
+            why = !BothSides(clamps) ? "An axle clamps under a beam running front to back: a rail each side, or one down the middle"
                 : most > 0 && axles.Count >= most ? $"It already has {MountRules.For(PartKind.Axle)?.plain ?? "two axles"}"
                 : axles.Any(a => Mathf.Abs(a.position.z - z) < 1f) ? "Too close to the other axle: keep them at least 1 m apart"
                 : null;
@@ -137,7 +138,7 @@ namespace Offroad.Building
         public static bool Fits(Blueprint bp, string partId, Vector3 at, bool help, out string why) => Fits(bp, partId, at, 0, help, out why);
 
         /// <summary>The same, turned this many quarter turns about the vertical (only parts that bolt to a beam turn).</summary>
-        public static bool Fits(Blueprint bp, string partId, Vector3 at, int quarters, bool help, out string why)
+        public static bool Fits(Blueprint bp, string partId, Vector3 at, float yaw, bool help, out string why)
         {
             var s = PartCatalog.Get(partId);
             var rule = RuleOf(s);
@@ -157,7 +158,7 @@ namespace Offroad.Building
                     break;
                 case Mount.OnBeam:
                     if (rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
-                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, quarters))) why = "It bolts onto a beam";
+                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, yaw))) why = "It bolts onto a beam";
                     break;
             }
             if (why == null && rule.mount != Mount.OnBeam && rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
@@ -178,24 +179,24 @@ namespace Offroad.Building
         /// A part of this kind put here rests on this beam: its foot is on it, or (for something wide, like a bed lying
         /// across two rails) the beam runs under it just below its foot.
         /// </summary>
-        public static bool RestsOn(PartSpec s, PartPlacement beam, Vector3 at, int quarters = 0) => Rests(s, beam, at, quarters);
+        public static bool RestsOn(PartSpec s, PartPlacement beam, Vector3 at, float yaw = 0f) => Rests(s, beam, at, yaw);
 
-        /// <summary>Quarter turns about the vertical in a placement's turn (0 to 3).</summary>
-        public static int Quarters(Vector3 turn) => ((Mathf.RoundToInt(turn.y / 90f) % 4) + 4) % 4;
-        static bool Rests(PartSpec s, PartPlacement beam, Vector3 at, int quarters = 0)
+        /// <summary>How far a placed part is turned about the vertical, in degrees.</summary>
+        public static float Yaw(Vector3 turn) => turn.y;
+        static bool Rests(PartSpec s, PartPlacement beam, Vector3 at, float yaw = 0f)
         {
             if (SitsOn(beam, at)) return true;
             if (s == null) return false;
-            // Its footprint, turned with it: a quarter turn swaps its width and length.
-            Quaternion turn = Quaternion.Euler(0f, quarters * 90f, 0f);
-            Vector3 size = turn * s.massSize, mc = turn * s.massCenter;
-            float hx = Mathf.Abs(size.x) * 0.5f + 0.03f, hz = Mathf.Abs(size.z) * 0.5f + 0.03f;
-            Vector3 c = at + new Vector3(mc.x, 0f, mc.z);
+            // Its footprint, turned with it (any angle): a beam point counts if it's under the part's own outline.
+            Quaternion turn = Quaternion.Euler(0f, yaw, 0f), back = Quaternion.Inverse(turn);
+            float hx = Mathf.Abs(s.massSize.x) * 0.5f + 0.03f, hz = Mathf.Abs(s.massSize.z) * 0.5f + 0.03f;
+            Vector3 c = at + turn * new Vector3(s.massCenter.x, 0f, s.massCenter.z);
             int n = Mathf.Clamp(Mathf.CeilToInt(beam.Length / 0.05f), 2, 80);
             for (int i = 0; i <= n; i++)
             {
                 Vector3 q = Vector3.Lerp(beam.position, beam.end, i / (float)n);
-                if (Mathf.Abs(q.x - c.x) <= hx && Mathf.Abs(q.z - c.z) <= hz && Mathf.Abs(q.y + beam.Diameter * 0.5f - at.y) < 0.09f) return true;
+                Vector3 local = back * new Vector3(q.x - c.x, 0f, q.z - c.z);
+                if (Mathf.Abs(local.x) <= hx && Mathf.Abs(local.z) <= hz && Mathf.Abs(q.y + beam.Diameter * 0.5f - at.y) < 0.09f) return true;
             }
             return false;
         }
@@ -220,7 +221,7 @@ namespace Offroad.Building
         /// true with a reason if they are but it won't go.
         /// </summary>
         public static bool Spot(Blueprint bp, string partId, Ray look, bool help, out Vector3 at, out string why) => Spot(bp, partId, look, 0, help, out at, out why);
-        public static bool Spot(Blueprint bp, string partId, Ray look, int quarters, bool help, out Vector3 at, out string why)
+        public static bool Spot(Blueprint bp, string partId, Ray look, float yaw, bool help, out Vector3 at, out string why)
         {
             at = default; why = null;
             var s = PartCatalog.Get(partId);
@@ -260,7 +261,7 @@ namespace Offroad.Building
                     at.z = Snap(at.z, 0.05f);
                 }
             }
-            Fits(bp, partId, at, quarters, help, out why);
+            Fits(bp, partId, at, yaw, help, out why);
             return true;
         }
 
@@ -435,8 +436,8 @@ namespace Offroad.Building
             foreach (var x in rest.parts)
             {
                 var xs = PartCatalog.Get(x.part);
-                if (x.IsTube || !OnATube(xs) || !Rests(xs, p, x.position, Quarters(x.turn))) continue;
-                if (!rest.parts.Any(t => t.IsTube && Rests(xs, t, x.position, Quarters(x.turn)))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
+                if (x.IsTube || !OnATube(xs) || !Rests(xs, p, x.position, Yaw(x.turn))) continue;
+                if (!rest.parts.Any(t => t.IsTube && Rests(xs, t, x.position, Yaw(x.turn)))) return $"The {xs.name.ToLowerInvariant()} sits on this one";
             }
             return null;
         }
@@ -483,7 +484,7 @@ namespace Offroad.Building
             switch (op.kind)
             {
                 case BuildOp.Kind.Add:
-                    if (!Fits(bp, p.part, p.position, Quarters(p.turn), op.help, out why)) return false;
+                    if (!Fits(bp, p.part, p.position, Yaw(p.turn), op.help, out why)) return false;
                     bp.parts.Add(new PartPlacement(p.part, p.position, p.condition) { turn = p.turn });
                     break;
                 case BuildOp.Kind.Beam:

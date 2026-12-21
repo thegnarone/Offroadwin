@@ -85,6 +85,7 @@ namespace Offroad.UI
                     var me = Offroad.Player.VehicleSwitcher.Instance;
                     Vector3 near = me != null && me.OnFoot ? me.transform.position : Offroad.Vehicle.Parts.StarterTrucks.StandSpot;
                     where = Offroad.Building.PartSources.Where(Offroad.Building.BuildGuide.Next(bp), bp, near);
+                    where ??= Offroad.Building.BuildGuide.Advice(bp);
                 }
             }
             if (still == null) return;

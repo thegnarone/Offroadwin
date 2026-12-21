@@ -123,7 +123,7 @@ namespace Offroad.Building
             if (!VehicleFactory.Rebuild(t, bp)) { why = "That won't hold together"; off = null; return false; }
             if (!t.Body.isKinematic)
             {
-                if (rolled != VehicleFactory.RunsOnDolly(bp))
+                if (rolled != VehicleFactory.RunsOnDolly(bp) || rolled && op.part != null && PartCatalog.Get(op.part.part)?.kind == PartKind.Wheel)
                 {
                     // On or off the dolly: it stands at another height now.
                     float y = Offroad.Terrain.DeformableTerrain.At(pos) != null ? Offroad.Terrain.DeformableTerrain.HeightAt(pos) : G;

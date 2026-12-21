@@ -24,6 +24,12 @@ namespace Offroad.Vehicle.Parts
             public bool cylinder, coil;
         }
 
+        /// <summary>
+        /// For a drawn frame: where each axle (by its z) clamps to the beams above it, in the vehicle's space, and whether
+        /// it is a plain rod strapped straight up (no leaf springs). Without it the springs hang where a micro truck's are.
+        /// </summary>
+        public readonly List<(float z, List<Vector3> clamps, bool rod)> FrameClamps = new List<(float z, List<Vector3> clamps, bool rod)>();
+
         readonly List<Corner> corners = new List<Corner>();
         readonly List<System.Action> steps = new List<System.Action>();
         static Mesh coilMesh;
@@ -73,6 +79,14 @@ namespace Offroad.Vehicle.Parts
                 var w = c.wheel;
                 float s = c.left ? -1f : 1f;
                 Vector3 top = new Vector3(s * 0.46f, 0.72f, z - 0.03f);
+                // A drawn frame: the strut tops bolt under the beam the axle clamps to on that side.
+                var sfc = FrameClamps.Find(fc => Mathf.Abs(fc.z - z) < 0.25f);
+                if (sfc.clamps != null)
+                {
+                    Vector3 pick = default; float bd = float.MaxValue;
+                    foreach (var cl in sfc.clamps) { float d = Mathf.Abs(cl.x - s * 0.46f); if (d < bd) { bd = d; pick = cl; } }
+                    if (bd < float.MaxValue) top = new Vector3(pick.x, pick.y - 0.03f, z - 0.03f);
+                }
                 Vector3 armPivot = new Vector3(s * 0.2f, hubRest - 0.07f, z);
                 Vector3 rackEnd = new Vector3(s * 0.22f, hubRest + 0.03f, z - 0.14f);
                 Vector3 diffSide = diff + new Vector3(s * 0.12f, 0f, 0f);
@@ -116,6 +130,17 @@ namespace Offroad.Vehicle.Parts
             var pumpkin = NewPiece("Diff", false, 0.26f, 0.24f, PartMaterials.Metal);
             var shaft = NewPiece("RearDriveshaft", true, 0.05f, 0.05f, PartMaterials.Steel);
             if (!l.axle.driven) { pumpkin.t.gameObject.SetActive(false); shaft.t.gameObject.SetActive(false); } // trailer axle: nothing drives it
+            // A drawn frame: hang the springs (or straps) under the beams the axle really clamps to.
+            var fc = FrameClamps.Find(c => Mathf.Abs(c.z - z) < 0.25f);
+            bool drawn = fc.clamps != null && fc.clamps.Count > 0, rod = drawn && fc.rod;
+            Vector3 ClampFor(float s)
+            {
+                Vector3 best = default; float bd = float.MaxValue;
+                foreach (var c in fc.clamps) { float d = Mathf.Sign(c.x) == s && Mathf.Abs(c.x) > 0.15f ? Mathf.Abs(c.x - s * 0.45f) : 10f + Mathf.Abs(c.x); if (d < bd) { bd = d; best = c; } }
+                return best;
+            }
+            float[] railX = { -0.45f, 0.45f }, railY = { frameY, frameY };
+            if (drawn) for (int side = 0; side < 2; side++) { var c = ClampFor(side == 0 ? -1f : 1f); railX[side] = c.x; railY[side] = c.y - 0.04f; }
             var leaves = new List<(Piece a, Piece b, float frac, float drop)>();
             var shocks = new List<Piece>();
             var clamps = new List<Piece>();
@@ -132,8 +157,9 @@ namespace Offroad.Vehicle.Parts
             for (int side = 0; side < 2; side++)
             {
                 float s = side == 0 ? -1f : 1f;
-                Fixed("Hanger", new Vector3(s * 0.45f, frameY - 0.07f, z + 0.52f), new Vector3(0.04f, 0.08f, 0.05f), PartMaterials.Black);
-                Fixed("Shackle", new Vector3(s * 0.45f, frameY - 0.1f, z - 0.52f), new Vector3(0.04f, 0.12f, 0.04f), PartMaterials.Black);
+                if (rod) continue;
+                Fixed("Hanger", new Vector3(railX[side], railY[side] - 0.07f, z + 0.52f), new Vector3(0.04f, 0.08f, 0.05f), PartMaterials.Black);
+                Fixed("Shackle", new Vector3(railX[side], railY[side] - 0.1f, z - 0.52f), new Vector3(0.04f, 0.12f, 0.04f), PartMaterials.Black);
             }
             var wl = l.wheel; var wr = r.wheel;
             steps.Add(() =>
@@ -154,10 +180,20 @@ namespace Offroad.Vehicle.Parts
                 for (int side = 0; side < 2; side++)
                 {
                     float s = side == 0 ? -1f : 1f;
-                    float t = (s * 0.45f + halfTrack) / (2f * halfTrack);
+                    float t = Mathf.Clamp01((railX[side] + halfTrack) / (2f * halfTrack));
                     Vector3 seat = Vector3.Lerp(hl, hr, t) + axleUp * 0.05f;
-                    Vector3 eye = L(new Vector3(s * 0.45f, frameY - 0.1f, z + 0.52f));
-                    Vector3 shackle = L(new Vector3(s * 0.45f, frameY - 0.15f, z - 0.52f));
+                    Vector3 eye = L(new Vector3(railX[side], railY[side] - 0.1f, z + 0.52f));
+                    Vector3 shackle = L(new Vector3(railX[side], railY[side] - 0.15f, z - 0.52f));
+                    if (rod)
+                    {
+                        // A plain rod: a steel strap from the axle straight up round the beam, nothing springy.
+                        for (int k = 0; k < 3; k++) { var (a0, b0, _, _) = leaves[side * 3 + k]; a0.t.gameObject.SetActive(k == 0); b0.t.gameObject.SetActive(false); }
+                        Stretch(leaves[side * 3].a, seat - axleUp * 0.03f, L(new Vector3(railX[side], railY[side] + 0.08f, z)), transform.forward);
+                        clamps[side].t.SetPositionAndRotation(seat - axleUp * 0.04f, Quaternion.LookRotation(fwd, axleUp));
+                        clamps[side].t.localScale = new Vector3(0.08f, 0.12f, 0.09f);
+                        shocks[side].t.gameObject.SetActive(false);
+                        continue;
+                    }
                     for (int k = 0; k < 3; k++)
                     {
                         var (a, b, frac, drop) = leaves[side * 3 + k];
@@ -168,7 +204,7 @@ namespace Offroad.Vehicle.Parts
                     clamps[side].t.SetPositionAndRotation(seat - axleUp * 0.04f, Quaternion.LookRotation(fwd, axleUp));
                     clamps[side].t.localScale = new Vector3(0.08f, 0.12f, 0.09f);
                     Vector3 shockLow = Vector3.Lerp(hl, hr, (s * 0.33f + halfTrack) / (2f * halfTrack)) - fwd * 0.1f;
-                    Stretch(shocks[side], shockLow, L(new Vector3(s * 0.36f, frameY - 0.02f, z - 0.3f)));
+                    Stretch(shocks[side], shockLow, L(new Vector3(railX[side] * 0.8f, railY[side] - 0.02f, z - 0.3f)));
                 }
             });
         }

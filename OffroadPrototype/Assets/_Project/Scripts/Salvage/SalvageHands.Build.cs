@@ -24,7 +24,7 @@ namespace Offroad.Salvage
 
         // A part in your hands and the place for it.
         PickupTruck buildOn;
-        Vector3 buildAt; string buildWhy; int buildTurns;
+        Vector3 buildAt; string buildWhy; float buildYaw;
         bool snapped;
         // Something on a machine that you could take off.
         PickupTruck offFrom; PartPlacement offPart; string offWhy;
@@ -138,10 +138,10 @@ namespace Offroad.Salvage
             {
                 if ((t.transform.position - me.transform.position).sqrMagnitude > 36f) continue;
                 var bp = BlueprintOf(t);
-                int quarters = BuildRules.RuleOf(PartCatalog.Get(Carrying.partId))?.mount == Mount.OnBeam ? Turns : 0;
-                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), quarters, LiftingHelp(me), out var at, out var why)) continue;
+                float yaw = BuildRules.RuleOf(PartCatalog.Get(Carrying.partId))?.mount == Mount.OnBeam ? Turns * TurnStep : 0f;
+                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), yaw, LiftingHelp(me), out var at, out var why)) continue;
                 if (!Reachable(me, cam, t.transform.TransformPoint(at), WorkReach)) continue;
-                snapped = true; buildOn = t; buildAt = at; buildTurns = quarters;
+                snapped = true; buildOn = t; buildAt = at; buildYaw = yaw;
                 buildWhy = LiveBuild.Busy(t) ?? why;
                 HasSpot = false; TooHigh = false;
                 return;
@@ -311,7 +311,7 @@ namespace Offroad.Salvage
         {
             var lp = Carrying; var t = buildOn;
             waiting = true;
-            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = new Vector3(0f, buildTurns * 90f, 0f) }, help = LiftingHelp(me) }, (ok, why, _) =>
+            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = new Vector3(0f, buildYaw, 0f) }, help = LiftingHelp(me) }, (ok, why, _) =>
             {
                 waiting = false;
                 if (!ok) { Notice.Show(why); return; }
@@ -448,7 +448,7 @@ namespace Offroad.Salvage
                     if (partGhost.TryGetComponent<LODGroup>(out var lod)) DestroyImmediate(lod);
                 }
                 partGhost.SetActive(true);
-                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation * Quaternion.Euler(0f, buildTurns * 90f, 0f));
+                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation * Quaternion.Euler(0f, buildYaw, 0f));
                 Tint(partGhost, buildWhy == null);
             }
             else if (partGhost != null) partGhost.SetActive(false);

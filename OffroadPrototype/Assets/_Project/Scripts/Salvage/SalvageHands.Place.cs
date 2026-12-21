@@ -35,7 +35,9 @@ namespace Offroad.Salvage
             return Mathf.Abs((rot * Vector3.right).y) * e.x + Mathf.Abs((rot * Vector3.up).y) * e.y + Mathf.Abs((rot * Vector3.forward).y) * e.z;
         }
 
-        Quaternion HoldRotation(OnFootPlayer me) => Quaternion.LookRotation(me.transform.forward, Vector3.up) * Quaternion.Euler(0f, Turns * 90f, 0f);
+        /// <summary>One press of the turn key: an eighth of a turn, so a part can sit at an angle, not just square.</summary>
+        public const float TurnStep = 45f;
+        Quaternion HoldRotation(OnFootPlayer me) => Quaternion.LookRotation(me.transform.forward, Vector3.up) * Quaternion.Euler(0f, Turns * TurnStep, 0f);
 
         /// <summary>Looks where the camera points for a flat-ish spot to put the carried part on. Called each frame while carrying.</summary>
         void FindSpot(OnFootPlayer me)
@@ -109,12 +111,14 @@ namespace Offroad.Salvage
         void PlaceUpdate(OnFootPlayer me, InputReader input)
         {
             if (aimCart != null || aimGrinder || aimStow) { HasSpot = false; TooHigh = false; } else FindSpot(me);
-            if (input != null && input.TurnPressed) Turns = (Turns + 1) % 4;
+            if (input != null && input.TurnPressed) Turns = (Turns + 1) % 8;
             bool click = input != null && input.Primary && !primaryWas;
             primaryWas = input != null && input.Primary;
             UpdateMarker();
             // With a jerry can at a pump or a vehicle, the button pours instead (E still puts it down).
-            if (click && !grabbed && fuelJob == FuelJob.None) LoadOrPutDown();
+            // A click puts it down only where the marker shows (or into the cart, hopper or shelf you look at): a stray
+            // click while you walk about never drops what you hold. E always puts it down.
+            if (click && !grabbed && fuelJob == FuelJob.None && (HasSpot || aimCart != null || AtStow || AtGrinder)) LoadOrPutDown();
         }
 
         /// <summary>Set it down: on the spot, gently, if there is one.</summary>

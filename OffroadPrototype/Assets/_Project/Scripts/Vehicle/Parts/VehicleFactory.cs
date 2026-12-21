@@ -226,6 +226,7 @@ namespace Offroad.Vehicle.Parts
 
             var placedAxles = new List<(PartSpec spec, VehiclePart part)>();
             var placedWheels = new List<(PartSpec spec, VehiclePart part)>();
+            float ridingLow = float.PositiveInfinity;   // the lowest point of wheels just along for the ride on the dolly
             var placedSprings = new List<(PartSpec spec, VehiclePart part)>();
             EngineStats engine = null;
             VehiclePart enginePart = null;
@@ -243,6 +244,7 @@ namespace Offroad.Vehicle.Parts
                 // axles, wheels and springs just sit on it (shown, weighed, not used).
                 if (hasDolly && !onDolly && PartIds.IsDolly(pl.part)) continue;
                 bool riding = onDolly && !PartIds.IsDolly(pl.part) && (spec.kind == PartKind.Axle || spec.kind == PartKind.Wheel || spec.kind == PartKind.Springs);
+                if (riding && spec.kind == PartKind.Wheel && spec.wheel != null) ridingLow = Mathf.Min(ridingLow, pl.position.y - TyreCatalog.Sizes[Mathf.Clamp(spec.wheel.tyreSize, 0, TyreCatalog.Sizes.Length - 1)].Radius);
                 rng = Hash(rng + (uint)i * 7919u);
                 float condition = pl.condition >= 0f ? Mathf.Clamp01(pl.condition)
                                   : Mathf.Lerp(bp.wornMin, bp.wornMax, (rng & 0xFFFF) / 65535f);
@@ -332,6 +334,15 @@ namespace Offroad.Vehicle.Parts
                 Debug.LogError($"[Parts] {bp.name}: needs two axles with two wheels each to drive (for now)");
                 return null;
             }
+            // On the (hidden) dolly, its own wheels must never hang below what holds it up, or they sink into the
+            // ground: the dolly's castors stand tall enough to keep them clear.
+            if (onDolly && !float.IsPositiveInfinity(ridingLow))
+                foreach (var w in new[] { truck.frontLeft, truck.frontRight, truck.rearLeft, truck.rearRight })
+                {
+                    float bottom = w.transform.parent.localPosition.y + w.transform.localPosition.y - w.travel - w.radius;
+                    float drop = bottom - (ridingLow - 0.06f);
+                    if (drop > 0f) w.transform.localPosition += Vector3.down * drop;
+                }
             float fb = truck.frontLeft.maxBrakeTorque, rbk = truck.rearLeft.maxBrakeTorque;
             truck.brakeFrontShare = fb / (fb + rbk);
 
@@ -399,6 +410,11 @@ namespace Offroad.Vehicle.Parts
             if (anchorSpike != null) root.AddComponent<EarthAnchor>().spike = anchorSpike;
 
             truck.Locked = onDolly;
+            // A drawn frame: tell the rig where each axle really clamps, so springs and straps hang from those beams.
+            if (bp.parts.Exists(p => p.IsTube))
+                foreach (var ax in bp.parts)
+                    if (!PartIds.IsDolly(ax.part) && PartCatalog.Get(ax.part)?.kind == PartKind.Axle)
+                        rig.FrameClamps.Add((ax.position.z, Offroad.Building.BuildRules.Rails(bp, ax.position.z), ax.part.StartsWith("axle.rod")));
             rig.Build(paint);
             Debug.Log($"[Parts] built {bp.name}: {assembly.parts.Count} parts, {mass:0} kg, balance {com.z:0.00} m forward, {com.y:0.00} m up");
             Offroad.Look.VehicleDirt.On(truck);
@@ -414,7 +430,8 @@ namespace Offroad.Vehicle.Parts
             var a = axle.Copy();
             if (s == null)
             {
-                a.springRate *= 0.3f; a.travel *= 0.35f; a.mountY -= 0.05f;
+                // No springs: only the tyres and the frame give, but never so little that a wheel skips off every bump.
+                a.springRate *= 0.3f; a.travel = Mathf.Max(a.travel * 0.35f, 0.05f); a.mountY -= 0.05f;
                 return a;
             }
             a.springRate *= s.rateScale;

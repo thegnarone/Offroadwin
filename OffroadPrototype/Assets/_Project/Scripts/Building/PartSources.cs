@@ -17,7 +17,7 @@ namespace Offroad.Building
         /// <summary>The makeshift part the bench makes for a need: the cheap one you can have on day one.</summary>
         public static string Makeshift(BuildNeed need, Blueprint bp)
         {
-            if (need?.kind == null) return null;
+            if (need?.kind == null || need.id.StartsWith("attach ")) return null;   // it has the part: it just isn't joined on
             switch (need.kind.Value)
             {
                 case PartKind.Axle:
@@ -35,7 +35,7 @@ namespace Offroad.Building
         /// <summary>A part of this kind on the shelf (your parts bin), if there is one that would do.</summary>
         public static string OnShelf(BuildNeed need)
         {
-            if (need?.kind == null) return null;
+            if (need?.kind == null || need.id.StartsWith("attach ")) return null;   // it has the part: it just isn't joined on
             return PartsBin.Ids().FirstOrDefault(id =>
             {
                 var s = PartCatalog.Get(id);
@@ -48,7 +48,7 @@ namespace Offroad.Building
         /// <summary>A part of this kind lying loose near the stand (not in someone's hands), if there is one.</summary>
         public static LoosePart Lying(BuildNeed need, Vector3 near, float within = 25f)
         {
-            if (need?.kind == null) return null;
+            if (need?.kind == null || need.id.StartsWith("attach ")) return null;   // it has the part: it just isn't joined on
             LoosePart best = null; float bestD = within * within;
             foreach (var lp in LoosePart.All)
             {
@@ -78,6 +78,7 @@ namespace Offroad.Building
         public static string Where(BuildNeed need, Blueprint bp, Vector3 near)
         {
             if (need == null || need.done) return null;
+            if (need.id.StartsWith("attach ")) return need.how;
             if (need.kind == null) return need.category == BuildCategory.Frame ? (MaterialStock.Kg(MatKind.Timber) + MaterialStock.Kg(MatKind.Steel) < 3f ? "Beams need timber (saw logs) or steel (grind scrap)" : null) : null;
             string shelf = OnShelf(need);
             if (shelf != null) return $"There's one on the shelf: {PartCatalog.Get(shelf).name.ToLowerInvariant()}";

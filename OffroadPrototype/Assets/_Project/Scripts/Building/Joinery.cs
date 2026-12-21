@@ -74,7 +74,7 @@ namespace Offroad.Building
                     case Mount.OnBeam:
                         var s = PartCatalog.Get(x.part);
                         foreach (var t in tubes)
-                            if (BuildRules.RestsOn(s, t, x.position, BuildRules.Quarters(x.turn))) { ToSegment(x.position, t.position, t.end, out var on); Add(x, t, on); }
+                            if (BuildRules.RestsOn(s, t, x.position, BuildRules.Yaw(x.turn))) { ToSegment(x.position, t.position, t.end, out var on); Add(x, t, on); }
                         break;
                 }
             }
@@ -120,27 +120,36 @@ namespace Offroad.Building
         static bool Counts(PartPlacement p) => p.IsTube || BuildRules.RuleOf(p) != null;
 
         /// <summary>
-        /// The pieces joined (through joints that hold, leaving out `skip`) to the running gear: the axles. With no axle
-        /// on yet, to the first beam. The jig holds everything else up for now.
+        /// The pieces joined together (through joints that hold, leaving out `skip`) into the biggest one piece: the
+        /// machine. Anything not in it is loose, even an axle sitting on its own: two axles that are each on their own
+        /// don't make a machine.
         /// </summary>
         public static HashSet<int> Joined(Blueprint bp, BuildJoint skip = null)
         {
-            var seen = new HashSet<int>();
-            var start = BuildRules.Mounted(bp, Mount.Rails).Select(p => p.id).ToList();
-            if (start.Count == 0) { var first = bp.parts.Where(p => p.IsTube).OrderBy(p => p.id).FirstOrDefault(); if (first != null) start.Add(first.id); }
-            var todo = new Stack<int>(start);
-            foreach (var s in start) seen.Add(s);
-            while (todo.Count > 0)
+            var best = new HashSet<int>();
+            var all = new HashSet<int>();
+            foreach (var p in bp.parts.Where(Counts).OrderBy(p => p.IsTube ? 1 : 0).ThenBy(p => p.id))
             {
-                int id = todo.Pop();
-                foreach (var j in bp.joints)
+                if (all.Contains(p.id)) continue;
+                var seen = new HashSet<int> { p.id };
+                var todo = new Stack<int>(); todo.Push(p.id);
+                while (todo.Count > 0)
                 {
-                    if (j == skip || !j.Holds || !j.Has(id)) continue;
-                    int o = j.Other(id);
-                    if (seen.Add(o)) todo.Push(o);
+                    int id = todo.Pop();
+                    foreach (var j in bp.joints)
+                    {
+                        if (j == skip || !j.Holds || !j.Has(id)) continue;
+                        int o = j.Other(id);
+                        if (seen.Add(o)) todo.Push(o);
+                    }
                 }
+                all.UnionWith(seen);
+                // The biggest piece wins; on a tie, the one with the running gear in it.
+                bool gear = seen.Any(i => BuildRules.RuleOf(bp.ById(i))?.mount == Mount.Rails);
+                bool bestGear = best.Any(i => BuildRules.RuleOf(bp.ById(i))?.mount == Mount.Rails);
+                if (seen.Count > best.Count || seen.Count == best.Count && gear && !bestGear) best = seen;
             }
-            return seen;
+            return best;
         }
 
         /// <summary>Pieces not joined to the rest yet (or any more).</summary>

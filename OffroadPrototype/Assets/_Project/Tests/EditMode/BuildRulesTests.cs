@@ -100,10 +100,9 @@ namespace Offroad.Tests
             Assume.That(bed.massSize.x, Is.Not.EqualTo(bed.massSize.z).Within(0.05f), "a bed longer one way than the other");
             // Find a spot between the crossbars where it reaches the rails one way round but not the other.
             Vector3 at = new Vector3(0f, Y + 0.021f, -0.62f);
-            bool straight = BuildRules.Fits(bp, bed.id, at, 0, false, out _), turned = BuildRules.Fits(bp, bed.id, at, 1, false, out _);
+            bool straight = BuildRules.Fits(bp, bed.id, at, 0, false, out _), turned = BuildRules.Fits(bp, bed.id, at, 90f, false, out _);
             Debug.Log($"[Turn] bed {bed.massSize}: straight {straight}, turned {turned}");
-            Assert.That(BuildRules.Quarters(new Vector3(0f, -90f, 0f)), Is.EqualTo(3));
-            Assert.That(BuildRules.Quarters(new Vector3(0f, 450f, 0f)), Is.EqualTo(1));
+            Assert.That(BuildRules.Fits(bp, bed.id, at, 45f, false, out _) || !straight, Is.True, "at an angle between the two, it still rests on the beams it did");
             var op = Add(bed.id, at); op.part.turn = new Vector3(0f, 90f, 0f);
             if (turned) { Must(bp, op); Assert.That(bp.parts.Last().turn.y, Is.EqualTo(90f), "kept on the build"); }
             else Assert.That(BuildRules.Do(bp, op, Room, out _, out _), Is.False, "the rules check it turned");

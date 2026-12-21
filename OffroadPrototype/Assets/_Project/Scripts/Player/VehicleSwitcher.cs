@@ -207,6 +207,11 @@ namespace Offroad.Player
         public void EnterVehicle(PickupTruck v)
         {
             if (Current != null) Current.hasDriver = false;
+            if (v != null && Offroad.Garage.GarageBuilder.IsDrawn(v) && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly vasm) && vasm.Peek != null && Offroad.Vehicle.Parts.VehicleFactory.RunsOnDolly(vasm.Peek))
+            {
+                var stuck = Offroad.Building.BuildGuide.Next(vasm.Peek);
+                Offroad.UI.Notice.Show(stuck != null ? "It won't drive yet. " + stuck.how : "It won't drive yet: it needs its own two axles and four wheels");
+            }
             Current = v;
             v.hasDriver = true;
             player.gameObject.SetActive(false);
