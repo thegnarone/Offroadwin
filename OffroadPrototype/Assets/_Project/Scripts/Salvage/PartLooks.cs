@@ -241,8 +241,28 @@ namespace Offroad.Salvage
 
         static Material alloyMat;
 
+        /// <summary>The makeshift pump engine: one finned cylinder leaning over, a pull start, a little tank on top, on a tube frame.</summary>
+        static Material pumpRed;
+        static void PumpEngine(ItemMesh m)
+        {
+            pumpRed ??= PartMaterials.Grimy("Pump red", new Color(0.62f, 0.12f, 0.07f), 0.35f, 0.1f, 0.4f); var red = pumpRed; var black = PartMaterials.Black; var alloy = PartMaterials.Metal;
+            foreach (float s in new[] { -1f, 1f }) m.MBar(V(s * 0.17f, 0.02f, -0.18f), V(s * 0.17f, 0.02f, 0.18f), 0.03f, PartMaterials.Steel);   // skid frame
+            m.MBox(V(0f, 0.12f, 0f), V(0.26f, 0.16f, 0.28f), red);                                                    // crankcase
+            m.MCyl(V(0.06f, 0.26f, 0f), 0.13f, 0.16f, alloy, V(0f, 0f, -25f));                                      // cylinder, leaning
+            for (int i = 0; i < 5; i++) m.MCyl(V(0.06f + 0.015f * i, 0.21f + i * 0.025f, 0f), 0.16f, 0.006f, alloy, V(0f, 0f, -25f));   // fins
+            m.MBox(V(-0.06f, 0.3f, 0.02f), V(0.2f, 0.09f, 0.16f), red);                                              // fuel tank
+            m.MCyl(V(-0.06f, 0.355f, 0.05f), 0.035f, 0.02f, black);                                                  // its cap
+            m.MCyl(V(0f, 0.15f, 0.16f), 0.2f, 0.05f, black, V(90f, 0f, 0f));                                         // pull-start cover
+            m.MBar(V(0f, 0.15f, 0.19f), V(0.04f, 0.2f, 0.24f), 0.012f, black);
+            m.MBox(V(0.05f, 0.205f, 0.245f), V(0.06f, 0.02f, 0.02f), black);                                         // the handle
+            m.MCyl(V(0.2f, 0.16f, -0.05f), 0.09f, 0.12f, PartMaterials.Rust, V(0f, 0f, 90f));                        // muffler
+            m.MCyl(V(0f, 0.1f, -0.17f), 0.03f, 0.08f, PartMaterials.Steel, V(90f, 0f, 0f));                          // shaft
+            m.MCyl(V(0f, 0.1f, -0.21f), 0.11f, 0.012f, PartMaterials.Iron, V(90f, 0f, 0f));                          // chain sprocket
+        }
+
         static void Engine(ItemMesh m, string id)
         {
+            if (id == PartIds.PumpEngine) { PumpEngine(m); return; }
             bool micro = id == PartIds.MicroEngine, pickup = id == PartIds.EnginePickup;
             int cyl = micro ? 3 : 4;
             float L = micro ? 0.36f : pickup ? 0.58f : 0.46f, W = micro ? 0.24f : pickup ? 0.32f : 0.28f, sump = micro ? 0.1f : 0.13f, H = micro ? 0.24f : pickup ? 0.34f : 0.28f;

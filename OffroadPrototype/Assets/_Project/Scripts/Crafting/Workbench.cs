@@ -64,7 +64,7 @@ namespace Offroad.Crafting
 
         static Recipe ForBin(string part, string name, string line, float condition, params (MatKind, float)[] cost) => new Recipe
         {
-            id = part, icon = part, name = name, line = line, cost = cost, seconds = 3.5f, make = () => { PartsBin.Put(part, condition); Notice.Show($"{name} made: it's in your parts bin"); }
+            id = part, icon = part, name = name, line = line, cost = cost, seconds = 3.5f, make = () => { PartsBin.Put(part, condition); Notice.Show($"{name} made: it's on the shelf"); }
         };
 
         static Recipe ForFloor(string what, string name, string line, int count, float seconds, params (MatKind, float)[] cost) => new Recipe
@@ -91,10 +91,22 @@ namespace Offroad.Crafting
         {
             new Recipe { id = "saw.timber", icon = "saw.timber", name = "Saw timber", line = $"{SawTimber:0} kg of beams to build with", cost = Cost((MatKind.Logs, SawLogs)), seconds = 3f, make = () => { MaterialStock.Add(MatKind.Timber, SawTimber); Notice.Show($"{SawTimber:0} kg of timber: draw with it on the stand"); } },
             ForBin(PartIds.PlankBed, "Plank bed", "Light, with boards all round", 1f, (MatKind.Timber, 22f), (MatKind.Steel, 2f)),
-            new Recipe { id = PartIds.WheelWood, icon = PartIds.WheelWood, name = "Wooden wheels, a pair", line = "Wobbly, slow, nearly free", cost = Cost((MatKind.Timber, 18f), (MatKind.Steel, 2f)), seconds = 4f, make = () => { PartsBin.Put(PartIds.WheelWood, 1f); PartsBin.Put(PartIds.WheelWood, 1f); Notice.Show("Two wooden wheels made: they are in your parts bin"); } },
             ForFloor(Crafted.Ramp, "Plank ramps, a pair", "Drive up onto things", 2, 4f, (MatKind.Timber, 44f)),
             ForFloor(Crafted.Crib, "Cribbing, a pair", "Stack under a wheel to lift it", 2, 2.5f, (MatKind.Timber, 22f)),
             ForFloor(Crafted.Sled, "Log sled", "Load it, then winch it home", 1, 4f, (MatKind.Timber, 44f), (MatKind.Steel, 2f)),
+        };
+        static Recipe WoodWheels() => new Recipe { id = PartIds.WheelWood, icon = PartIds.WheelWood, name = "Wooden wheels x2", line = "Wobbly, slow, nearly free", cost = Cost((MatKind.Timber, 18f), (MatKind.Steel, 2f)), seconds = 4f, make = () => { PartsBin.Put(PartIds.WheelWood, 1f); PartsBin.Put(PartIds.WheelWood, 1f); Notice.Show("Two wooden wheels made: they are on the shelf"); } };
+
+        static List<Recipe> makeshift;
+        /// <summary>Everything a first machine needs, rough and cheap: worse than the real parts, but you can have them on day one.</summary>
+        public static List<Recipe> MakeshiftRecipes => makeshift ??= new List<Recipe>
+        {
+            ForBin(PartIds.RodFrontAxle, "Rod axle, steering", "Goes at the front. No springs", 1f, (MatKind.Steel, 8f)),
+            ForBin(PartIds.RodRearAxle, "Rod axle, chain drive", "Goes at the back. The engine turns it", 1f, (MatKind.Steel, 10f)),
+            WoodWheels(),
+            ForBin(PartIds.PlankSeat, "Plank seat", "A board to sit on", 1f, (MatKind.Timber, 4f)),
+            new Recipe { id = PartIds.PumpEngine, icon = PartIds.PumpEngine, name = "Pump engine", line = "7 hp. Light enough to lift on alone", cost = Cost((MatKind.Steel, 14f), (MatKind.Copper, 2f)), seconds = 5f, make = () => { PartsBin.Put(PartIds.PumpEngine, 0.9f); Notice.Show("Pump engine made: it's on the shelf. Pull the cord and pray"); } },
+            ForBin(PartIds.TankSmall, "Mower tank", "Holds a little petrol", 1f, (MatKind.Steel, 3f)),
         };
         public static List<Recipe> ToolRecipes => tools ??= new List<Recipe>
         {
@@ -117,9 +129,9 @@ namespace Offroad.Crafting
             ForBin(PartIds.LogBed, "Log bed", "Something to carry loads on", 1f, (MatKind.Logs, 60f), (MatKind.Steel, 5f)),
             ForBin(PartIds.BucketSeat, "Bucket seat", "Every machine needs one", 0.8f, (MatKind.Steel, 8f), (MatKind.Rubber, 3f)),
             ForBin(PartIds.SmallWinch, "Small winch", "Pulls you out, or things in", 0.9f, (MatKind.Steel, 25f), (MatKind.Copper, 8f)),
-            ForBin(PartIds.SpringsHeavy, "Heavy springs, one axle", "Stiffer, for heavy loads", 0.9f, (MatKind.Steel, 22f), (MatKind.Rubber, 2f)),
+            ForBin(PartIds.SpringsHeavy, "Heavy springs", "One axle. Stiffer, for loads", 0.9f, (MatKind.Steel, 22f), (MatKind.Rubber, 2f)),
         };
-        public static IEnumerable<Recipe> AllRecipes => ToolRecipes.Concat(FieldRecipes).Concat(BuildRecipes).Concat(SawRecipes);
+        public static IEnumerable<Recipe> AllRecipes => ToolRecipes.Concat(FieldRecipes).Concat(MakeshiftRecipes).Concat(BuildRecipes).Concat(SawRecipes);
 
         static void MakeCart()
         {
@@ -220,9 +232,9 @@ namespace Offroad.Crafting
             if (input != null && Time.frameCount > openedAt + 1)
             {
                 if (input.InteractPressed || input.PadCancelPressed) { Close(); return; }
-                var cols = new[] { ToolRecipes, FieldRecipes, BuildRecipes, SawRecipes };
-                if (input.MenuLeftPressed) col = (col + 3) % 4;
-                if (input.MenuRightPressed) col = (col + 1) % 4;
+                var cols = new[] { ToolRecipes, FieldRecipes, MakeshiftRecipes, BuildRecipes, SawRecipes };
+                if (input.MenuLeftPressed) col = (col + 4) % 5;
+                if (input.MenuRightPressed) col = (col + 1) % 5;
                 if (input.MenuUpPressed) row--;
                 if (input.MenuDownPressed) row++;
                 row = Mathf.Clamp(row, 0, cols[col].Count - 1);
@@ -304,8 +316,8 @@ namespace Offroad.Crafting
 
         static readonly (MatKind mat, string from)[] Sources =
         {
-            (MatKind.Steel, "wrecks and scrap heaps"), (MatKind.Logs, "fell a tree"), (MatKind.Timber, "old planks, or saw logs"), (MatKind.Rubber, "tyres, in the grinder"),
-            (MatKind.Copper, "wire, motors, engines"), (MatKind.Aluminium, "engines, in the grinder"),
+            (MatKind.Steel, "wrecks, scrap heaps"), (MatKind.Logs, "fell a tree"), (MatKind.Timber, "planks, or saw logs"), (MatKind.Rubber, "tyres, grinder"),
+            (MatKind.Copper, "wire, motors, engines"), (MatKind.Aluminium, "engines, grinder"),
         };
 
         void OnGUI()
@@ -316,14 +328,15 @@ namespace Offroad.Crafting
             {
                 title = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold };
                 head = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold };
-                name = new GUIStyle(GUI.skin.label) { fontSize = 17, fontStyle = FontStyle.Bold };
+                name = new GUIStyle(GUI.skin.label) { fontSize = 17, fontStyle = FontStyle.Bold, wordWrap = false };
                 line = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = false };
-                chip = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                chip = new GUIStyle(GUI.skin.label) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false };
                 go = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             }
             const float ch = 96f, gap = 10f, pad = 22f, top = 92f;
-            float cw = Mathf.Min(384f, (Ui.W - pad * 2f - gap * 3f - 8f) / 4f);
-            float w = cw * 4f + gap * 3f + pad * 2f, h = top + 6f * (ch + gap) + pad;
+            const int Cols = 5;
+            float cw = Mathf.Min(340f, (Ui.W - pad * 2f - gap * (Cols - 1) - 8f) / Cols);
+            float w = cw * Cols + gap * (Cols - 1) + pad * 2f, h = top + 6f * (ch + gap) + pad;
             float x = (Ui.W - w) * 0.5f, y = Mathf.Max(8f, (Ui.H - h) * 0.45f);
             Fill(new Rect(0f, 0f, Ui.W, Ui.H), new Color(0f, 0f, 0f, 0.35f));
             Fill(new Rect(x, y, w, h), Panel);
@@ -332,8 +345,10 @@ namespace Offroad.Crafting
             Text(new Rect(x + w - 520f - pad, y + 22f, 520f, 22f), Free ? "Sandbox: everything is free" : "", new GUIStyle(line) { alignment = TextAnchor.UpperRight }, Dim);
             Column(0, x + pad, y, "TOOLS", ToolRecipes);
             Column(1, x + pad + cw + gap, y, "OUT IN THE FIELD", FieldRecipes);
-            Column(2, x + pad + (cw + gap) * 2f, y, "FOR YOUR BUILDS", BuildRecipes);
-            Column(3, x + pad + (cw + gap) * 3f, y, "AT THE SAW", SawRecipes);
+            Needed();
+            Column(2, x + pad + (cw + gap) * 2f, y, "MAKESHIFT PARTS", MakeshiftRecipes);
+            Column(3, x + pad + (cw + gap) * 3f, y, "BETTER PARTS", BuildRecipes);
+            Column(4, x + pad + (cw + gap) * 4f, y, "AT THE SAW", SawRecipes);
 
             // What you have, under the middle column, and where more comes from.
             float sx = x + pad + cw + gap, sy = y + top + FieldRecipes.Count * (ch + gap) + 10f;
@@ -345,8 +360,8 @@ namespace Offroad.Crafting
                 Fill(new Rect(sx, sy, cw, 32f), Card);
                 Fill(new Rect(sx, sy + 29f, cw * Mathf.Clamp01(kg / 100f), 3f), kg >= 1f ? Good : Dim);
                 Text(new Rect(sx + 12f, sy + 5f, 110f, 22f), MaterialStock.Name(m), name, kg >= 0.5f ? Ink : Dim);
-                Text(new Rect(sx + 116f, sy + 5f, 70f, 22f), $"{kg:0} kg", name, kg >= 0.5f ? Ink : Dim);
-                Text(new Rect(sx + 196f, sy + 7f, cw - 200f, 20f), from, line, Dim);
+                Text(new Rect(sx + 104f, sy + 5f, 56f, 22f), $"{kg:0} kg", name, kg >= 0.5f ? Ink : Dim);
+                Text(new Rect(sx + 162f, sy + 7f, cw - 166f, 20f), from, line, Dim);
                 sy += 36f;
             }
             string e = InputReader.Button("E", "B", "A");
@@ -367,6 +382,20 @@ namespace Offroad.Crafting
             }
         }
 
+        /// <summary>Kinds of part the build in the garage still needs and you have none of: their cards say so.</summary>
+        static readonly HashSet<PartKind> needed = new HashSet<PartKind>();
+        static float neededAt = -1f;
+        static void Needed()
+        {
+            if (Time.unscaledTime - neededAt < 0.5f) return;
+            neededAt = Time.unscaledTime; needed.Clear();
+            var bp = Offroad.Building.BuildGuide.MainBuild();
+            if (bp == null) return;
+            foreach (var n in Offroad.Building.BuildGuide.Needs(bp))
+                if (!n.done && n.kind != null && Offroad.Building.PartSources.OnShelf(n) == null) needed.Add(n.kind.Value);
+        }
+        static bool Wanted(Recipe r) { var s = PartCatalog.Get(r.id); return s != null && needed.Contains(s.kind); }
+
         bool DrawCard(Rect r, Recipe c, bool chosen)
         {
             bool have = c.have != null && c.have(), busy = making == c;
@@ -378,7 +407,7 @@ namespace Offroad.Crafting
             if (pic != null) { GUI.color = have || can ? Color.white : new Color(1f, 1f, 1f, 0.6f); GUI.DrawTexture(new Rect(r.x + 10f, r.y + 8f, 80f, 80f), pic); GUI.color = Color.white; }
             float tx = r.x + 100f, tw = r.width - 108f;
             Text(new Rect(tx, r.y + 6f, tw, 24f), c.name, name, have ? Dim : Ink);
-            Text(new Rect(tx, r.y + 29f, tw, 20f), c.line, line, Dim);
+            if (!Wanted(c)) Text(new Rect(tx, r.y + 29f, tw, 20f), c.line, line, Dim);
             if (busy)
             {
                 var bar = new Rect(tx, r.y + 64f, tw - 8f, 14f);
@@ -390,9 +419,11 @@ namespace Offroad.Crafting
             if (have) { Text(new Rect(tx, r.y + 58f, tw, 24f), "✓ You have one", line, Good); return false; }
             // What it takes: green when you have enough, red with how much you have when you don't.
             float px = tx, want = -6f, squeeze = 14f;
-            string Tag(MatKind m, float kg, bool ok) => ok ? $"{MaterialStock.Name(m)} {kg:0}" : $"{MaterialStock.Name(m)} {MaterialStock.Kg(m):0} / {kg:0}";
+            string Tag(MatKind m, float kg, bool ok) => ok ? $"{MaterialStock.Name(m)} {kg:0}" : $"{MaterialStock.Name(m)} {MaterialStock.Kg(m):0}/{kg:0}";
             bool Enough(MatKind m, float kg) => Free || MaterialStock.Kg(m) + 0.01f >= kg;
+            chip.fontSize = 13;
             foreach (var (m, kg) in c.cost) want += chip.CalcSize(new GUIContent(Tag(m, kg, Enough(m, kg)))).x + 20f;
+            if (want > tw) { chip.fontSize = 11; want = -6f; foreach (var (m, kg) in c.cost) want += chip.CalcSize(new GUIContent(Tag(m, kg, Enough(m, kg)))).x + 20f; }
             if (want > tw) squeeze = Mathf.Max(0f, 14f - (want - tw) / c.cost.Length);   // three long ones: tighter tags, still on the card
             foreach (var (m, kg) in c.cost)
             {
@@ -404,6 +435,8 @@ namespace Offroad.Crafting
                 Text(box, s, chip, ok ? Good : Bad);
                 px += ww + 6f;
             }
+            bool wanted = Wanted(c);
+            if (wanted) { Fill(new Rect(r.x, r.y, 4f, r.height), Amber); Text(new Rect(tx, r.y + 29f, tw, 20f), "Your build needs one", line, Amber); }
             if (hot || (chosen && can)) { Frame(r, Amber, 2f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), "Make it", go, Amber); }
             else if (chosen) Frame(r, Dim, 2f);
             return can && GUI.Button(r, GUIContent.none, GUIStyle.none);

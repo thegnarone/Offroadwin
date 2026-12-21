@@ -70,6 +70,23 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void EveryNeedHasAMakeshiftPartAtTheBench()
+        {
+            var bp = Blueprints.Stand();
+            foreach (var kind in new[] { PartKind.Axle, PartKind.Wheel, PartKind.Seat, PartKind.Engine, PartKind.Tank })
+            {
+                var need = new BuildNeed { id = kind.ToString(), kind = kind };
+                string id = PartSources.Makeshift(need, bp);
+                Assert.That(PartCatalog.Get(id)?.kind, Is.EqualTo(kind), $"{kind}: {id}");
+                Assert.That(PartSources.RecipeFor(id), Is.Not.Null, $"the bench makes {id}");
+            }
+            Assert.That(PartCatalog.Get(PartIds.PumpEngine).massKg, Is.LessThan(80f), "light enough to lift on alone");
+            Assert.That(PartCatalog.Get(PartIds.RodRearAxle).axle.driven, Is.True);
+            Assert.That(PartCatalog.Get(PartIds.RodFrontAxle).axle.steering, Is.True);
+            Assert.That(PartSources.Called(PartIds.PlankSeat), Is.EqualTo("a plank seat"));
+        }
+
+        [Test]
         public void EveryKindHasAGroup()
         {
             foreach (var k in MountRules.Kinds) Assert.That(BuildGuide.KindsIn(BuildGuide.Of(k)), Does.Contain(k));

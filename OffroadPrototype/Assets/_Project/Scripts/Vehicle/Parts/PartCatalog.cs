@@ -52,6 +52,8 @@ namespace Offroad.Vehicle.Parts
         public const string PlankBed = "plate.plank_bed";
         public const string TankSmall = "tank.small", TankFlat = "tank.flat", TankDrum = "tank.drum";
         public const string WheelWood = "wheel.wood";
+        // Makeshift parts: made at the bench from the start, weaker than the real thing.
+        public const string RodFrontAxle = "axle.rod_front", RodRearAxle = "axle.rod_rear", PlankSeat = "seat.plank", PumpEngine = "engine.pump";
 
         // Salvaged from the dead full-size pickup in the field.
         public const string WheelPickup = "wheel.pickup_31";
@@ -495,6 +497,56 @@ namespace Offroad.Vehicle.Parts
                 massKg = 10f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(0.12f, 0.56f, 0.56f),
                 wheel = new WheelStats { tyreSize = TyreCatalog.WoodSize, tyreTread = TyreCatalog.WoodTread, pressureKPa = 300f, spinInertia = 0.45f },
                 build = PartShapes.Nothing,
+            });
+            // ---- Makeshift parts: what you can knock up at the bench on day one ----
+            Add(new PartSpec
+            {
+                id = PartIds.RodFrontAxle, name = "Rod axle, steering", kind = PartKind.Axle, blurb = "Makeshift. Steers, no springs: every bump comes through.",
+                job = "A steel rod with two stub hubs that swing to steer. No springs, weak brakes.",
+                massKg = 18f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.1f, 0.15f),
+                axle = new AxleStats
+                {
+                    type = SuspensionType.LeafLiveAxle, steering = true, driven = false, track = MicroDims.Track,
+                    mountY = 0.36f, travel = 0.05f, springRate = 42000f, bumpDamping = 2600f, reboundDamping = 3600f,
+                    brakeTorque = 450f, antiRoll = 0f, wornDampingMin = 0.8f,
+                },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.RodRearAxle, name = "Rod axle, chain drive", kind = PartKind.Axle, blurb = "Makeshift. The engine drives it by chain. No springs.",
+                job = "A steel rod turned by a chain from the engine. No springs, a handbrake that just about holds.",
+                massKg = 22f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.12f, 0.2f),
+                axle = new AxleStats
+                {
+                    type = SuspensionType.LeafLiveAxle, steering = false, driven = true, track = MicroDims.Track,
+                    mountY = 0.36f, travel = 0.05f, springRate = 42000f, bumpDamping = 2600f, reboundDamping = 3600f,
+                    brakeTorque = 450f, handbrake = true, antiRoll = 0f, wornDampingMin = 0.8f,
+                },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.PlankSeat, name = "Plank seat", kind = PartKind.Seat, blurb = "Makeshift. A board to sit on. Hard on the back.",
+                job = "Somewhere to sit and drive from. Just about.",
+                massKg = 5f, massCenter = new Vector3(0f, 0.15f, 0f), massSize = new Vector3(0.5f, 0.35f, 0.4f),
+                build = PartShapes.PlankSeat,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.PumpEngine, name = "Pump engine", blurb = "Makeshift. About 7 hp off a water pump. Light enough to lift on alone, slow.", kind = PartKind.Engine,
+                job = "Makes a little power. One cylinder, pull start, light enough to carry.",
+                massKg = 28f, massCenter = new Vector3(0f, 0.15f, 0f), massSize = new Vector3(0.4f, 0.4f, 0.4f),
+                engine = new EngineStats
+                {
+                    // A one-cylinder pump or generator engine, about 7 hp, with a crude gearbox and a chain down to the axle.
+                    torqueRpm = new[] { 1200f, 2000f, 2800f, 3400f, 3800f },
+                    torqueNm = new[] { 14f, 17f, 18f, 16.5f, 14f },
+                    idleRpm = 1200f, redlineRpm = 3700f, stallRpm = 1800f, stallTorqueRatio = 1.9f, engineBraking = 6f,
+                    gearRatios = new[] { 3.2f, 1.9f, 1.2f },
+                    reverseRatio = 3.4f, finalDrive = 8f, lowRangeRatio = 2.1f, wornPowerMin = 0.7f,
+                },
+                build = PartShapes.PumpEngine,
             });
             Add(new PartSpec
             {

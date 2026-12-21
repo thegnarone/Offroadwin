@@ -258,6 +258,28 @@ namespace Offroad.Vehicle.Parts
         }
 
         /// <summary>A plastic bucket seat on a steel base.</summary>
+        /// <summary>Makeshift seat: a board on two blocks with a short back board, screwed together.</summary>
+        public static void PlankSeat(PartBuild b)
+        {
+            LookKit.Attach(b, "seat:plank", g =>
+            {
+                var wood = PartMaterials.Timber;
+                for (int s = -1; s <= 1; s += 2) g.MBox(new Vector3(s * 0.17f, 0.06f, 0f), new Vector3(0.08f, 0.12f, 0.36f), wood);
+                g.MBox(new Vector3(0f, 0.135f, 0f), new Vector3(0.5f, 0.035f, 0.4f), wood);                                    // the seat board
+                for (int s = -1; s <= 1; s += 2) g.MBox(new Vector3(s * 0.17f, 0.3f, -0.2f), new Vector3(0.05f, 0.34f, 0.04f), wood, new Vector3(-8f, 0f, 0f));
+                g.MBox(new Vector3(0f, 0.36f, -0.215f), new Vector3(0.46f, 0.16f, 0.03f), wood, new Vector3(-8f, 0f, 0f));    // back board
+                for (int i = 0; i < 4; i++) g.MCyl(new Vector3((i % 2 * 2 - 1) * 0.17f, 0.154f, (i / 2 * 2 - 1) * 0.12f), 0.014f, 0.004f, PartMaterials.Zinc);
+            });
+            b.Solid("Seat", new Vector3(0f, 0.12f, 0f), new Vector3(0.5f, 0.24f, 0.4f));
+        }
+
+        /// <summary>Makeshift engine: a one-cylinder pump motor on a little frame, with a chain sprocket on its shaft.</summary>
+        public static void PumpEngine(PartBuild b)
+        {
+            EngineLook(b, Vector3.zero);
+            b.Solid("Engine", new Vector3(0f, 0.2f, 0f), new Vector3(0.4f, 0.4f, 0.4f));
+        }
+
         public static void BucketSeat(PartBuild b) => LookKit.Attach(b, "seat:bucket", PartDrawings.BucketSeat);
 
         /// <summary>The garage dolly stand: two yellow beams on castors, holding a build up while you work.</summary>

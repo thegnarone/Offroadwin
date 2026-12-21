@@ -136,6 +136,18 @@ namespace Offroad.Building
             };
         }
 
+        /// <summary>The build in the garage that's furthest along (the one with the most parts), or null.</summary>
+        public static Blueprint MainBuild()
+        {
+            Blueprint best = null; int most = -1;
+            foreach (var t in LiveBuild.Builds)
+            {
+                var bp = t != null && t.TryGetComponent(out VehicleAssembly a) ? a.Blueprint : null;
+                if (bp != null && bp.parts.Count > most) { most = bp.parts.Count; best = bp; }
+            }
+            return best;
+        }
+
         /// <summary>The checklist in one line: "Still needs: rear axle, four wheels, a seat".</summary>
         public static string StillNeeds(Blueprint bp)
         {

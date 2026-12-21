@@ -142,9 +142,15 @@ namespace Offroad.UI
                     if (held != null && BuildRules.Goes(held.Spec)) Say("Bolt the parts on", $"Hold it up to the stand. Where it turns green, hold {Hold}.  Still needs: {lacks}", best.transform.position + Vector3.up * 0.8f, "Build stand");
                     else
                     {
-                        var p = Nearest(me, l => l.partId == wanted);
-                        bool shelf = PartsBin.Count(wanted) > 0;
-                        Say("Bolt the parts on", $"They're lying about the yard. Still needs: {lacks}", shelf ? LiveBuild.Shelf : p != null ? p.Centre : (Vector3?)null, shelf ? "On the shelf" : PartCatalog.Get(wanted)?.name);
+                        // Point at the nearest way to get the next part: the shelf, one lying close by, or the bench, which can always make a makeshift one.
+                        var next = BuildGuide.Next(bp);
+                        string onShelf = PartSources.OnShelf(next);
+                        var lying = onShelf != null ? null : PartSources.Lying(next, me, 40f);
+                        string what = next != null ? char.ToUpperInvariant(next.label[0]) + next.label.Substring(1) : "Parts";
+                        var bench = Offroad.Crafting.Workbench.Bench;
+                        if (onShelf != null) Say("Bolt the parts on", $"{what}: there's one on the shelf. Still needs: {lacks}", LiveBuild.Shelf, "On the shelf");
+                        else if (lying != null) Say("Bolt the parts on", $"{what}: there's one lying close by. Still needs: {lacks}", lying.Centre, lying.Spec?.name);
+                        else Say("Bolt the parts on", $"{PartSources.Where(next, bp, me)}. Still needs: {lacks}", new Vector3(bench.center.x, G + 1.3f, bench.center.y), "Workbench");
                     }
                     break;
                 case Step.Weld:

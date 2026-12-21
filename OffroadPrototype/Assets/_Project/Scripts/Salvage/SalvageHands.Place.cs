@@ -86,7 +86,7 @@ namespace Offroad.Salvage
         }
 
         /// <summary>How high above your feet you can put the bottom of the part.</summary>
-        float MaxLiftHeight() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return m > 80f ? 1.0f : 1.6f; }
+        float MaxLiftHeight() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return Heavy(m) ? 1.0f : 1.6f; }
 
         /// <summary>Where to hold the part this physics step: over the spot you aim at, or in front of you.</summary>
         Vector3 CarryTarget(OnFootPlayer me, bool heavy, Quaternion rot)

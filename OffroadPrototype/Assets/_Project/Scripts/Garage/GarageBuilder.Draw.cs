@@ -1156,7 +1156,13 @@ namespace Offroad.Garage
                     cy += 54f;
                 }
             }
-            if (!any) { GUI.Label(new Rect(18f, cy, cw - 14f, 40f), c == BuildCategory.Extras ? "None yet: salvage them, or make them at the workbench" : "None in the bin: salvage one", dim); cy += 44f; }
+            if (!any)
+            {
+                var want = BuildGuide.Needs(bp).FirstOrDefault(n => !n.done && n.category == c && n.kind.HasValue);
+                var make = PartSources.RecipeFor(PartSources.Makeshift(want, bp));
+                string say = c == BuildCategory.Extras ? "None yet: salvage them, or make them at the workbench" : make != null ? $"None in the bin. The workbench makes a rough one: {PartSources.Called(make.id)}. Or salvage a better one" : "None in the bin: salvage one";
+                GUI.Label(new Rect(18f, cy, cw - 14f, 40f), say, dim); cy += 44f;
+            }
             return cy + 6f;
         }
 

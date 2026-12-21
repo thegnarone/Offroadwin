@@ -45,8 +45,8 @@ namespace Offroad.Yard
                        cost = new[] { (MatKind.Steel, 60f), (MatKind.Timber, 25f) }, at = new Vector3(812.2f, G + 1.35f, 533.2f), board = new Vector3(812.2f, G, 533.2f), yaw = 0f },
             new Plan { job = Job.SecondBay, after = Job.Roof, name = "Put up a second bay", gives = "a second build stand, so two things can be on the go", seconds = 9f,
                        cost = new[] { (MatKind.Steel, 140f), (MatKind.Timber, 120f) }, at = new Vector3(827.8f, G + 1.35f, 533f), board = new Vector3(827.8f, G, 533f), yaw = 0f },
-            new Plan { job = Job.Hoist, after = Job.Roof, name = "Put up a hoist", gives = "lift heavy engines on your own, and room on the stand for longer builds", seconds = 6f,
-                       cost = new[] { (MatKind.Steel, 85f) }, at = new Vector3(812.2f, G + 1.35f, 533.2f), board = new Vector3(812.2f, G, 533.2f), yaw = 0f },
+            new Plan { job = Job.Hoist, name = "Put up a chain hoist", gives = "lift heavy parts like the engine onto the stand on your own, and room for longer builds", seconds = 6f,
+                       cost = new[] { (MatKind.Steel, 35f) }, at = new Vector3(811.9f, G + 1.35f, 539.4f), board = new Vector3(811.9f, G, 539.4f), yaw = 0f },
         };
 
         readonly Dictionary<Job, GameObject> boards = new Dictionary<Job, GameObject>();
@@ -76,7 +76,7 @@ namespace Offroad.Yard
                 YardSpots.All.Add(new YardSpot
                 {
                     at = plan.at, reach = 2.6f, seconds = plan.seconds,
-                    text = () => Has(plan.job) || plan.job == Job.Hoist && !Has(plan.after) ? null : Words(plan),
+                    text = () => Has(plan.job) ? null : Words(plan),
                     may = () => { string no = WhyNot(plan); if (no != null) Notice.Show(no); return no == null; },
                     working = dt => Hammer(plan, dt), done = () => Finish(plan),
                 });
@@ -150,7 +150,7 @@ namespace Offroad.Yard
         void Show()
         {
             Grinder.Old = !Has(Job.Grinder);
-            foreach (var kv in boards) if (kv.Value != null) kv.Value.SetActive(!Has(kv.Key) && (kv.Key != Job.Hoist || Has(Job.Roof)));
+            foreach (var kv in boards) if (kv.Value != null) kv.Value.SetActive(!Has(kv.Key));
             Built(Job.Roof, SandboxYard.RoofMended);
             Built(Job.SecondBay, SandboxYard.SecondBayUp);
         }

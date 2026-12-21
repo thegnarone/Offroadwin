@@ -66,7 +66,7 @@ namespace Offroad.UI
         }
 
         float stillAt = -1f;
-        string still;
+        string still, where;
 
         /// <summary>
         /// Building by hand, once the first-steps card is behind you: a small card at the top right saying what the
@@ -77,24 +77,25 @@ namespace Offroad.UI
             if (!Offroad.Salvage.SalvageHands.AtABuild || FirstSteps.Instance != null && FirstSteps.Instance.Now != FirstSteps.Step.Done) return;
             if (Time.unscaledTime - stillAt > 0.5f)
             {
-                stillAt = Time.unscaledTime; still = null;
-                PickupTruck best = null; int most = -1;
-                foreach (var t in Offroad.Building.LiveBuild.Builds)
+                stillAt = Time.unscaledTime; still = null; where = null;
+                var bp = Offroad.Building.BuildGuide.MainBuild();
+                if (bp != null)
                 {
-                    int n = t.TryGetComponent(out VehicleAssembly a) && a.Blueprint != null ? a.Blueprint.parts.Count : -1;
-                    if (n > most) { most = n; best = t; }
+                    still = Offroad.Building.BuildGuide.StillNeeds(bp);
+                    var me = Offroad.Player.VehicleSwitcher.Instance;
+                    Vector3 near = me != null && me.OnFoot ? me.transform.position : Offroad.Vehicle.Parts.StarterTrucks.StandSpot;
+                    where = Offroad.Building.PartSources.Where(Offroad.Building.BuildGuide.Next(bp), bp, near);
                 }
-                var bp = best != null && best.TryGetComponent(out VehicleAssembly asm) ? asm.Blueprint : null;
-                if (bp != null) still = Offroad.Building.BuildGuide.StillNeeds(bp);
             }
             if (still == null) return;
-            var r = new Rect(Ui.W - 352f, 40f, 340f, 46f);
+            var r = new Rect(Ui.W - 352f, 40f, 340f, where != null ? 90f : 46f);
             GUI.color = new Color(0.06f, 0.07f, 0.08f, 0.72f);
             GUI.DrawTexture(r, white);
             GUI.color = Color.white;
             num.wordWrap = true;
             num.normal.textColor = still == "Ready to drive" ? new Color(0.55f, 0.95f, 0.55f) : new Color(1f, 0.85f, 0.45f);
-            GUI.Label(new Rect(r.x + 10f, r.y + 2f, r.width - 16f, r.height - 4f), still, num);
+            GUI.Label(new Rect(r.x + 10f, r.y + 2f, r.width - 16f, 44f), still, num);
+            if (where != null) { num.normal.textColor = new Color(0.85f, 0.88f, 0.9f); GUI.Label(new Rect(r.x + 10f, r.y + 44f, r.width - 16f, 44f), where, num); }
             num.wordWrap = false;
         }
 

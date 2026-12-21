@@ -50,7 +50,10 @@ namespace Offroad.Salvage
         /// <summary>Holding something up to the grinder: E throws it in.</summary>
         public bool AtGrinder => aimGrinder && Carrying != null;
         static bool Closed => GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen;
-        float MaxLift() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return m > 80f ? 0.7f : 0.9f; }
+        /// <summary>On the hoist (or with a friend there) a heavy part lifts like a light one.</summary>
+        bool hoisted;
+        bool Heavy(float m) => m > 80f && !hoisted;
+        float MaxLift() { float m = Carrying != null && Carrying.Spec != null ? Carrying.Spec.massKg : 30f; return Heavy(m) ? 0.7f : 0.9f; }
         // What you're looking at: a wreck point, or a loose part.
         Wreck aimWreck; int aimPoint = -1;
         LoosePart aimPart;
@@ -101,6 +104,7 @@ namespace Offroad.Salvage
             AimBuild(me);
             // Scroll wheel or d-pad up and down: lift what you carry higher (onto a bed or deck) or lower it.
             var liftInput = InputReader.Instance;
+            hoisted = Carrying != null && pushing == null && LiftingHelp(me);
             if (Carrying != null && liftInput != null) lift = Mathf.Clamp(lift + Mathf.Clamp(liftInput.Zoom * 0.15f, -0.3f, 0.3f), -0.75f, MaxLift());
             HoldingSomething = Carrying != null || Beaming;
             if (Carrying != null && !snapped && !Carrying.DragOnly && pushing == null) PlaceUpdate(me, liftInput); else { HasSpot = false; HideMarker(); }
@@ -178,7 +182,7 @@ namespace Offroad.Salvage
                 if (Vector3.Distance(Carrying.Centre, to) > 3.2f + Carrying.Size) PutDown();
                 return;
             }
-            bool heavy = mass > 80f;
+            bool heavy = Heavy(mass);
             Quaternion hold = HoldRotation(me);
             Vector3 target = CarryTarget(me, heavy, hold * Quaternion.Inverse(Carrying.CarryPose));
             lastTarget = target;
