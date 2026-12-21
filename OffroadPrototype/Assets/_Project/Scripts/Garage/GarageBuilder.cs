@@ -182,7 +182,7 @@ namespace Offroad.Garage
                 PutDown(onLift);
             }
             if (onLift != v) bolts.Clear();
-            if (v.isTrailer)
+            if (v.isTrailer && !IsStand(v))   // a trailer built on the stand stays on the stand
             {
                 var hitch = v.GetComponent<TrailerHitch>();
                 if (myTruck == null) { Notice.Show("Drive a truck in to work on a trailer (it holds the trailer up)"); return; }
@@ -213,7 +213,7 @@ namespace Offroad.Garage
 
         void PutDown(PickupTruck v)
         {
-            if (v.isTrailer)
+            if (v.isTrailer && !IsStand(v))   // a trailer built on the stand stays on the stand
             {
                 v.GetComponent<TrailerHitch>()?.Detach();
                 int i = Array.FindIndex(StarterTrucks.Trailers, t => t.name == v.name);
@@ -247,7 +247,13 @@ namespace Offroad.Garage
 
         bool Close(bool test)
         {
-            if (test && DrawMode && (VehicleFactory.RunsOnDolly(bp) || !VehicleFactory.CanBuild(bp, out _)))
+            bool machine = DrawMode && Offroad.Building.BuildGuide.Purpose(bp) == Offroad.Building.BuildPurpose.Machine;
+            if (test && machine && Offroad.Building.BuildGuide.Next(bp) != null)
+            {
+                Notice.Show(Offroad.Building.BuildGuide.StillNeeds(bp));
+                return false;
+            }
+            if (test && DrawMode && !machine && (VehicleFactory.RunsOnDolly(bp) || !VehicleFactory.CanBuild(bp, out _)))
             {
                 Notice.Show("It's still on the dolly: it needs its own two axles and four wheels to drive");
                 return false;
@@ -281,7 +287,7 @@ namespace Offroad.Garage
                     hitch.Detach();
                     hitch.Attach(myTruck);
                 }
-                else if (test) Place(onLift, TestSpot, 180f, kinematic: false);
+                else if (test) { Place(onLift, TestSpot, 180f, kinematic: false); if (machine) onLift.GetComponent<EarthAnchor>()?.SetPlanted(true, false); }
                 else PutDown(onLift);
             }
             testing = test ? onLift : null;
@@ -289,7 +295,8 @@ namespace Offroad.Garage
             if (myTruck != null) myTruck.hasDriver = VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.Current == myTruck;
             HideWalker(false);
             // On foot, a test drive puts you in the seat.
-            if (myTruck == null && test && testing != null && VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.OnFoot) VehicleSwitcher.Instance.EnterVehicle(testing);
+            if (myTruck == null && test && testing != null && testing.isTrailer) Notice.Show("Built as a trailer: back a truck up to its tongue and hitch on");
+            else if (myTruck == null && test && testing != null && VehicleSwitcher.Instance != null && VehicleSwitcher.Instance.OnFoot) VehicleSwitcher.Instance.EnterVehicle(testing);
             if (!test) Notice.Show("Done building.");   // a test drive has its own line on screen
             return true;
         }

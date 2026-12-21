@@ -1046,7 +1046,7 @@ namespace Offroad.Garage
             // Which group it's on, then the one thing to do next in big plain words.
             var badge = new Rect(x0 + 10f, 16f, 92f, DTopBarH - 24f);
             GUI.Box(badge, done ? "READY" : BuildGuide.Name((BuildCategory)(step - 1)).ToUpperInvariant(), done ? tagGood : stepBadge);
-            GUI.Label(new Rect(x0 + 114f, 12f, w - 130f, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? "a new machine" : onLift.displayName)}", head);
+            GUI.Label(new Rect(x0 + 114f, 12f, w - 130f, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? (bp.parts.Exists(p => p.IsTube) ? "so far it looks like " + BuildGuide.Called(BuildGuide.Purpose(bp)) : "starting from nothing") : onLift.displayName)}", head);
             GUI.Label(new Rect(x0 + 114f, 30f, w - 130f, DTopBarH - 36f), next, stepText);
             // A joint that will give in a hard landing: one plain line under the bar (the stress view shows which).
             if (!workshop && !stressView && Time.unscaledTime - weakAt > 0.5f) { weakAt = Time.unscaledTime; var wk = Joinery.Weakest(bp, Joinery.ViewKnock); weakLine = wk.HasValue && wk.Value.Ratio(Joinery.ViewKnock) > 1f ? (wk.Value.joint.kind == JointKind.Tack ? "A tacked joint will give in a hard landing: weld or bolt it (V shows which)" : "A joint will give in a hard landing: brace what hangs on it (V shows which)") : null; }
@@ -1084,7 +1084,8 @@ namespace Offroad.Garage
                 GUI.Label(new Rect(b.x + 10f, b.y + 8f, 26f, 28f), mark, state == BuildGuide.State.Done ? hint : dim);
                 GUI.Label(new Rect(b.x + 38f, b.y + 3f, b.width - 44f, 22f), BuildGuide.Name(c).ToUpperInvariant(), state == BuildGuide.State.Waiting ? dim : head);
                 var mine = needs.Where(n => n.category == c).ToList();
-                string sub = c == BuildCategory.Extras ? "optional: springs, winch, bed"
+                string sub = c == BuildCategory.Extras ? "winch, bed, tow tongue (a trailer)"
+                           : state == BuildGuide.State.Optional ? "not needed for " + BuildGuide.Called(BuildGuide.Purpose(bp))
                            : state == BuildGuide.State.Done ? "done"
                            : waits ?? string.Join(", ", mine.Where(n => !n.done).Select(n => n.label.ToLowerInvariant()));
                 GUI.Label(new Rect(b.x + 38f, b.y + 22f, b.width - 44f, 20f), sub, rowSmall);
@@ -1144,7 +1145,12 @@ namespace Offroad.Garage
                     GUI.Box(b, GUIContent.none, sel ? pickedBox : rowBox);
                     var ic = PartIcons.Get(id);
                     if (ic != null) GUI.DrawTexture(new Rect(b.x + 3f, b.y + 3f, 44f, 44f), ic); else GUI.Box(new Rect(b.x + 3f, b.y + 3f, 44f, 44f), "", rowBox);
-                    GUI.Label(new Rect(b.x + 54f, b.y + 3f, b.width - 104f, 20f), spec.name, row);
+                    // A long name steps down a size or two rather than running under the count.
+                    float nameW = b.width - 100f;
+                    rowFit ??= new GUIStyle(row) { wordWrap = false, clipping = TextClipping.Clip };
+                    rowFit.fontSize = row.fontSize;
+                    while (rowFit.fontSize > 10 && rowFit.CalcSize(new GUIContent(spec.name)).x > nameW) rowFit.fontSize--;
+                    GUI.Label(new Rect(b.x + 54f, b.y + 3f, nameW, 20f), spec.name, rowFit);
                     GUI.Box(new Rect(b.x + b.width - 44f, b.y + 6f, 38f, 22f), "x" + PartsBin.Count(id), tag);
                     string line = spec.axle != null ? (spec.axle.steering ? "steers  " : "") + (spec.axle.driven ? "driven  " : "") + $"{spec.massKg:0} kg"
                                 : spec.engine != null ? $"{SpecHp(spec.engine):0} hp  {spec.massKg:0} kg"
@@ -1219,6 +1225,10 @@ namespace Offroad.Garage
             GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 240f), keys, rowSmall);
         }
 
+        /// <summary>What the try-it button says: a trailer gets taken out, a machine set down to work, anything else test-driven.</summary>
+        string TryLabel => !DrawMode || bp == null ? "T  Test drive" : BuildGuide.Purpose(bp) switch { BuildPurpose.Trailer => "T  Take it out", BuildPurpose.Machine => "T  Set it to work", _ => "T  Test drive" };
+        GUIStyle rowFit;
+
         void DrawBottomBar()
         {
             float w = Screen.width - DBinW - 32f;
@@ -1233,7 +1243,7 @@ namespace Offroad.Garage
                 if (Btn("Workshop tools", 150f)) Workshop = true;
                 GUI.Label(new Rect(x + 8f, y + 2f, r.xMax - x - 290f, h), "Right drag: turn the view    Wheel: zoom\nRight-click: take off    F: turn a part", rowSmall);
                 x = r.xMax - 10f - 150f - 6f - 110f;
-                if (Btn("T  Test drive", 150f)) TestDrive();
+                if (Btn(TryLabel, 150f)) TestDrive();
                 if (Btn($"{LeaveBtn}  Done", 110f)) Done();
                 return;
             }
@@ -1253,7 +1263,7 @@ namespace Offroad.Garage
             if (Btn("Undo", 64f)) Undo();
             if (Btn("Redo", 64f)) Redo();
             x = r.xMax - 10f - 150f - 6f - 110f;
-            if (Btn("T  Test drive", 150f)) TestDrive();
+            if (Btn(TryLabel, 150f)) TestDrive();
             if (Btn($"{LeaveBtn}  Done", 110f)) Done();
         }
     }

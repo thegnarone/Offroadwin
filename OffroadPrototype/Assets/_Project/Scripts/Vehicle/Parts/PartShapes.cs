@@ -258,6 +258,25 @@ namespace Offroad.Vehicle.Parts
         }
 
         /// <summary>A plastic bucket seat on a steel base.</summary>
+        /// <summary>
+        /// A tow tongue: two bars from the bar it bolts to, meeting in front at a coupler head. The coupler is what a
+        /// truck's hook drops into, so whatever it's bolted to becomes a trailer.
+        /// </summary>
+        public static void TowTongue(PartBuild b)
+        {
+            const float reach = 0.8f, half = 0.3f;
+            LookKit.Attach(b, "hook:tongue", g =>
+            {
+                var m = PartMaterials.Tube;
+                for (int s = -1; s <= 1; s += 2) Tube(g, new Vector3(s * half, 0.02f, 0f), new Vector3(0f, 0.02f, reach - 0.08f), 0.05f, m);
+                g.MBox(new Vector3(0f, 0.02f, reach - 0.04f), new Vector3(0.08f, 0.07f, 0.14f), PartMaterials.Black);       // coupler head
+                g.MCyl(new Vector3(0f, -0.02f, reach + 0.01f), 0.07f, 0.06f, PartMaterials.Black);                          // the cup over the ball
+                g.MBar(new Vector3(0f, 0.06f, reach - 0.08f), new Vector3(0f, 0.1f, reach - 0.2f), 0.018f, PartMaterials.Steel);   // latch lever
+            });
+            b.Solid("Tongue", new Vector3(0f, 0.02f, reach * 0.5f), new Vector3(0.2f, 0.08f, reach));
+            b.Coupler = b.ToVehicle(new Vector3(0f, 0.02f, reach));
+        }
+
         /// <summary>Makeshift seat: a board on two blocks with a short back board, screwed together.</summary>
         public static void PlankSeat(PartBuild b)
         {
@@ -285,6 +304,7 @@ namespace Offroad.Vehicle.Parts
         /// <summary>The garage dolly stand: two yellow beams on castors, holding a build up while you work.</summary>
         public static void DollyStand(PartBuild b)
         {
+            if (VehicleFactory.HiddenDolly) { b.Solid("Stand", new Vector3(0f, 0.3f, 0f), new Vector3(0.3f, 0.04f, 0.3f)); return; }   // out of sight: a small hidden pad keeps the body solid
             // Two separate wheeled trestles, front and back, so it reads as a workshop jig, not a frame: a yellow box
             // beam across, rubber-padded cradles on top for the rails to sit in, white alignment ticks, and a bracket
             // at each end down to where the castor wheel's hub is. Nothing runs front to back.

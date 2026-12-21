@@ -125,6 +125,7 @@ namespace Offroad.Crafting
         };
         public static List<Recipe> BuildRecipes => builds ??= new List<Recipe>
         {
+            ForBin(PartIds.TowTongue, "Tow tongue", "Makes a build a trailer", 1f, (MatKind.Steel, 8f)),
             ForBin(PartIds.TankFlat, "Car tank", "Forty litres and a bit", 0.9f, (MatKind.Steel, 10f)),
             ForBin(PartIds.LogBed, "Log bed", "Something to carry loads on", 1f, (MatKind.Logs, 60f), (MatKind.Steel, 5f)),
             ForBin(PartIds.BucketSeat, "Bucket seat", "Every machine needs one", 0.8f, (MatKind.Steel, 8f), (MatKind.Rubber, 3f)),

@@ -9,6 +9,9 @@ namespace Offroad.Building
     /// <summary>The six groups a build is made of, in the order it usually goes together.</summary>
     public enum BuildCategory { Frame, Axles, Wheels, Seat, Engine, Extras }
 
+    /// <summary>What a build turns out to be, read from its parts (you never pick): it only changes what the hints suggest.</summary>
+    public enum BuildPurpose { Vehicle, Trailer, Machine }
+
     /// <summary>One thing a build needs before it drives.</summary>
     public class BuildNeed
     {
@@ -56,6 +59,23 @@ namespace Offroad.Building
         /// <summary>Kinds in a group, in the order they go on.</summary>
         public static IEnumerable<PartKind> KindsIn(BuildCategory c) => MountRules.Kinds.Where(k => Of(k) == c);
 
+        /// <summary>
+        /// What the parts say it is. A tow tongue and no engine or seat: a trailer. A winch (or other tool) and no axles:
+        /// a machine that stays put. Anything else: a vehicle, which is where most builds start.
+        /// </summary>
+        public static BuildPurpose Purpose(Blueprint bp)
+        {
+            if (bp == null) return BuildPurpose.Vehicle;
+            bool tongue = BuildRules.Own(bp, PartKind.Hook).Any(p => p.part == PartIds.TowTongue);
+            bool engine = BuildRules.Own(bp, PartKind.Engine).Any(), seat = BuildRules.Own(bp, PartKind.Seat).Any();
+            if (tongue && !engine && !seat) return BuildPurpose.Trailer;
+            bool tool = BuildRules.Own(bp, PartKind.Winch).Any() || BuildRules.Own(bp, PartKind.Tool).Any();
+            if (tool && !BuildRules.Own(bp, PartKind.Axle).Any() && !BuildRules.Own(bp, PartKind.Wheel).Any()) return BuildPurpose.Machine;
+            return BuildPurpose.Vehicle;
+        }
+
+        public static string Called(BuildPurpose p) => p == BuildPurpose.Trailer ? "a trailer" : p == BuildPurpose.Machine ? "a machine" : "a vehicle";
+
         /// <summary>A rail each side, running front to back.</summary>
         public static bool HasRails(Blueprint bp, out bool left, out bool right)
         {
@@ -83,22 +103,39 @@ namespace Offroad.Building
             int beams = bp.parts.Count(p => p.IsTube);
             bool rails = HasRails(bp, out bool left, out bool right);
             bool loose = Joinery.Loose(bp).Any(p => p.IsTube);
-            bool frame = FrameDone(bp);
+            var purpose = Purpose(bp);
+            bool bars = rails && beams >= 4 && !loose;
+            bool frame = purpose == BuildPurpose.Machine ? bars : FrameDone(bp);
             Add("rails", BuildCategory.Frame, "Two rails", left || right ? "Lay the other rail, front to back on the other side" : "Lay two rails, front to back, one each side", rails);
-            Add("crossbars", BuildCategory.Frame, "Bars across", "Join the rails with bars across", rails && beams >= 4 && !loose);
-            if (rails && beams >= 4 && !loose && !frame) Add("axle room", BuildCategory.Frame, "Room for axles", "Make the rails longer: an axle needs room near each end", false);
+            Add("crossbars", BuildCategory.Frame, "Bars across", "Join the rails with bars across", bars);
+            if (bars && !frame) Add("axle room", BuildCategory.Frame, "Room for axles", "Make the rails longer: an axle needs room near each end", false);
 
+            // Running gear: anything that rolls. A machine that stays put needs none.
             int axles = BuildRules.Own(bp, PartKind.Axle).Count();
-            Add("front axle", BuildCategory.Axles, "Front axle", "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
-            Add("rear axle", BuildCategory.Axles, "Rear axle", "Put the other axle across the rails near the back", axles >= 2, PartKind.Axle);
-            int wheels = BuildRules.Own(bp, PartKind.Wheel).Count();
-            Add("wheels", BuildCategory.Wheels, $"Four wheels ({Mathf.Min(wheels, 4)} of 4)", "Put a wheel on each axle end", wheels >= 4, PartKind.Wheel);
-            Add("seat", BuildCategory.Seat, "A seat", "Bolt a seat on a bar across", BuildRules.Own(bp, PartKind.Seat).Any(), PartKind.Seat);
+            if (purpose != BuildPurpose.Machine)
+            {
+                Add("front axle", BuildCategory.Axles, "Front axle", "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
+                Add("rear axle", BuildCategory.Axles, "Rear axle", "Put the other axle across the rails near the back", axles >= 2, PartKind.Axle);
+                int wheels = BuildRules.Own(bp, PartKind.Wheel).Count();
+                Add("wheels", BuildCategory.Wheels, $"Four wheels ({Mathf.Min(wheels, 4)} of 4)", "Put a wheel on each axle end", wheels >= 4, PartKind.Wheel);
+            }
+            // A trailer is done once it rolls: a truck does the rest. A vehicle needs a driver and power; a machine just power.
             bool engine = BuildRules.Own(bp, PartKind.Engine).Any();
-            Add("engine", BuildCategory.Engine, "An engine", "Bolt an engine on a bar across (near the back balances best)", engine, PartKind.Engine);
-            bool driven = BuildRules.Own(bp, PartKind.Axle).Any(a => PartCatalog.Get(a.part)?.axle?.driven ?? false);
-            if (engine && axles >= 2 && !driven) Add("driven axle", BuildCategory.Axles, "A driven axle", "Neither axle is driven: swap one for an axle the engine can turn", false, PartKind.Axle);
-            if (FuelSystem.Needed) Add("tank", BuildCategory.Engine, "A fuel tank", "Bolt a fuel tank on, then pour petrol in", BuildRules.Own(bp, PartKind.Tank).Any(), PartKind.Tank);
+            if (purpose == BuildPurpose.Vehicle)
+            {
+                Add("seat", BuildCategory.Seat, "A seat", "Bolt a seat on a bar across", BuildRules.Own(bp, PartKind.Seat).Any(), PartKind.Seat);
+                Add("engine", BuildCategory.Engine, "An engine", "Bolt an engine on a bar across (near the back balances best)", engine, PartKind.Engine);
+                bool driven = BuildRules.Own(bp, PartKind.Axle).Any(a => PartCatalog.Get(a.part)?.axle?.driven ?? false);
+                if (engine && axles >= 2 && !driven) Add("driven axle", BuildCategory.Axles, "A driven axle", "Neither axle is driven: swap one for an axle the engine can turn", false, PartKind.Axle);
+            }
+            if (purpose == BuildPurpose.Machine)
+            {
+                Add("seat", BuildCategory.Seat, "A seat", "Bolt a seat on: you work the winch from it", BuildRules.Own(bp, PartKind.Seat).Any(), PartKind.Seat);
+                Add("engine", BuildCategory.Engine, "An engine", "Bolt an engine on to drive the winch", engine, PartKind.Engine);
+                Add("winch", BuildCategory.Extras, "A winch", "Bolt a winch on: it is what this machine does", BuildRules.Own(bp, PartKind.Winch).Any(), PartKind.Winch);
+                Add("anchor", BuildCategory.Extras, "An anchor post", "Bolt an anchor post on: it spikes the ground so a pull can't drag it", BuildRules.Own(bp, PartKind.Tool).Any(), PartKind.Tool);
+            }
+            if (FuelSystem.Needed && purpose != BuildPurpose.Trailer) Add("tank", BuildCategory.Engine, "A fuel tank", "Bolt a fuel tank on, then pour petrol in", BuildRules.Own(bp, PartKind.Tank).Any(), PartKind.Tank);
             return list;
         }
 
@@ -116,7 +153,8 @@ namespace Offroad.Building
             if (c == BuildCategory.Extras) return State.Optional;
             needs ??= Needs(bp);
             var mine = needs.Where(n => n.category == c).ToList();
-            if (mine.Count == 0 || mine.All(n => n.done)) return State.Done;
+            if (mine.Count == 0) return c == BuildCategory.Frame ? State.Done : State.Optional;   // a trailer needs no seat: not a tick, just optional
+            if (mine.All(n => n.done)) return State.Done;
             return WaitsFor(bp, c, needs) != null ? State.Waiting : State.Todo;
         }
 
@@ -152,7 +190,9 @@ namespace Offroad.Building
         public static string StillNeeds(Blueprint bp)
         {
             var left = Needs(bp).Where(n => !n.done).Select(n => n.label.ToLowerInvariant()).ToList();
-            return left.Count == 0 ? "Ready to drive" : "Still needs: " + string.Join(", ", left);
+            if (left.Count > 0) return "Still needs: " + string.Join(", ", left);
+            var p = Purpose(bp);
+            return p == BuildPurpose.Trailer ? "Ready to tow: back a truck up to its tongue" : p == BuildPurpose.Machine ? "Ready to run" : "Ready to drive";
         }
     }
 }

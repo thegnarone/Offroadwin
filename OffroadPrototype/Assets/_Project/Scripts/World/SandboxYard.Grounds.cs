@@ -166,11 +166,14 @@ namespace Offroad.World
             (834f, 570.5f, 870f, 570.5f, 1.6f), (847f, 521f, 868f, 523f, 2f), (847f, 545f, 870f, 547f, 2f), (804f, 551.5f, 823f, 555f, 1.6f), (834f, 532f, 852f, 530f, 2f), (846f, 558f, 866f, 561f, 2f),
         };
 
-        /// <summary>Not much good, but enough between them for something with four wheels. Each lies by a heap (which, and where round it).</summary>
+        /// <summary>
+        /// Not much good: a couple of wheels, a tank and some springs. Axles, seats and engines come from the bench first
+        /// (makeshift ones), and the real ones from out in the valley. Each lies by a heap (which, and where round it).
+        /// </summary>
         static readonly (string part, int heap, float round, float condition)[] Useful =
         {
-            (PartIds.MicroFrontAxle, 2, 200f, 0.38f), (PartIds.MicroRearAxle, 7, 130f, 0.4f), (PartIds.MicroEngine, 8, 235f, 0.3f), (PartIds.BucketSeat, 3, 20f, 0.35f), (PartIds.TankSmall, 0, 40f, 0.5f),
-            (PartIds.MicroWheel, 1, 60f, 0.4f), (PartIds.MicroWheel, 4, 330f, 0.35f), (PartIds.MicroWheel, 13, 180f, 0.45f), (PartIds.MicroWheel, 10, 250f, 0.3f), (PartIds.MicroWheel, 12, 200f, 0.25f), (PartIds.SpringsStock, 5, 310f, 0.35f),
+            (PartIds.TankSmall, 0, 40f, 0.5f),
+            (PartIds.MicroWheel, 1, 60f, 0.4f), (PartIds.MicroWheel, 13, 180f, 0.45f), (PartIds.SpringsStock, 5, 310f, 0.35f),
         };
 
         /// <summary>Light enough to shift by hand: it's all that's between you and the garage door.</summary>

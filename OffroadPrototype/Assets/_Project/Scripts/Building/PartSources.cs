@@ -27,6 +27,7 @@ namespace Offroad.Building
                 case PartKind.Seat: return PartIds.PlankSeat;
                 case PartKind.Engine: return PartIds.PumpEngine;
                 case PartKind.Tank: return PartIds.TankSmall;
+                case PartKind.Hook: return PartIds.TowTongue;
             }
             return null;
         }

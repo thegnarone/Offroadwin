@@ -178,6 +178,8 @@ namespace Offroad.Vehicle.Parts
         }
         /// <summary>A build on the garage dolly: it rolls on the dolly's castors until it has its own two axles and four wheels.</summary>
         public static bool HasDolly(Blueprint bp) => bp.parts.Exists(p => PartIds.IsDolly(p.part));
+        /// <summary>The dolly that holds a build up until it has wheels is hidden: you start from an empty stand, not a yellow frame.</summary>
+        public static bool HiddenDolly = true;
 
         /// <summary>Its own running gear (not the dolly's): two axles and four wheels.</summary>
         public static bool OwnGearComplete(Blueprint bp)
@@ -318,7 +320,7 @@ namespace Offroad.Vehicle.Parts
                 else if (front) truck.frontRight = wheel;
                 else if (left) truck.rearLeft = wheel;
                 else truck.rearRight = wheel;
-                rig.Add(wheel, sprung, front, left);
+                if (!PartIds.IsDolly(axle.spec.id)) rig.Add(wheel, sprung, front, left);   // the hidden dolly shows nothing
                 if (front) { truck.frontAntiRoll = axle.spec.axle.antiRoll; }
                 else { truck.rearAntiRoll = axle.spec.axle.antiRoll; truck.handbrakeTorque = axle.spec.axle.handbrake ? axle.spec.axle.brakeTorque * 1.4f : 0f; }
                 truck.stockTyreSize = truck.tyreSize = wspec.wheel.tyreSize;
@@ -459,6 +461,7 @@ namespace Offroad.Vehicle.Parts
             }
             // Real wheels get the same tyre and rim as the loose one (tread, sidewall, nuts); the dolly's castors stay plain.
             if (!PartIds.IsDolly(wspec.id)) { Looks.WheelLooks.Fit(pivot.transform, wspec, wpart.condition, outward); return w; }
+            if (HiddenDolly) return w;   // a new build starts from nothing: what holds it up is out of sight
             Prim(pivot.transform, "Tyre", PrimitiveType.Cylinder, Vector3.zero, new Vector3(r * 2f, width * 0.5f, r * 2f), PartMaterials.Rubber, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Rim", PrimitiveType.Cylinder, new Vector3(outward * 0.012f, 0, 0), new Vector3(r * 1.25f, width * 0.5f + 0.004f, r * 1.25f), PartMaterials.SteelWheel, new Vector3(0, 0, 90f));
             Prim(pivot.transform, "Cap", PrimitiveType.Cylinder, new Vector3(outward * 0.02f, 0, 0), new Vector3(r * 0.45f, width * 0.5f + 0.008f, r * 0.45f), PartMaterials.Metal, new Vector3(0, 0, 90f));

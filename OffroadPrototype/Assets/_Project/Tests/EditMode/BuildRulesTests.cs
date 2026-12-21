@@ -188,7 +188,9 @@ namespace Offroad.Tests
         [Test]
         public void ANewKindOfPartIsOneLine()
         {
-            // Tow hooks don't go on drawn machines... until one rule says they bolt to a beam, two at most.
+            // Take the tow tongue rule away and hooks do not go on drawn machines... until one rule says they bolt to a beam, two at most.
+            var real = MountRules.For(PartKind.Hook);
+            MountRules.Set(PartKind.Hook, null);
             var hook = PartCatalog.All.First(s => s.kind == PartKind.Hook);
             var bp = Frame();
             var at = new Vector3(0f, Y + 0.021f, 1.25f);
@@ -206,7 +208,8 @@ namespace Offroad.Tests
                 Assert.That(MountRules.Kinds.Last(), Is.EqualTo(PartKind.Hook), "and the drawing screen lists it");
             }
             finally { MountRules.Set(PartKind.Hook, null); }
-            Assert.That(BuildRules.Goes(hook), Is.False);
+            try { Assert.That(BuildRules.Goes(hook), Is.False); }
+            finally { MountRules.Set(PartKind.Hook, real); }
         }
 
         [Test]

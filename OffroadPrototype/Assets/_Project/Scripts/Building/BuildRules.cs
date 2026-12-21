@@ -467,7 +467,9 @@ namespace Offroad.Building
             bool engine = Own(bp, PartKind.Engine).Any(), shaft = bp.parts.Any(p => p.part == PartIds.Driveshaft);
             if (engine && !shaft) bp.parts.Add(new PartPlacement(PartIds.Driveshaft, Vector3.zero, 1f));
             if (!engine && shaft) bp.parts.RemoveAll(p => p.part == PartIds.Driveshaft);
-            bp.displayName = engine && VehicleFactory.OwnGearComplete(bp) ? (string.IsNullOrEmpty(bp.displayName) || bp.displayName == "Build stand" ? "Buggy" : bp.displayName) : "Build stand";
+            var purpose = Offroad.Building.BuildGuide.Purpose(bp);
+            bool named = !string.IsNullOrEmpty(bp.displayName) && bp.displayName != "Build stand" && bp.displayName != "Buggy" && bp.displayName != "Trailer" && bp.displayName != "Machine";
+            bp.displayName = named ? bp.displayName : purpose == Offroad.Building.BuildPurpose.Trailer && VehicleFactory.OwnGearComplete(bp) ? "Trailer" : purpose == Offroad.Building.BuildPurpose.Machine && engine ? "Machine" : engine && VehicleFactory.OwnGearComplete(bp) ? "Buggy" : "Build stand";
             return say;
         }
 

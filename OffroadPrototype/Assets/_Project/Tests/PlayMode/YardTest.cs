@@ -59,8 +59,9 @@ namespace Offroad.Tests
                 var junk = LoosePart.All.Where(l => SandboxLayout.InYard(l.Centre.x, l.Centre.z)).ToList();
                 Debug.Log($"[Yard] {junk.Count} loose things in the yard, {LoosePart.All.Count} on the map; {junk.Count(l => l.Body.mass <= 40f)} light enough for one hand");
                 Assert.That(junk.Count, Is.GreaterThan(280));
-                foreach (var need in new[] { PartIds.MicroFrontAxle, PartIds.MicroRearAxle, PartIds.MicroEngine, PartIds.BucketSeat, PartIds.TankSmall }) Assert.That(junk.Any(l => l.partId == need), Is.True, "in the yard: " + need);
-                Assert.That(junk.Count(l => l.partId == PartIds.MicroWheel), Is.GreaterThanOrEqualTo(4));
+                Assert.That(junk.Any(l => l.partId == PartIds.TankSmall), Is.True, "a tank in the yard");
+                foreach (var real in new[] { PartIds.MicroFrontAxle, PartIds.MicroRearAxle, PartIds.MicroEngine }) Assert.That(junk.Any(l => l.partId == real), Is.False, "makeshift first: no " + real + " lying in the yard");
+                Assert.That(junk.Count(l => l.partId == PartIds.MicroWheel), Is.EqualTo(2));
                 foreach (var l in junk) Assert.That(l.Centre.y, Is.InRange(SandboxTown.Ground - 0.3f, SandboxTown.Ground + 4f), l.name);
 
                 foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))

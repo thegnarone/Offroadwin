@@ -54,6 +54,8 @@ namespace Offroad.Vehicle.Parts
         public const string WheelWood = "wheel.wood";
         // Makeshift parts: made at the bench from the start, weaker than the real thing.
         public const string RodFrontAxle = "axle.rod_front", RodRearAxle = "axle.rod_rear", PlankSeat = "seat.plank", PumpEngine = "engine.pump";
+        /// <summary>The front end of a trailer: an A-frame with a coupler that drops onto a tow hook.</summary>
+        public const string TowTongue = "hook.tongue";
 
         // Salvaged from the dead full-size pickup in the field.
         public const string WheelPickup = "wheel.pickup_31";
@@ -497,6 +499,13 @@ namespace Offroad.Vehicle.Parts
                 massKg = 10f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(0.12f, 0.56f, 0.56f),
                 wheel = new WheelStats { tyreSize = TyreCatalog.WoodSize, tyreTread = TyreCatalog.WoodTread, pressureKPa = 300f, spinInertia = 0.45f },
                 build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.TowTongue, name = "Tow tongue", kind = PartKind.Hook, blurb = "Makes it a trailer: back a truck up to it and hitch on.",
+                job = "An A-frame and coupler on the front: anything with wheels and one of these can be towed.",
+                massKg = 12f, massCenter = new Vector3(0f, 0f, 0.35f), massSize = new Vector3(0.7f, 0.1f, 0.8f),
+                build = PartShapes.TowTongue,
             });
             // ---- Makeshift parts: what you can knock up at the bench on day one ----
             Add(new PartSpec

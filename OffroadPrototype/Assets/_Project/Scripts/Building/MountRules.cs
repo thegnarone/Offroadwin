@@ -53,6 +53,8 @@ namespace Offroad.Building
             [PartKind.Tank] = new MountRule { mount = Mount.OnBeam, called = "tanks", most = 4, plain = "four tanks", heading = "fuel tanks", optional = true },
             [PartKind.Winch] = new MountRule { mount = Mount.OnBeam, called = "winches", most = 1, plain = "a winch", heading = "EXTRAS  ·  winches (optional)", optional = true, madeOf = new[] { (MatKind.Steel, 0.75f), (MatKind.Copper, 0.2f), (MatKind.Plastic, 0.05f) } },
             [PartKind.Plate] = new MountRule { mount = Mount.OnBeam, called = "beds", most = 1, plain = "a bed", heading = "beds for loads (optional)", optional = true },
+            [PartKind.Tool] = new MountRule { mount = Mount.OnBeam, called = "anchor posts", most = 1, plain = "an anchor post", heading = "anchor post: holds it still (optional)", optional = true },
+            [PartKind.Hook] = new MountRule { mount = Mount.OnBeam, called = "hitches", most = 1, plain = "a tow tongue or hook", heading = "tow tongue or hook (optional)", optional = true },
         };
 
         /// <summary>How this kind goes on, or null if it doesn't go on a drawn machine.</summary>

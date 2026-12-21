@@ -93,7 +93,7 @@ namespace Offroad.UI
             GUI.DrawTexture(r, white);
             GUI.color = Color.white;
             num.wordWrap = true;
-            num.normal.textColor = still == "Ready to drive" ? new Color(0.55f, 0.95f, 0.55f) : new Color(1f, 0.85f, 0.45f);
+            num.normal.textColor = still.StartsWith("Ready") ? new Color(0.55f, 0.95f, 0.55f) : new Color(1f, 0.85f, 0.45f);
             GUI.Label(new Rect(r.x + 10f, r.y + 2f, r.width - 16f, 44f), still, num);
             if (where != null) { num.normal.textColor = new Color(0.85f, 0.88f, 0.9f); GUI.Label(new Rect(r.x + 10f, r.y + 44f, r.width - 16f, 44f), where, num); }
             num.wordWrap = false;
