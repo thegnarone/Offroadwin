@@ -37,6 +37,7 @@ namespace Offroad.Salvage
 
         /// <summary>One press of the turn key: an eighth of a turn, so a part can sit at an angle, not just square.</summary>
         public const float TurnStep = 45f;
+        Vector3 holdRel;
         Quaternion HoldRotation(OnFootPlayer me) => Quaternion.LookRotation(me.transform.forward, Vector3.up) * Quaternion.Euler(0f, Turns * TurnStep, 0f);
 
         /// <summary>Looks where the camera points for a flat-ish spot to put the carried part on. Called each frame while carrying.</summary>
@@ -94,10 +95,19 @@ namespace Offroad.Salvage
         Vector3 CarryTarget(OnFootPlayer me, bool heavy, Quaternion rot)
         {
             Vector3 fwd = me.transform.forward;
-            // Looking up lifts it higher, up to over your head (less for heavy things): to tip it into the grinder or onto a deck.
+            // At the grinder or the shelf, looking up lifts it higher, up to over your head (less for heavy things). Anywhere
+            // else it stays in your hands: the scroll wheel raises it.
             var view = Camera.main;
-            float up = view != null && !snapped ? Mathf.Clamp01(view.transform.forward.y / 0.6f) * (heavy ? 0.45f : 0.95f) : 0f;
-            Vector3 front = me.transform.position + fwd * (snapped ? 0.5f + Carrying.Size * 0.45f : 0.75f + Carrying.Size * 0.6f) + Vector3.up * ((heavy ? 0.55f : 1.0f) + Mathf.Max(lift, up));
+            float up = view != null && !snapped && (aimGrinder || aimStow) ? Mathf.Clamp01((view.transform.forward.y - 0.1f) / 0.5f) * (heavy ? 0.45f : 0.95f) : 0f;
+            // Held in your hands: between them, its near side against them. Only how high and how far out they are
+            // counts (smoothed), so the walk's arm swing doesn't shake it about.
+            Vector3 rel = new Vector3(0f, heavy ? 0.6f : 1.05f, 0.35f);
+            var hp = me.Look != null ? me.Look.HoldPoint : null;
+            if (hp.HasValue) { Vector3 h = me.transform.InverseTransformPoint(hp.Value); rel = new Vector3(0f, Mathf.Clamp(h.y, 0.55f, 1.3f), Mathf.Clamp(h.z, 0.2f, 0.6f)); }
+            if (heavy) rel.y = Mathf.Min(rel.y, 0.75f);   // too heavy to hold up at your chest: low, arms straight
+            holdRel = holdRel == Vector3.zero ? rel : Vector3.Lerp(holdRel, rel, 0.15f);
+            float depth = snapped ? 0.15f + Carrying.Size * 0.3f : Mathf.Min(Carrying.Extents.x, Carrying.Extents.z) * 0.8f + 0.03f;
+            Vector3 front = me.transform.TransformPoint(holdRel) + fwd * depth + Vector3.up * Mathf.Max(lift, up);
             if (!HasSpot) return front;
             float half = HalfHeight(Carrying, rot);
             Vector3 over = Spot + Vector3.up * (half + 0.08f + Mathf.Max(0f, lift));

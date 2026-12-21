@@ -203,6 +203,24 @@ namespace Offroad.Crafting
             return Vector3.Distance(b.position, axle) < 1.8f;
         }
 
+        /// <summary>
+        /// While you push it, junk it runs into is shoved out of the way to the side, not climbed: a cart that rides up
+        /// onto a seat lying in the road tips its whole load off.
+        /// </summary>
+        void OnCollisionStay(Collision c)
+        {
+            if (!held || Part == null || Part.Remote) return;
+            var other = c.rigidbody;
+            if (other == null || other.isKinematic || other.mass > 120f) return;
+            if (other.TryGetComponent(out LoosePart lp) && Cargo.Contains(lp)) return;
+            Vector3 fwd = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
+            Vector3 off = other.worldCenterOfMass - Part.Body.worldCenterOfMass; off.y = 0f;
+            Vector3 side = Vector3.Dot(off, transform.right) >= 0f ? transform.right : -transform.right;
+            Vector3 want = fwd * Mathf.Max(1.2f, Vector3.Dot(Part.Body.linearVelocity, fwd) + 0.4f) + side * 1.6f;
+            Vector3 v = other.linearVelocity;
+            other.linearVelocity = new Vector3(want.x, Mathf.Min(v.y, 0.5f), want.z);
+        }
+
         /// <summary>Let go of.</summary>
         void LetGo()
         {

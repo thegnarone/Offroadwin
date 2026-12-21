@@ -123,7 +123,7 @@ namespace Offroad.Tests
                     var next = Thing(more % 2 == 0 ? PartIds.MicroWheel : PartIds.BucketSeat, cart.transform.position + Vector3.up * 3f);
                     string no = cart.WhyNot(next);
                     Debug.Log($"[Craft] {next.Spec.name}, half {next.Extents}: {no ?? "fits"}");
-                    if (!cart.Put(next)) break;
+                    if (!cart.Put(next)) { Object.Destroy(next.gameObject); break; }   // the one that didn't fit isn't left to fall under the wheels
                     Debug.Log($"[Craft]   at {next.strapPos}");
                     more++;
                 }

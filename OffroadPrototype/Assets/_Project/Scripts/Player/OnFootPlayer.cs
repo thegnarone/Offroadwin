@@ -12,6 +12,8 @@ namespace Offroad.Player
     {
         /// <summary>Slows you down while carrying something heavy (1 = normal).</summary>
         public static float SpeedScale = 1f;
+        /// <summary>Set while Shift means something else (placing a part freely): no running off.</summary>
+        public static bool NoSprint;
         /// <summary>The person you see (animated from how you move; its action is set by what you're doing).</summary>
         public PlayerLook Look;
         [Tooltip("A brisk walk; the body walks, it doesn't jog.")]
@@ -62,7 +64,7 @@ namespace Offroad.Player
             Vector3 fwd = cam != null ? Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized : transform.forward;
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Wish = fwd * stick.y + right * stick.x;
-            Vector3 wish = (fwd * stick.y + right * stick.x) * (input.Sprint ? sprintSpeed : walkSpeed) * SpeedScale;
+            Vector3 wish = (fwd * stick.y + right * stick.x) * (input.Sprint && !NoSprint ? sprintSpeed : walkSpeed) * SpeedScale;
 
             Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
             flat = Vector3.MoveTowards(flat, wish, acceleration * (body.isGrounded ? 1f : 0.3f) * walkSpeed * dt);

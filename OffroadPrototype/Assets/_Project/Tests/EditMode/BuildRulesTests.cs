@@ -64,6 +64,47 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void ShiftPlacesExactlyWhereYouAim()
+        {
+            var bp = Frame();
+            var rail = bp.parts.First(p => p.IsTube && Mathf.Abs(p.position.x - p.end.x) < 0.01f && p.position.x > 0.2f);
+            var look = new Ray(new Vector3(rail.position.x, Y + 2f, 0.123f), Vector3.down);
+            Assert.That(BuildRules.Spot(bp, PartIds.TankSmall, look, 0f, false, out var snapped, out _), Is.True);
+            Assert.That(snapped.z, Is.EqualTo(0.1f).Within(0.001f), "snaps to 5 cm");
+            try
+            {
+                BuildRules.Fine = true;
+                Assert.That(BuildRules.Spot(bp, PartIds.TankSmall, look, 0f, false, out var exact, out _), Is.True);
+                Assert.That(exact.z, Is.EqualTo(0.123f).Within(0.002f), "Shift: exactly where you look");
+            }
+            finally { BuildRules.Fine = false; }
+        }
+
+        [Test]
+        public void PartsBoltOntoABedAsWellAsBeams()
+        {
+            var bp = Frame();
+            Must(bp, Add(PartIds.LogBed, new Vector3(0f, Y + 0.021f, -0.7f)));
+            var bed = bp.parts.Last();
+            Assert.That(BuildRules.DeckTop(bed, out float top, out _, out _), Is.True);
+            var tank = PartCatalog.Get(PartIds.TankSmall);
+            var on = new Vector3(0.2f, top, -0.7f);
+            Assert.That(BuildRules.DeckUnder(bp, tank, on), Is.EqualTo(bed));
+            Assert.That(BuildRules.Fits(bp, tank.id, on, false, out var why), Is.True, why);
+            Assert.That(BuildRules.Fits(bp, tank.id, on + Vector3.up * 0.4f, false, out _), Is.False, "not in the air over it");
+            Must(bp, Add(tank.id, on));
+            Assert.That(Joinery.Loose(bp), Is.Empty, "the tank is joined through the bed");
+        }
+
+        [Test]
+        public void AnAxleCanHangUnderOneBeamDownTheMiddle()
+        {
+            var bp = Blueprints.Stand();
+            Must(bp, Beam(new Vector3(0f, Y, -1.25f), new Vector3(0f, Y, 1.25f)));
+            Assert.That(BuildRules.Fits(bp, PartIds.RodFrontAxle, new Vector3(0f, 0f, 0.9f), false, out var why), Is.True, why);
+        }
+
+        [Test]
         public void AnAxleClampsToARailOnEachSide()
         {
             var bp = Blueprints.Stand();
@@ -85,7 +126,7 @@ namespace Offroad.Tests
             Must(bp, Add(PartIds.MicroWheel, new Vector3(h, 0f, 0.85f)));
             Assert.That(BuildRules.Fits(bp, PartIds.MicroWheel, new Vector3(h, 0f, 0.85f), false, out _), Is.False, "that hub is taken");
             Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, new Vector3(0f, 1.4f, 0f), false, out var why), Is.False, "in mid air");
-            Assert.That(why, Is.EqualTo("It bolts onto a beam"));
+            Assert.That(why, Is.EqualTo("It bolts onto a beam, or a bed or deck"));
             Must(bp, Add(PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 0f)));
             Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 1.25f), false, out _), Is.False, "one seat");
             // A bed is wide: it lies across the two rails even where no crossbar is under its middle.

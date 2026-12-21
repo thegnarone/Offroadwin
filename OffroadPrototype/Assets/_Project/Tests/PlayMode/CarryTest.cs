@@ -73,6 +73,8 @@ namespace Offroad.Tests
             cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(sw.player.transform.forward + Vector3.up * 2f));
             yield return Fixed(0.5f);
             Assert.That(hands.HasSpot, Is.False, "looking at the sky gives no spot");
+            { var hp = sw.player.Look.HoldPoint; Vector3 rel = sw.player.transform.InverseTransformPoint(wheel.Centre); Debug.Log($"[Carry] held at {rel} (body space); hands at {(hp.HasValue ? sw.player.transform.InverseTransformPoint(hp.Value).ToString() : "none")}; gap {(hp.HasValue ? Vector3.Distance(hp.Value, wheel.Centre) : -1f):0.00} m"); }
+            { var p = sw.player.transform; Vector3 sideEye = p.position + p.right * 2.0f + p.forward * 1.2f + Vector3.up * 1.4f; cam.transform.SetPositionAndRotation(sideEye, Quaternion.LookRotation(p.position + Vector3.up - sideEye)); yield return Fixed(1.2f); yield return Shot(cam, sideEye, p.position + Vector3.up * 1.0f, "carry_side"); cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(sw.player.transform.forward + Vector3.up * 2f)); }
 
             // Look at the bed floor: the wheel swings over it.
             for (float t = 0f; t < 2f; t += Time.fixedDeltaTime)

@@ -99,13 +99,14 @@ namespace Offroad.Salvage
 
         void AimBuild(OnFootPlayer me)
         {
-            snapped = false; beamSeen = false;
+            snapped = false; beamSeen = false; OnFootPlayer.NoSprint = false; BuildRules.Fine = false;
             var wasPart = offPart; var wasJoint = offJoint; offPart = null; offFrom = null; offWhy = null; offJoint = null; jointSay = null;
             var cam = Camera.main;
             if (cam == null || waiting) { HideBuildGhosts(); return; }
             if (Beaming) AimBeam(me, cam);
             else if (Carrying != null) AimPart(me, cam);
             else if (aimPart == null && aimWreck == null && aimTool == null && aimThing == null && aimSpot == null) AimOff(me, cam);
+            OnFootPlayer.NoSprint = BuildRules.Fine && (snapped || Beaming); BuildRules.Fine = false;   // only while aiming: the host's own build checks always snap
             if (wasPart != null && (offPart == null || !BuildRules.Same(wasPart, offPart))) turning = 0f;
             if (wasJoint != null && (offJoint == null || offJoint.a != wasJoint.a || offJoint.b != wasJoint.b)) turning = 0f;
             if (snapped && Carrying != null && (passOn != buildOn || Time.time > passAgain)) PassThrough(Carrying, buildOn);
@@ -134,6 +135,7 @@ namespace Offroad.Salvage
         void AimPart(OnFootPlayer me, Camera cam)
         {
             if (pushing != null || Carrying.DragOnly || Carrying.IsBundle || Junk.Is(Carrying.partId) || !BuildRules.Goes(PartCatalog.Get(Carrying.partId))) return;
+            BuildRules.Fine = InputReader.Instance != null && InputReader.Instance.Sprint;
             foreach (var t in LiveBuild.Builds)
             {
                 if ((t.transform.position - me.transform.position).sqrMagnitude > 36f) continue;
@@ -207,6 +209,7 @@ namespace Offroad.Salvage
         void AimBeam(OnFootPlayer me, Camera cam)
         {
             PickupTruck near = null; float best = 5.5f;
+            BuildRules.Fine = InputReader.Instance != null && InputReader.Instance.Sprint;
             foreach (var t in LiveBuild.Builds)
             {
                 float d = Vector3.Distance(t.transform.position, me.transform.position);
@@ -535,7 +538,7 @@ namespace Offroad.Salvage
             {
                 var mat = TubeSizes.MatOf(TubeSizes.All[beamSize]);
                 string size = GarageBuilder.Workshop ? TubeSizes.Names[beamSize] : MaterialStock.Name(mat);
-                string keys = !GarageBuilder.Workshop ? $"{turnKey}  timber or steel.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}"
+                string keys = !GarageBuilder.Workshop ? $"{turnKey}  timber or steel.   Shift  any length and angle.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}"
                     : $"{turnKey}  size ({size}).   {InputReader.Button("G", "D-pad right", "G")}  both sides {(beamMirror ? "on" : "off")}.   {InputReader.Button("Right click", "LB", "L")}  {(beamStart.HasValue ? "start again" : "put it back")}" + (beamStart.HasValue ? "" : $".   {LiftHint}  start height {(beamRaise > 0f ? $"+{beamRaise:0.00} m" : "on the rails")}");
                 if (beamOn != null && cam != null && Event.current.type == EventType.Repaint)
                 {
@@ -548,7 +551,7 @@ namespace Offroad.Salvage
                 return $"{beamWhy ?? $"{click}: {len:0.00} m, {kg:0.0} of {MaterialStock.Kg(mat):0} kg"}\n{keys}";
             }
             if (snapped && Carrying != null)
-                return $"{Carrying.Spec?.name} ({VehiclePart.Describe(Carrying.condition)})\n" + (buildWhy ?? (HasWrench ? $"Hold {button}: bolt it on here.   {use}  put it down" + (BuildRules.RuleOf(Carrying.Spec)?.mount == Mount.OnBeam ? $".   {turnKey}  turn it" : "") : "You need a wrench to bolt it on"));
+                return $"{Carrying.Spec?.name} ({VehiclePart.Describe(Carrying.condition)})\n" + (buildWhy ?? (HasWrench ? $"Hold {button}: bolt it on here.   {use}  put it down" + (BuildRules.RuleOf(Carrying.Spec)?.mount == Mount.OnBeam ? $".   {turnKey}  turn it.   Shift  no snapping" : "") : "You need a wrench to bolt it on"));
             if (offJoint != null && Carrying == null && offFrom != null)
             {
                 if (cam != null) Dot(cam, offFrom.transform.TransformPoint(offJoint.at));

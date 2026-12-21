@@ -158,11 +158,38 @@ namespace Offroad.Building
                     break;
                 case Mount.OnBeam:
                     if (rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
-                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, yaw))) why = "It bolts onto a beam";
+                    else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, yaw)) && DeckUnder(bp, s, at) == null) why = "It bolts onto a beam, or a bed or deck";
                     break;
             }
             if (why == null && rule.mount != Mount.OnBeam && rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
             return why == null;
+        }
+
+        /// <summary>
+        /// The bed or deck this part would stand on at `at` (its foot on the deck's top, inside its outline), or null.
+        /// Anything that bolts to a beam can bolt to a deck instead: a seat on a flat bed, a tank on a trailer deck.
+        /// </summary>
+        public static PartPlacement DeckUnder(Blueprint bp, PartSpec s, Vector3 at)
+        {
+            if (s == null || s.kind == PartKind.Plate) return null;
+            foreach (var p in bp.parts)
+            {
+                if (p.IsTube || !DeckTop(p, out float top, out Vector3 half, out Quaternion turn)) continue;
+                Vector3 local = Quaternion.Inverse(turn) * (at - p.position);
+                if (Mathf.Abs(at.y - top) < 0.06f && Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.z) <= half.z) return p;
+            }
+            return null;
+        }
+
+        /// <summary>A bed or deck's flat top: its height and half its size (in its own turn).</summary>
+        public static bool DeckTop(PartPlacement p, out float top, out Vector3 half, out Quaternion turn)
+        {
+            top = 0f; half = default; turn = Quaternion.Euler(0f, Yaw(p.turn), 0f);
+            var s = PartCatalog.Get(p.part);
+            if (s == null || s.kind != PartKind.Plate) return false;
+            top = p.position.y + s.massCenter.y + s.massSize.y * 0.5f;
+            half = new Vector3(s.massSize.x * 0.5f, 0f, s.massSize.z * 0.5f);
+            return true;
         }
 
         static float ToSegment(Vector3 p, Vector3 a, Vector3 b, out Vector3 on)
@@ -208,13 +235,27 @@ namespace Offroad.Building
         /// <summary>The closest point of a beam to where you look, and how far off that is.</summary>
         static float Along(Ray r, Vector3 a, Vector3 b, out Vector3 at)
         {
-            at = a; float best = float.MaxValue;
+            at = a; float best = float.MaxValue; int bi = 0;
             int n = Mathf.Clamp(Mathf.CeilToInt((b - a).magnitude / 0.05f), 2, 80);
-            for (int i = 0; i <= n; i++) { Vector3 q = Vector3.Lerp(a, b, i / (float)n); float d = Off(r, q); if (d < best) { best = d; at = q; } }
+            for (int i = 0; i <= n; i++) { Vector3 q = Vector3.Lerp(a, b, i / (float)n); float d = Off(r, q); if (d < best) { best = d; at = q; bi = i; } }
+            if (Fine)
+            {
+                // Narrow it down between the samples either side: exactly where you look, not the nearest 5 cm.
+                float lo = Mathf.Max(0, bi - 1) / (float)n, hi = Mathf.Min(n, bi + 1) / (float)n;
+                for (int k = 0; k < 24; k++)
+                {
+                    float m1 = Mathf.Lerp(lo, hi, 1f / 3f), m2 = Mathf.Lerp(lo, hi, 2f / 3f);
+                    if (Off(r, Vector3.Lerp(a, b, m1)) < Off(r, Vector3.Lerp(a, b, m2))) hi = m2; else lo = m1;
+                }
+                Vector3 q = Vector3.Lerp(a, b, (lo + hi) * 0.5f); float d = Off(r, q);
+                if (d <= best) { best = d; at = q; }
+            }
             return best;
         }
 
-        static float Snap(float v, float step) => Mathf.Round(v / step) * step;
+        /// <summary>Set while you hold Shift on the build: parts and beams go exactly where you aim, no grid, no steps.</summary>
+        public static bool Fine;
+        static float Snap(float v, float step) => Fine ? v : Mathf.Round(v / step) * step;
 
         /// <summary>
         /// The place this part would go for somebody looking along `look`. False if they aren't looking at anywhere for it;
@@ -247,6 +288,20 @@ namespace Offroad.Building
                     float d = Along(look, p.position, p.end, out var q);
                     if (d < 0.45f && d < best) { best = d; at = q; lift = p.Diameter * 0.5f; }
                 }
+                // Or straight onto a bed or deck you look at, if that's nearer than the beam.
+                bool onDeck = false;
+                if (rule.mount == Mount.OnBeam && s.kind != PartKind.Plate)
+                    foreach (var p in bp.parts)
+                    {
+                        if (p.IsTube || !DeckTop(p, out float top, out Vector3 half, out Quaternion turn) || Mathf.Abs(look.direction.y) < 0.05f) continue;
+                        float t = (top - look.origin.y) / look.direction.y;
+                        if (t <= 0f) continue;
+                        Vector3 h = look.origin + look.direction * t;
+                        Vector3 local = Quaternion.Inverse(turn) * (h - p.position);
+                        if (Mathf.Abs(local.x) > half.x || Mathf.Abs(local.z) > half.z) continue;
+                        float beamT = best < float.MaxValue ? Vector3.Dot(at - look.origin, look.direction) : float.MaxValue;
+                        if (t < beamT || best > 0.15f) { best = 0f; at = new Vector3(Snap(h.x, 0.05f), top, Snap(h.z, 0.05f)); onDeck = true; lift = 0f; }
+                    }
                 if (best == float.MaxValue) return false;
                 if (rule.mount == Mount.Rails)
                 {
@@ -257,7 +312,8 @@ namespace Offroad.Building
                 else
                 {
                     at.y += lift;
-                    if (Mathf.Abs(at.x) < 0.15f) at.x = 0f;   // the middle pulls
+                    if (onDeck) { Fits(bp, partId, at, yaw, help, out why); return true; }
+                    if (!Fine && Mathf.Abs(at.x) < 0.15f) at.x = 0f;   // the middle pulls
                     at.z = Snap(at.z, 0.05f);
                 }
             }

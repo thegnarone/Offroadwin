@@ -75,6 +75,8 @@ namespace Offroad.Building
                         var s = PartCatalog.Get(x.part);
                         foreach (var t in tubes)
                             if (BuildRules.RestsOn(s, t, x.position, BuildRules.Yaw(x.turn))) { ToSegment(x.position, t.position, t.end, out var on); Add(x, t, on); }
+                        var deck = BuildRules.DeckUnder(bp, s, x.position);   // or bolted down to a bed or deck
+                        if (deck != null) Add(x, deck, x.position);
                         break;
                 }
             }

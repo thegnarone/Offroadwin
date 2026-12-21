@@ -16,6 +16,9 @@ namespace Offroad.Player
         /// <summary>Set false while in the air.</summary>
         public bool grounded = true;
 
+        /// <summary>Between the two hands, where a carried thing is held; null if this look has no hands to ask.</summary>
+        public virtual Vector3? HoldPoint => null;
+
         /// <summary>Make person number `outfit` (see <see cref="Outfits"/>) under `parent`, feet at its origin, facing +Z.</summary>
         public static PlayerLook Build(Transform parent, int outfit)
         {

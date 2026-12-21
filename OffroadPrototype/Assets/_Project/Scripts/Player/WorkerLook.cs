@@ -29,6 +29,9 @@ namespace Offroad.Player
         Transform rightHand;
         /// <summary>The hand that holds the tool.</summary>
         public Transform RightHand => rightHand != null ? rightHand : rightHand = animator != null ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
+        Transform leftHand;
+        Transform LeftHand => leftHand != null ? leftHand : leftHand = animator != null ? animator.GetBoneTransform(HumanBodyBones.LeftHand) : null;
+        public override Vector3? HoldPoint => RightHand != null && LeftHand != null ? (RightHand.position + LeftHand.position) * 0.5f : (Vector3?)null;
         PlayableGraph graph;
         AnimationMixerPlayable mixer;
         AnimationLayerMixerPlayable layers;
