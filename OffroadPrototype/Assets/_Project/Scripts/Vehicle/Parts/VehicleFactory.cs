@@ -174,6 +174,7 @@ namespace Offroad.Vehicle.Parts
             truck.ApplyBody();
             if (assembly.parts.Exists(p => p != null && p.IsWood)) { if (!truck.TryGetComponent<WoodStress>(out var ws)) ws = truck.gameObject.AddComponent<WoodStress>(); ws.Forget(); }
             if (assembly.parts.Exists(p => p != null && p.partId == PartIds.Tube)) { if (!truck.TryGetComponent<TackStress>(out var ts)) ts = truck.gameObject.AddComponent<TackStress>(); ts.Forget(); }
+            if (RunsOnDolly(after) && after.parts.Exists(p => p.IsTube)) Jig.Under(truck.gameObject, after); else Jig.Remove(truck.gameObject);
             return true;
         }
         /// <summary>A build on the garage dolly: it rolls on the dolly's castors until it has its own two axles and four wheels.</summary>
@@ -435,6 +436,8 @@ namespace Offroad.Vehicle.Parts
             if (anchorSpike != null) root.AddComponent<EarthAnchor>().spike = anchorSpike;
 
             truck.Locked = onDolly;
+            // On the jig, you can see what holds it up: stands under the corners of its frame. Off it, they go.
+            if (onDolly && bp.parts.Exists(p => p.IsTube)) Jig.Under(root, bp); else Jig.Remove(root);
             // A drawn frame: tell the rig where each axle really clamps, so springs and straps hang from those beams.
             if (bp.parts.Exists(p => p.IsTube))
                 foreach (var ax in bp.parts)

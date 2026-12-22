@@ -187,6 +187,11 @@ namespace Offroad.Tests
             Assert.That(gb.DrawTube(new Vector3(0.4f, y, -1.25f), new Vector3(0.4f, y, 0f)), Is.True, "rails (mirrored)");
             Assert.That(gb.DrawTube(new Vector3(-0.4f, y, 0f), new Vector3(0.4f, y, 0f)), Is.True, "middle bar");
             Assert.That(gb.DrawTube(new Vector3(-0.4f, y, -1.25f), new Vector3(0.4f, y, -1.25f)), Is.True, "back bar");
+            // Before it has wheels it stands on a jig you can see: stands under the corners of its frame.
+            yield return Fixed(0.5f);
+            var jig = stand.GetComponent<Jig>();
+            Assert.That(jig, Is.Not.Null, "on a jig");
+            Assert.That(jig.Stands, Is.EqualTo(3), "a stand under each corner: two at the back, one at the nose");
             PartsBin.Put(PartIds.Fork, 1f); PartsBin.Put(PartIds.RodRearAxle, 1f);
             for (int i = 0; i < 3; i++) PartsBin.Put(PartIds.WheelWood, 1f);
             PartsBin.Put(PartIds.PlankSeat, 1f); PartsBin.Put(PartIds.PumpEngine, 1f);
@@ -202,6 +207,7 @@ namespace Offroad.Tests
             Assert.That(gb.TestDrive(), Is.True);
             yield return null;
             Assert.That(stand.Wheels.Length, Is.EqualTo(3), "three wheels");
+            Assert.That(stand.GetComponent<Jig>(), Is.Null, "off the jig, on its own wheels");
             yield return Fixed(1.5f);
             var cam = Camera.main;
             if (cam.TryGetComponent<ChaseCamera>(out var chase)) chase.enabled = false;
