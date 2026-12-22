@@ -46,7 +46,7 @@ namespace Offroad.Tests
         }
 
         IEnumerator Click() { input.ScriptPrimary = true; yield return null; yield return null; input.ScriptPrimary = false; yield return null; yield return null; }
-        IEnumerator Hold(float s) { input.ScriptPrimary = true; yield return new WaitForSeconds(s); input.ScriptPrimary = false; yield return null; yield return null; }
+        IEnumerator Hold(float s) { input.ScriptPrimary = true; for (float u = 0f; u < s; u += 0.25f) { yield return new WaitForSeconds(0.25f); Debug.Log($"[Hold] {u:0.00}: stand {t.transform.position:0.000} moving {t.Body.linearVelocity:0.00}, snapped {hands.BuildSnapped}, me {VehicleSwitcher.Instance?.player?.transform.position:0.00}"); } input.ScriptPrimary = false; yield return null; yield return null; }
         Blueprint Bp => t.GetComponent<VehicleAssembly>().Blueprint;
         int Tubes => Bp.parts.Count(p => p.IsTube);
 
@@ -71,12 +71,15 @@ namespace Offroad.Tests
         IEnumerator Bolt(string id, Vector3 at, float side, Vector3? look = null)
         {
             yield return Face(look ?? at, side);
+            Debug.Log($"[Live] carrying {id} up; the stand is at {t.transform.position}");
             var lp = hands.Receive(id, 0.8f, default);
             yield return Fixed(0.2f);
             Assert.That(hands.Carrying, Is.EqualTo(lp));
             Assert.That(hands.BuildSnapped, Is.True, $"{id} shows where it goes");
+            Assert.That(hands.SpotsShown, Is.GreaterThan(0), $"every place {id} can go lights up");
             Assert.That(hands.BuildWhy, Is.Null);
             int before = Bp.parts.Count(p => p.part == id);
+            Debug.Log($"[Live] {id}: start bolting; the stand is at {t.transform.position}");
             yield return Hold(1.7f);
             if (Bp.parts.Count(p => p.part == id) == before) Debug.Log($"[Live] {id} not on: snapped {hands.BuildSnapped}, why {hands.BuildWhy}, carrying {hands.Carrying?.partId}, stand {t.transform.position}");
             Assert.That(Bp.parts.Count(p => p.part == id), Is.EqualTo(before + 1), $"{id} is bolted on");

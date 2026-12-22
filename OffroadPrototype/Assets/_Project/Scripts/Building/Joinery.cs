@@ -80,6 +80,13 @@ namespace Offroad.Building
                         break;
                 }
             }
+            // And whatever each part was bolted onto when it went on: that join is kept, whatever angle it's at.
+            foreach (var x in bp.parts)
+            {
+                if (x.on <= 0 || BuildRules.RuleOf(x) == null) continue;
+                var host = bp.ById(x.on);
+                if (host != null) Add(x, host, x.position);
+            }
             return found;
         }
 

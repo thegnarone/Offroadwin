@@ -30,6 +30,8 @@ namespace Offroad.Vehicle.Parts
         public string material;
         /// <summary>Welded on for good, rather than bolted or tacked.</summary>
         public bool welded;
+        /// <summary>A bolt-on part: the piece it was bolted onto (its id; 0 = worked out from where it sits, as in old saves).</summary>
+        public int on;
         public float Diameter => size > 0f ? size : TubeSizes.Standard;
         /// <summary>A drawn tube: its weight, from length, size and what it's made of.</summary>
         public float TubeKg => Length * TubeSizes.KgPerMetre(Diameter, IsWood);

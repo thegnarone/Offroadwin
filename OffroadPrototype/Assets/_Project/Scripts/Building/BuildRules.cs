@@ -281,9 +281,15 @@ namespace Offroad.Building
         /// true with a reason if they are but it won't go.
         /// </summary>
         public static bool Spot(Blueprint bp, string partId, Ray look, bool help, out Vector3 at, out string why) => Spot(bp, partId, look, 0, help, out at, out why);
-        public static bool Spot(Blueprint bp, string partId, Ray look, float yaw, bool help, out Vector3 at, out string why)
+        public static bool Spot(Blueprint bp, string partId, Ray look, float yaw, bool help, out Vector3 at, out string why) => Spot(bp, partId, look, yaw, help, out at, out _, out why);
+
+        /// <summary>
+        /// The same, and which way the part stands: `up` is its foot-to-top direction. Up on top of a beam, as before; but
+        /// hung underneath when you look at a beam from below, and standing out sideways from an upright post.
+        /// </summary>
+        public static bool Spot(Blueprint bp, string partId, Ray look, float yaw, bool help, out Vector3 at, out Vector3 up, out string why)
         {
-            at = default; why = null;
+            at = default; why = null; up = Vector3.up;
             var s = PartCatalog.Get(partId);
             var rule = RuleOf(s);
             if (rule == null) return false;
@@ -300,12 +306,12 @@ namespace Offroad.Building
             }
             else
             {
-                float lift = 0f;
+                float lift = 0f; PartPlacement beam = null;
                 foreach (var p in bp.parts)
                 {
                     if (!p.IsTube) continue;
                     float d = Along(look, p.position, p.end, out var q);
-                    if (d < 0.45f && d < best) { best = d; at = q; lift = p.Diameter * 0.5f; }
+                    if (d < 0.45f && d < best) { best = d; at = q; lift = p.Diameter * 0.5f; beam = p; }
                 }
                 // Or straight onto a bed or deck you look at, if that's nearer than the beam.
                 bool onDeck = false;
@@ -319,7 +325,7 @@ namespace Offroad.Building
                         Vector3 local = Quaternion.Inverse(turn) * (h - p.position);
                         if (Mathf.Abs(local.x) > half.x || Mathf.Abs(local.z) > half.z) continue;
                         float beamT = best < float.MaxValue ? Vector3.Dot(at - look.origin, look.direction) : float.MaxValue;
-                        if (t < beamT || best > 0.15f) { best = 0f; at = new Vector3(Snap(h.x, 0.05f), top, Snap(h.z, 0.05f)); onDeck = true; lift = 0f; }
+                        if (t < beamT || best > 0.15f) { best = 0f; at = new Vector3(Snap(h.x, 0.05f), top, Snap(h.z, 0.05f)); onDeck = true; lift = 0f; beam = null; }
                     }
                 if (best == float.MaxValue) return false;
                 if (rule.mount == Mount.Rails)
@@ -332,12 +338,108 @@ namespace Offroad.Building
                 {
                     at.y += lift;
                     if (onDeck) { Fits(bp, partId, at, yaw, help, out why); return true; }
+                    if (rule.mount == Mount.OnBeam && beam != null && Lean(beam, at - Vector3.up * lift, look, out up))
+                    {
+                        at = at - Vector3.up * lift + up * lift;
+                        Fits(bp, partId, at, yaw, help, out why);
+                        return true;
+                    }
                     if (!Fine && Mathf.Abs(at.x) < 0.15f) at.x = 0f;   // the middle pulls
                     at.z = Snap(at.z, 0.05f);
                 }
             }
             Fits(bp, partId, at, yaw, help, out why);
             return true;
+        }
+
+        /// <summary>
+        /// Which way a part bolted to this beam at `on` (a point on its middle line) stands, if not upright on top: out
+        /// sideways from an upright post, towards you; or hung underneath, when you look at the beam from below it.
+        /// </summary>
+        static bool Lean(PartPlacement beam, Vector3 on, Ray look, out Vector3 up)
+        {
+            up = Vector3.up;
+            Vector3 along = (beam.end - beam.position).normalized;
+            Vector3 toYou = Vector3.ProjectOnPlane(look.origin - on, along);
+            if (toYou.sqrMagnitude < 1e-4f) return false;
+            toYou.Normalize();
+            if (Mathf.Abs(along.y) > 0.7f)
+            {
+                // An upright post: the part stands out from the side you're on (square to the build unless Shift is held).
+                Vector3 flat = new Vector3(toYou.x, 0f, toYou.z);
+                if (flat.sqrMagnitude < 1e-4f) return false;
+                flat.Normalize();
+                if (!Fine) flat = Mathf.Abs(flat.x) > Mathf.Abs(flat.z) ? new Vector3(Mathf.Sign(flat.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(flat.z));
+                up = Vector3.ProjectOnPlane(flat, along).normalized;
+                return true;
+            }
+            if (toYou.y < -0.5f) { up = Vector3.down; return true; }   // under it
+            return false;
+        }
+
+        /// <summary>The turn (degrees, as PartPlacement.turn) that stands a part along `up`, turned `yaw` about it.</summary>
+        public static Vector3 TurnFor(Vector3 up, float yaw) => (up - Vector3.up).sqrMagnitude < 1e-6f ? new Vector3(0f, yaw, 0f) : (Quaternion.FromToRotation(Vector3.up, up) * Quaternion.Euler(0f, yaw, 0f)).eulerAngles;
+
+        /// <summary>
+        /// Every place this part could go on the build right now (as many as `most`): what lights up while you hold it.
+        /// On top of the beams every 25 cm, on beds and decks, on free axle ends, at the beam ends an axle can clamp to.
+        /// </summary>
+        public static List<Vector3> Spots(Blueprint bp, string partId, float yaw, bool help, int most = 60)
+        {
+            var list = new List<Vector3>();
+            var s = PartCatalog.Get(partId);
+            var rule = RuleOf(s);
+            if (rule == null) return list;
+            void Try(Vector3 at) { if (list.Count < most && !list.Exists(o => (o - at).sqrMagnitude < 0.01f) && Fits(bp, partId, at, yaw, help, out _)) list.Add(at); }
+            switch (rule.mount)
+            {
+                case Mount.Hub: foreach (var h in FreeHubs(bp)) Try(h); break;
+                case Mount.OnAxle: foreach (var a in Mounted(bp, Mount.Rails)) Try(new Vector3(0f, 0f, a.position.z)); break;
+                case Mount.Rails:
+                    foreach (var p in bp.parts)
+                        if (p.IsTube) foreach (float z in new[] { p.position.z, p.end.z }) { FitAxle(bp, z, out float y, out _); Try(new Vector3(0f, y, z)); }
+                    break;
+                case Mount.OnBeam:
+                    foreach (var p in bp.parts)
+                    {
+                        if (p.IsTube)
+                        {
+                            Vector3 along = p.end - p.position;
+                            if (Mathf.Abs(along.normalized.y) > 0.7f) continue;   // (posts: look at one to see)
+                            int n = Mathf.Max(1, Mathf.RoundToInt(along.magnitude / 0.25f));
+                            for (int i = 0; i <= n; i++) Try(Vector3.Lerp(p.position, p.end, i / (float)n) + Vector3.up * p.Diameter * 0.5f);
+                        }
+                        else if (s.kind != PartKind.Plate && DeckTop(p, out float top, out _, out _)) Try(new Vector3(p.position.x, top, p.position.z));
+                    }
+                    break;
+            }
+            return list;
+        }
+
+        /// <summary>The piece a part put here is bolted onto: the beam its foot is on, the bed under it, or the axle a wheel is on.</summary>
+        public static PartPlacement HostOf(Blueprint bp, PartPlacement x)
+        {
+            var s = PartCatalog.Get(x.part);
+            var rule = RuleOf(s);
+            if (rule == null) return null;
+            switch (rule.mount)
+            {
+                case Mount.Hub:
+                case Mount.OnAxle:
+                    return Mounted(bp, Mount.Rails).Where(a => Mathf.Abs(a.position.z - x.position.z) < 0.1f).OrderBy(a => Mathf.Abs(a.position.z - x.position.z)).FirstOrDefault();
+                case Mount.OnBeam:
+                    var deck = DeckUnder(bp, s, x.position);
+                    if (deck != null) return deck;
+                    PartPlacement best = null; float bd = float.MaxValue;
+                    foreach (var p in bp.parts)
+                    {
+                        if (!p.IsTube || !Rests(s, p, x.position, Yaw(x.turn))) continue;
+                        float d = ToSegment(x.position, p.position, p.end, out _);
+                        if (d < bd) { bd = d; best = p; }
+                    }
+                    return best;
+            }
+            return null;
         }
 
         /// <summary>The bolted-on thing you're looking at, or null.</summary>
@@ -566,6 +668,7 @@ namespace Offroad.Building
                     // An axle takes the frame's width and height; a wheel goes exactly on the axle end it was put near.
                     if (rule?.mount == Mount.Rails && !PartIds.IsDolly(p.part)) { FitAxle(bp, p.position.z, out float ay, out float track); put.position = new Vector3(0f, ay, p.position.z); put.size = PartCatalog.Get(p.part)?.axle?.single == true ? 0f : track; }
                     if (rule?.mount == Mount.Hub) { var hubs = FreeHubs(bp); if (hubs.Count > 0) put.position = hubs.OrderBy(h => (h - p.position).sqrMagnitude).First(); }
+                    if (rule?.mount != Mount.Rails) { var host = HostOf(bp, put); if (host != null && host.id > 0) put.on = host.id; }
                     bp.parts.Add(put);
                     break;
                 }

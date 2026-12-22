@@ -64,6 +64,62 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void APartRemembersWhatItWasBoltedTo()
+        {
+            var bp = Frame();
+            Must(bp, Add(PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 0f)));
+            var seat = bp.parts.Last(p => p.part == PartIds.BucketSeat);
+            var bar = bp.ById(seat.on);
+            Assert.That(bar, Is.Not.Null, "it knows its beam");
+            Assert.That(bar.IsTube && Mathf.Abs(bar.position.z) < 0.01f && Mathf.Abs(bar.end.z) < 0.01f, Is.True, "the middle crossbar");
+            Joinery.Rejoin(bp);
+            Assert.That(bp.joints.Any(j => j.Has(seat.id) && j.Has(bar.id)), Is.True, "and that join is one of the build's joints");
+            // Saved and loaded, it still knows.
+            var back = Blueprint.FromJson(bp.ToJson());
+            Assert.That(back.parts.Last(p => p.part == PartIds.BucketSeat).on, Is.EqualTo(bar.id));
+        }
+
+        [Test]
+        public void EverySpotItCanGoLightsUp()
+        {
+            var bp = Frame();
+            var seats = BuildRules.Spots(bp, PartIds.BucketSeat, 0f, false);
+            Assert.That(seats.Count, Is.GreaterThan(10), "all along the beams");
+            foreach (var at in seats) Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, at, false, out var why), Is.True, why);
+            Assert.That(BuildRules.Spots(bp, PartIds.MicroWheel, 0f, false), Is.Empty, "no axle: nowhere for a wheel");
+            Must(bp, Add(PartIds.MicroFrontAxle, new Vector3(0f, 0f, 0.85f)));
+            Assert.That(BuildRules.Spots(bp, PartIds.MicroWheel, 0f, false).Count, Is.EqualTo(2), "its two ends");
+            Assert.That(BuildRules.Spots(bp, PartIds.MicroRearAxle, 0f, false).Count, Is.GreaterThan(0), "axles at the beam ends");
+        }
+
+        [Test]
+        public void PartsHangUnderABeamOrStandOutFromAPost()
+        {
+            var bp = Frame();
+            Must(bp, Beam(new Vector3(0.5f, Y, 1.25f), new Vector3(0.5f, Y + 1f, 1.25f)));   // an upright post at the front corner
+            // From below the middle crossbar: it hangs underneath.
+            var look = new Ray(new Vector3(0f, Y - 0.6f, -0.8f), (new Vector3(0.2f, Y, 0f) - new Vector3(0f, Y - 0.6f, -0.8f)).normalized);
+            Assert.That(BuildRules.Spot(bp, PartIds.TankSmall, look, 0f, false, out var at, out var up, out var why), Is.True);
+            Assert.That(up.y, Is.LessThan(-0.9f), "hung underneath");
+            Assert.That(at.y, Is.LessThan(Y), "below the beam");
+            Assert.That(why, Is.Null, why);
+            // From the side of the post: it stands out sideways, towards you.
+            var side = new Ray(new Vector3(1.6f, Y + 0.6f, 1.25f), Vector3.left);
+            Assert.That(BuildRules.Spot(bp, PartIds.TankSmall, side, 0f, false, out at, out up, out why), Is.True);
+            Assert.That(up.x, Is.GreaterThan(0.9f), "out from the post, your side");
+            Assert.That(why, Is.Null, why);
+            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(PartIds.TankSmall, at, 0.8f) { turn = BuildRules.TurnFor(up, 0f) } };
+            Must(bp, op);
+            var tank = bp.parts.Last(p => p.part == PartIds.TankSmall);
+            Assert.That(bp.ById(tank.on)?.IsTube, Is.True, "bolted to the post");
+            Assert.That((Quaternion.Euler(tank.turn) * Vector3.up).x, Is.GreaterThan(0.9f), "turned on its side");
+            // Looking down at a beam, as ever: on top.
+            var down = new Ray(new Vector3(0.2f, Y + 1.2f, 0f), Vector3.down);
+            Assert.That(BuildRules.Spot(bp, PartIds.TankSmall, down, 0f, false, out at, out up, out _), Is.True);
+            Assert.That(up, Is.EqualTo(Vector3.up));
+        }
+
+        [Test]
         public void AnAxleTakesItsFramesWidthAndHeight()
         {
             // A narrow frame, 0.5 m across: the axle reaches just past its rails, not a truck's 1.3 m.
@@ -163,7 +219,8 @@ namespace Offroad.Tests
             Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, new Vector3(0f, 1.4f, 0f), false, out var why), Is.False, "in mid air");
             Assert.That(why, Is.EqualTo("It bolts onto a beam, or a bed or deck"));
             Must(bp, Add(PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 0f)));
-            Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 1.25f), false, out _), Is.False, "one seat");
+            Must(bp, Add(PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, 1.25f)));   // a second seat, for a friend
+            Assert.That(BuildRules.Fits(bp, PartIds.BucketSeat, new Vector3(0f, Y + 0.021f, -1.25f), false, out _), Is.False, "two seats at most");
             // A bed is wide: it lies across the two rails even where no crossbar is under its middle.
             Assert.That(BuildRules.Fits(bp, PartIds.LogBed, new Vector3(0f, Y + 0.021f, -0.7f), false, out why), Is.True, why);
         }

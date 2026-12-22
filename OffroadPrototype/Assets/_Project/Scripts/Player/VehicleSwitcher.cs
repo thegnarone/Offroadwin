@@ -30,7 +30,9 @@ namespace Offroad.Player
         public PickupTruck Current { get; private set; }
         /// <summary>The vehicle you'd get into if you pressed E now (on foot only).</summary>
         public PickupTruck InReach { get; private set; }
-        public bool OnFoot => Current == null;
+        public bool OnFoot => Current == null && Riding == null;
+        /// <summary>The vehicle you ride in as a passenger (someone else drives it), or null.</summary>
+        public PickupTruck Riding { get; private set; }
         public event Action<PickupTruck> CurrentChanged;
         /// <summary>The vehicle you just climbed out of.</summary>
         public event Action<PickupTruck> LeftVehicle;
@@ -129,6 +131,7 @@ namespace Offroad.Player
                 var anchor = InReach.GetComponent<EarthAnchor>();
                 Offroad.UI.Notice.Show(anchor != null ? anchor.Toggle() : $"{InReach.displayName}: back a truck up to its tongue and press X to tow it");
             }
+            else if (CanRide(InReach)) Ride(InReach);
             else if (InReach != null && !MayDrive(InReach)) Offroad.UI.Notice.Show($"The {InReach.displayName} isn't yours: build your own on the stand in the garage");
             else if (InReach != null && InReach.Locked) Offroad.UI.Notice.Show("It's still on the stand: it needs its own axles with a wheel on each end before it goes anywhere");
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
@@ -207,6 +210,7 @@ namespace Offroad.Player
         public void EnterVehicle(PickupTruck v)
         {
             if (Current != null) Current.hasDriver = false;
+            Riding = null;
             if (v != null && Offroad.Garage.GarageBuilder.IsDrawn(v) && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly vasm) && vasm.Peek != null && Offroad.Vehicle.Parts.VehicleFactory.RunsOnDolly(vasm.Peek))
             {
                 var stuck = Offroad.Building.BuildGuide.Next(vasm.Peek);
@@ -221,18 +225,54 @@ namespace Offroad.Player
             CurrentChanged?.Invoke(v);
         }
 
+        // ------------------------------------------------------------------ riding along
+
+        /// <summary>How many people it seats: its seats (a bench takes two), or two in a factory cab.</summary>
+        public static int Seats(PickupTruck v)
+        {
+            if (v == null || v.isTrailer) return 0;
+            if (!v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly asm) || asm.Peek == null) return 2;
+            int n = 0;
+            foreach (var p in asm.Peek.parts)
+                if (Offroad.Vehicle.Parts.PartCatalog.Get(p.part)?.kind == Offroad.Vehicle.Parts.PartKind.Seat) n += p.part == Offroad.Vehicle.Parts.PartIds.BenchSeat ? 2 : 1;
+            return n;
+        }
+
+        /// <summary>A friend is driving it and there's a spare seat: E gets you in beside them.</summary>
+        public static bool CanRide(PickupTruck v) => v != null && DrivenByOther != null && DrivenByOther(v) && Seats(v) >= 2;
+
+        /// <summary>Climb in as a passenger: you go where it goes, and E gets you out again.</summary>
+        public void Ride(PickupTruck v)
+        {
+            if (v == null) return;
+            Riding = v;
+            player.gameObject.SetActive(false);
+            if (chaseCamera != null) chaseCamera.Follow(v.transform, onFoot: false);
+            Offroad.UI.Notice.Show($"Riding along in the {v.displayName}. E to get out");
+        }
+
+        void LateUpdate()
+        {
+            if (Riding == null) return;
+            if (!Riding.gameObject.activeInHierarchy) { GetOut(); return; }
+            player.transform.position = Riding.transform.position;   // (hidden: so saves and the map know where you are)
+        }
+
         public void GetOut()
         {
-            PickupTruck v = Current;
+            PickupTruck v = Current ?? Riding;
+            bool rode = Current == null && Riding != null;
+            Riding = null;
             if (v != null)
             {
-                v.hasDriver = false;
+                if (!rode) v.hasDriver = false;
                 player.Teleport(ExitPoint(v), v.transform.eulerAngles.y);
             }
             Current = null;
             player.gameObject.SetActive(true);
             if (v != null) IgnoreUntilClear(v);
             if (chaseCamera != null) chaseCamera.Follow(player.transform, onFoot: true);
+            if (rode) return;
             CurrentChanged?.Invoke(null);
             if (v != null) LeftVehicle?.Invoke(v);
         }
@@ -344,7 +384,7 @@ namespace Offroad.Player
             float bestDist = reach;
             foreach (var v in vehicles)
             {
-                if (v == null || (DrivenByOther != null && DrivenByOther(v))) continue;
+                if (v == null || (DrivenByOther != null && DrivenByOther(v) && !CanRide(v))) continue;
                 v.GetComponentsInChildren(reachColliders);
                 foreach (var c in reachColliders)
                 {

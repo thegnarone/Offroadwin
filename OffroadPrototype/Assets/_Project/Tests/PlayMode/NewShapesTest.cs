@@ -226,5 +226,39 @@ namespace Offroad.Tests
             }
             finally { input.ScriptThrottle = input.ScriptSteer = 0f; input.Scripted = false; }
         }
+
+        [UnityTest, Timeout(300000)]
+        public IEnumerator AFriendRidesAlong()
+        {
+            DevMenu.LoadSavedOnStart = false;
+            VehicleSwitcher.AutoSetup = true;
+            yield return SceneManager.LoadSceneAsync("Sandbox");
+            for (int i = 0; i < 10; i++) yield return null;
+            var sw = VehicleSwitcher.Instance;
+            Assert.That(sw, Is.Not.Null);
+            var truck = Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None).First(t => !t.isTrailer && !GarageBuilder.IsStand(t) && !GarageBuilder.IsDrawn(t));
+            if (sw.Current != null) sw.GetOut();
+            var was = VehicleSwitcher.DrivenByOther;
+            VehicleSwitcher.DrivenByOther = v => v == truck;   // as if a friend were driving it
+            try
+            {
+                Assert.That(VehicleSwitcher.Seats(truck), Is.GreaterThanOrEqualTo(2), "a cab seats two");
+                Assert.That(VehicleSwitcher.CanRide(truck), Is.True);
+                sw.Ride(truck);
+                Assert.That(sw.OnFoot, Is.False, "in it");
+                Assert.That(sw.Current, Is.Null, "but not driving");
+                Assert.That(sw.Riding, Is.EqualTo(truck));
+                truck.Body.position += truck.transform.forward * 20f;   // it goes somewhere
+                for (int i = 0; i < 5; i++) yield return new WaitForFixedUpdate();
+                yield return null;
+                Assert.That(Vector3.Distance(sw.player.transform.position, truck.transform.position), Is.LessThan(1f), "you go with it");
+                sw.GetOut();
+                Assert.That(sw.OnFoot, Is.True);
+                Assert.That(sw.player.gameObject.activeSelf, Is.True);
+                Assert.That(Vector3.Distance(sw.player.transform.position, truck.transform.position), Is.LessThan(5f), "out beside it");
+                Debug.Log($"[Shapes] rode along in the {truck.displayName}, got out {Vector3.Distance(sw.player.transform.position, truck.transform.position):0.0} m from it");
+            }
+            finally { VehicleSwitcher.DrivenByOther = was; }
+        }
     }
 }

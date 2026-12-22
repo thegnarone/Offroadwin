@@ -183,9 +183,9 @@ namespace Offroad.Saving
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
             {
-                var at = sw.OnFoot ? sw.player.transform : sw.Current.transform;
+                var at = sw.Current == null ? sw.player.transform : sw.Current.transform;
                 d.you = at.position; d.facing = at.eulerAngles.y;
-                d.driving = sw.OnFoot ? "" : sw.Current.name;
+                d.driving = sw.Current == null ? "" : sw.Current.name;
                 foreach (var v in sw.Vehicles)
                 {
                     if (v == null || !GarageBuilder.IsStand(v)) continue;

@@ -674,11 +674,12 @@ namespace Offroad.Net
             {
                 playerTimer = 0f;
                 bool onFoot = sw.OnFoot;
-                Transform where = onFoot ? sw.player.transform : sw.Current.transform;
+                var inIt = sw.Current != null ? sw.Current : sw.Riding;
+                Transform where = onFoot || inIt == null ? sw.player.transform : inIt.transform;
                 net.ClientManager.Broadcast(new PlayerStateMsg
                 {
                     OnFoot = onFoot,
-                    Truck = (sbyte)(onFoot ? -1 : trucks.IndexOf(sw.Current)),
+                    Truck = (sbyte)(onFoot || inIt == null ? -1 : trucks.IndexOf(inIt)),
                     Position = where.position,
                     Yaw = where.eulerAngles.y,
                     Action = (byte)(onFoot && sw.player.Look != null ? sw.player.Look.action : 0),

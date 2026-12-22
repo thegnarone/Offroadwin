@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Offroad.Audio;
 using Offroad.Building;
@@ -24,7 +25,7 @@ namespace Offroad.Salvage
 
         // A part in your hands and the place for it.
         PickupTruck buildOn;
-        Vector3 buildAt; string buildWhy; float buildYaw;
+        Vector3 buildAt, buildUp = Vector3.up; string buildWhy; float buildYaw;
         bool snapped;
         // Something on a machine that you could take off.
         PickupTruck offFrom; PartPlacement offPart; string offWhy;
@@ -102,7 +103,7 @@ namespace Offroad.Salvage
             snapped = false; beamSeen = false; OnFootPlayer.NoSprint = false; BuildRules.Fine = false;
             var wasPart = offPart; var wasJoint = offJoint; offPart = null; offFrom = null; offWhy = null; offJoint = null; jointSay = null;
             var cam = Camera.main;
-            if (cam == null || waiting) { HideBuildGhosts(); return; }
+            if (cam == null || waiting) { HideBuildGhosts(); HideSpots(); return; }
             if (Beaming) AimBeam(me, cam);
             else if (Carrying != null) AimPart(me, cam);
             else if (aimPart == null && aimWreck == null && aimTool == null && aimThing == null && aimSpot == null) AimOff(me, cam);
@@ -111,6 +112,7 @@ namespace Offroad.Salvage
             if (wasJoint != null && (offJoint == null || offJoint.a != wasJoint.a || offJoint.b != wasJoint.b)) turning = 0f;
             if (snapped && Carrying != null && (passOn != buildOn || Time.time > passAgain)) PassThrough(Carrying, buildOn);
             ShowBuildGhosts();
+            ShowSpots(me);
         }
 
         PickupTruck passOn; float passAgain;
@@ -141,9 +143,9 @@ namespace Offroad.Salvage
                 if ((t.transform.position - me.transform.position).sqrMagnitude > 36f) continue;
                 var bp = BlueprintOf(t);
                 float yaw = BuildRules.RuleOf(PartCatalog.Get(Carrying.partId))?.mount == Mount.OnBeam ? Turns * TurnStep : 0f;
-                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), yaw, LiftingHelp(me), out var at, out var why)) continue;
+                if (bp == null || !BuildRules.Spot(bp, Carrying.partId, LocalLook(cam, t), yaw, LiftingHelp(me), out var at, out var up, out var why)) continue;
                 if (!Reachable(me, cam, t.transform.TransformPoint(at), WorkReach)) continue;
-                snapped = true; buildOn = t; buildAt = at; buildYaw = yaw;
+                snapped = true; buildOn = t; buildAt = at; buildYaw = yaw; buildUp = up;
                 buildWhy = LiveBuild.Busy(t) ?? why;
                 HasSpot = false; TooHigh = false;
                 return;
@@ -314,7 +316,7 @@ namespace Offroad.Salvage
         {
             var lp = Carrying; var t = buildOn;
             waiting = true;
-            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = new Vector3(0f, buildYaw, 0f) }, help = LiftingHelp(me) }, (ok, why, _) =>
+            LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = BuildRules.TurnFor(buildUp, buildYaw) }, help = LiftingHelp(me) }, (ok, why, _) =>
             {
                 waiting = false;
                 if (!ok) { Notice.Show(why); return; }
@@ -429,12 +431,58 @@ namespace Offroad.Salvage
 
         // ------------------------------------------------------------------ what you see
 
+        // ------------------------------------------------------------------ where it can go: every spot lights up
+
+        readonly List<GameObject> spotDots = new List<GameObject>();
+        List<Vector3> spotsNow = new List<Vector3>();
+        PickupTruck spotsOn; string spotsFor; float spotsAgain;
+
+        /// <summary>While you carry a part near a build, a small light on every place it would bolt on.</summary>
+        void ShowSpots(OnFootPlayer me)
+        {
+            string id = Carrying != null && !Carrying.DragOnly && !Carrying.IsBundle && !Junk.Is(Carrying.partId) && BuildRules.Goes(PartCatalog.Get(Carrying.partId)) ? Carrying.partId : null;
+            PickupTruck near = null;
+            if (id != null && me != null)
+                foreach (var t in LiveBuild.Builds)
+                    if (t != null && (t.transform.position - me.transform.position).sqrMagnitude < 36f && (near == null || (t.transform.position - me.transform.position).sqrMagnitude < (near.transform.position - me.transform.position).sqrMagnitude)) near = t;
+            if (near == null) { HideSpots(); if (passOn != null && Carrying != null && !snapped) PassThrough(Carrying, null); return; }
+            if (passOn != near && Carrying != null) PassThrough(Carrying, near);   // (what you carry up to it doesn't shove it before it snaps)
+            if (near != spotsOn || id != spotsFor || Time.time > spotsAgain)
+            {
+                spotsOn = near; spotsFor = id; spotsAgain = Time.time + 0.4f;
+                var bp = BlueprintOf(near);
+                float yaw = BuildRules.RuleOf(PartCatalog.Get(id))?.mount == Mount.OnBeam ? Turns * TurnStep : 0f;
+                spotsNow = bp != null ? BuildRules.Spots(bp, id, yaw, LiftingHelp(me)) : new List<Vector3>();
+            }
+            while (spotDots.Count < spotsNow.Count)
+            {
+                var d = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                d.name = "Spot it can go";
+                DestroyImmediate(d.GetComponent<Collider>());
+                d.transform.localScale = Vector3.one * 0.07f;
+                Tint(d, true);
+                spotDots.Add(d);
+            }
+            for (int i = 0; i < spotDots.Count; i++)
+            {
+                bool on = i < spotsNow.Count;
+                spotDots[i].SetActive(on);
+                if (on) spotDots[i].transform.position = spotsOn.transform.TransformPoint(spotsNow[i]) + spotsOn.transform.up * 0.04f;
+            }
+        }
+
+        void HideSpots() { foreach (var d in spotDots) if (d != null) d.SetActive(false); spotsOn = null; }
+
+        /// <summary>How many places light up for the part in your hands (tests).</summary>
+        public int SpotsShown => spotDots.Count(d => d != null && d.activeSelf);
+
         void HideBuildGhosts()
         {
             if (partGhost != null) partGhost.SetActive(false);
             if (beamGhost != null) beamGhost.SetActive(false);
             if (twinGhost != null) twinGhost.SetActive(false);
             if (startDot != null) startDot.SetActive(false);
+            HideSpots();
         }
 
         void ShowBuildGhosts()
@@ -451,7 +499,7 @@ namespace Offroad.Salvage
                     if (partGhost.TryGetComponent<LODGroup>(out var lod)) DestroyImmediate(lod);
                 }
                 partGhost.SetActive(true);
-                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation * Quaternion.Euler(0f, buildYaw, 0f));
+                partGhost.transform.SetPositionAndRotation(buildOn.transform.TransformPoint(buildAt), buildOn.transform.rotation * Quaternion.Euler(BuildRules.TurnFor(buildUp, buildYaw)));
                 Tint(partGhost, buildWhy == null);
             }
             else if (partGhost != null) partGhost.SetActive(false);

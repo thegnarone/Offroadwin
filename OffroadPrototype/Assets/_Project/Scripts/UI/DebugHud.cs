@@ -151,8 +151,9 @@ namespace Offroad.UI
         void OnFootGui(VehicleSwitcher sw)
         {
             string key = Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A";
-            string text = sw.InReach == null || sw.InReach.Locked || Offroad.Salvage.SalvageHands.HoldingSomething ? (VehicleSwitcher.ScratchStart ? "On foot" : "On foot      walk up to a truck to get in")
-                : !sw.InReach.isTrailer ? $"On foot      {key}  get in: {sw.InReach.displayName}"
+            string text = sw.Riding != null ? $"Riding along in the {sw.Riding.displayName}      {key}  get out"
+                : sw.InReach == null || sw.InReach.Locked || Offroad.Salvage.SalvageHands.HoldingSomething ? (VehicleSwitcher.ScratchStart ? "On foot" : "On foot      walk up to a truck to get in")
+                : !sw.InReach.isTrailer ? (VehicleSwitcher.CanRide(sw.InReach) ? $"On foot      {key}  ride along: {sw.InReach.displayName}" : $"On foot      {key}  get in: {sw.InReach.displayName}")
                 : sw.InReach.TryGetComponent(out EarthAnchor anchor) ? $"On foot      {key}  {(anchor.Planted ? "pull up" : "plant")} the anchor on {sw.InReach.displayName}"
                 : $"On foot      {sw.InReach.displayName}: tow it with a truck (X at the tongue)";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";

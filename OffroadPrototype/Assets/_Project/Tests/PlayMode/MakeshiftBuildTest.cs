@@ -27,7 +27,7 @@ namespace Offroad.Tests
             PartsBin.ResetToStarter();
             MaterialStock.Reset();
             MaterialStock.Add(MatKind.Steel, 60f);
-            FuelSystem.Needed = false;
+            FuelSystem.Needed = false; VehicleSwitcher.ScratchStart = false;
             yield return SceneManager.LoadSceneAsync("Sandbox");
             yield return null;
             foreach (var other in Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None)) other.hasDriver = false;
