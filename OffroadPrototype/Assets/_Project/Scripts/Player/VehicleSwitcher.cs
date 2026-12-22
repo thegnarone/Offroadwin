@@ -212,6 +212,8 @@ namespace Offroad.Player
                 var stuck = Offroad.Building.BuildGuide.Next(vasm.Peek);
                 Offroad.UI.Notice.Show(stuck != null ? "It won't drive yet. " + stuck.how : "It won't drive yet: it needs its own two axles and four wheels");
             }
+            else if (v != null && !v.isTrailer && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly asm2) && asm2.Peek != null && !asm2.Peek.parts.Exists(p => Offroad.Vehicle.Parts.PartCatalog.Get(p.part)?.kind == Offroad.Vehicle.Parts.PartKind.Engine))
+                Offroad.UI.Notice.Show("No engine: it'll only roll. Bolt an engine on to drive it");
             Current = v;
             v.hasDriver = true;
             player.gameObject.SetActive(false);

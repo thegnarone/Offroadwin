@@ -169,6 +169,8 @@ namespace Offroad.Vehicle
         public TyreSize CurrentSize => TyreCatalog.Sizes[Mathf.Clamp(tyreSize, 0, TyreCatalog.Sizes.Length - 1)];
         /// <summary>This truck's own copy of the tread list, so tuning one in the dev menu never changes the catalog.</summary>
         public TyreTread[] Treads { get; private set; }
+        /// <summary>Built from parts: every wheel keeps its own size and tread (see <see cref="ApplyTyres"/>).</summary>
+        [System.NonSerialized] public bool ownTyres;
         public TyreTread CurrentTread => Treads[Mathf.Clamp(tyreTread, 0, Treads.Length - 1)];
 
         /// <summary>
@@ -177,6 +179,17 @@ namespace Offroad.Vehicle
         /// </summary>
         public void ApplyTyres()
         {
+            // A built vehicle keeps each wheel as it was bolted on (a wooden wheel at the back, a tyre at the front),
+            // until someone fits a new set.
+            if (ownTyres && tyreSize == stockTyreSize)
+            {
+                foreach (var wheel in wheels)
+                {
+                    wheel.tyrePressureKPa = tyrePressureKPa;
+                    wheel.Tread = Treads[Mathf.Clamp(wheel.ownTread >= 0 ? wheel.ownTread : tyreTread, 0, Treads.Length - 1)];
+                }
+                return;
+            }
             TyreSize size = CurrentSize;
             TyreTread tread = CurrentTread;
             var stock = TyreCatalog.Sizes[Mathf.Clamp(stockTyreSize, 0, TyreCatalog.Sizes.Length - 1)];
@@ -425,12 +438,18 @@ namespace Offroad.Vehicle
         void ApplyAckermann(float angle)
         {
             if (Mathf.Abs(angle) < 0.01f) { frontLeft.SteerAngle = frontRight.SteerAngle = 0f; return; }
-            float wheelbase = Vector3.Distance(frontLeft.transform.localPosition, rearLeft.transform.localPosition);
-            float track = Vector3.Distance(frontLeft.transform.localPosition, frontRight.transform.localPosition);
-            float r = wheelbase / Mathf.Tan(Mathf.Abs(angle) * Mathf.Deg2Rad);
-            float inner = Mathf.Atan(wheelbase / (r - track * 0.5f)) * Mathf.Rad2Deg;
-            float outer = Mathf.Atan(wheelbase / (r + track * 0.5f)) * Mathf.Rad2Deg;
+            // Where the hubs really are on the body. (Their own local positions are only mount heights on a built
+            // vehicle, where each wheel hangs from its own part: a rod-axle buggy measured 0 by 0 and steered NaN.)
+            Vector3 fl = transform.InverseTransformPoint(frontLeft.transform.position), fr = transform.InverseTransformPoint(frontRight.transform.position);
+            Vector3 rl = transform.InverseTransformPoint(rearLeft.transform.position), rr = transform.InverseTransformPoint(rearRight.transform.position);
+            float wheelbase = Mathf.Abs((fl.z + fr.z) - (rl.z + rr.z)) * 0.5f;
+            float track = Mathf.Abs(fl.x - fr.x);
             float sign = Mathf.Sign(angle);
+            if (wheelbase < 0.3f || track < 0.1f) { frontLeft.SteerAngle = frontRight.SteerAngle = angle; return; }
+            float r = wheelbase / Mathf.Tan(Mathf.Abs(angle) * Mathf.Deg2Rad);
+            float inner = Mathf.Atan(wheelbase / Mathf.Max(r - track * 0.5f, 0.05f)) * Mathf.Rad2Deg;
+            float outer = Mathf.Atan(wheelbase / (r + track * 0.5f)) * Mathf.Rad2Deg;
+            if (!float.IsFinite(inner) || !float.IsFinite(outer)) { frontLeft.SteerAngle = frontRight.SteerAngle = angle; return; }
             frontLeft.SteerAngle = sign * (angle > 0 ? outer : inner);
             frontRight.SteerAngle = sign * (angle > 0 ? inner : outer);
         }

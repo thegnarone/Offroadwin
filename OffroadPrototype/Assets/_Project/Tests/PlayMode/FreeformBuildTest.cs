@@ -57,6 +57,7 @@ namespace Offroad.Tests
                 float low = t.GetComponentsInChildren<Renderer>().Where(r => r.enabled && r.GetComponentInParent<VehiclePart>() != null && r.GetComponentInParent<VehiclePart>().partId == PartIds.WheelWood).Min(r => r.bounds.min.y);
                 Debug.Log($"[Free] three wheels on: lowest wooden wheel {low - g3:+0.00;-0.00} m from the ground");
                 Assert.That(low, Is.GreaterThan(g3 - 0.03f), "the wheels it carries don't sink into the ground");
+                Assert.That(low, Is.LessThan(g3 + 0.15f), "nor hang high, to drop when the last one goes on");
                 Add(PartIds.MicroWheel, V(half, 0f, 0.9f)); yield return null;
                 Bp(t, "wheels");
                 Add(PartIds.PlankSeat, V(0f, y + 0.041f, -1.3f)); yield return null;
@@ -72,6 +73,7 @@ namespace Offroad.Tests
                 yield return ScrapBuildShot.Take(cam, "free_timber_buggy");
                 yield return Fixed(1f);
                 Vector3 from = t.transform.position;
+                Quaternion fromRot = t.transform.rotation;
                 VehicleSwitcher.Instance.EnterVehicle(t);
                 input.ScriptThrottle = 1f;
                 for (int i = 0; i < 8; i++)
@@ -87,6 +89,41 @@ namespace Offroad.Tests
                 Debug.Log($"[Free] drove {Vector3.Distance(from, t.transform.position):0.0} m, {t.mass:0} kg");
                 Assert.That(t.transform.position.y, Is.GreaterThan(groundEnd - 0.1f), "stays above ground");
                 Assert.That(Vector3.Distance(from, t.transform.position), Is.GreaterThan(5f), "drives");
+                // Weave left and right: it turns, keeps its wheels on the ground and never kicks or nose-dives.
+                // (Steering a rod-axle build once measured its wheelbase as 0 by 0, steered NaN, and bounced about.)
+                input.ScriptBrake = 1f; yield return Fixed(1f); input.ScriptBrake = 0f;
+                t.Body.position = from + Vector3.up * 0.05f; t.Body.rotation = fromRot; t.transform.SetPositionAndRotation(from + Vector3.up * 0.05f, fromRot);   // back to open ground, away from the wall
+                t.Body.linearVelocity = t.Body.angularVelocity = Vector3.zero;
+                yield return Fixed(1f);
+                int kicks = 0;
+                void Kick(string msg, string st, LogType ty) { if (msg.Contains("physics kick")) kicks++; }
+                Application.logMessageReceived += Kick;
+                try
+                {
+                    float yaw0 = t.transform.eulerAngles.y, turned = 0f, lowest = float.MaxValue, worstSpin = 0f, worstUp = 0f; int leastGrounded = 4; bool nan = false;
+                    var wheels = t.GetComponentsInChildren<RaycastWheel>();
+                    input.ScriptThrottle = 0.6f;
+                    for (float s = 0f; s < 6f; s += Time.fixedDeltaTime)
+                    {
+                        input.ScriptSteer = Mathf.Repeat(s, 2f) < 1f ? 1f : -1f;
+                        yield return new WaitForFixedUpdate();
+                        if (s < 0.5f) continue;
+                        turned = Mathf.Max(turned, Mathf.Abs(Mathf.DeltaAngle(yaw0, t.transform.eulerAngles.y)));
+                        lowest = Mathf.Min(lowest, t.transform.position.y - Offroad.Terrain.DeformableTerrain.HeightAt(t.transform.position));
+                        worstSpin = Mathf.Max(worstSpin, new Vector2(t.Body.angularVelocity.x, t.Body.angularVelocity.z).magnitude);
+                        worstUp = Mathf.Max(worstUp, Mathf.Abs(t.Body.linearVelocity.y));
+                        leastGrounded = Mathf.Min(leastGrounded, wheels.Count(w => w.Grounded));
+                        nan |= wheels.Any(w => !float.IsFinite(w.SteerAngle));
+                    }
+                    input.ScriptThrottle = 0f; input.ScriptSteer = 0f;
+                    Debug.Log($"[Free] weave: turned up to {turned:0} degrees, lowest {lowest:+0.00;-0.00} m over the ground, worst roll/pitch spin {worstSpin:0.0} rad/s, worst up/down {worstUp:0.0} m/s, fewest wheels down {leastGrounded}, kicks {kicks}, NaN {nan}");
+                    Assert.That(nan, Is.False, "steering angles stay real numbers");
+                    Assert.That(kicks, Is.EqualTo(0), "no physics kicks while steering");
+                    Assert.That(turned, Is.GreaterThan(15f), "steering turns it");
+                    Assert.That(worstUp, Is.LessThan(2.5f), "no bouncing");
+                    Assert.That(lowest, Is.GreaterThan(-0.1f), "it doesn't sink while steering");
+                }
+                finally { Application.logMessageReceived -= Kick; }
                 // A stray beam that touches nothing: it glows red and says so.
                 input.ScriptBrake = 1f; yield return Fixed(1.5f); input.ScriptBrake = 0f;
                 VehicleSwitcher.Instance.GetOut();

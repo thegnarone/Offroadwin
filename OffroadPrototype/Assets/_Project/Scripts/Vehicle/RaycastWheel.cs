@@ -56,6 +56,8 @@ namespace Offroad.Vehicle
         public float Extension { get; private set; }          // 0 = fully compressed, travel = hanging
         public float Omega;                                   // wheel spin, rad/s
         public float SteerAngle;                              // degrees
+        /// <summary>A built vehicle's own tread for this wheel (its tyre index), or -1 to take the truck's.</summary>
+        [System.NonSerialized] public int ownTread = -1;
         public float SlipRatio { get; private set; }
         public float SlipAngleDeg { get; private set; }
         public float Sinkage { get; private set; }            // m, how deep the soil lets this load sink
@@ -95,7 +97,7 @@ namespace Offroad.Vehicle
         /// <summary>F2 dial: how much of a hard hit (a ramp, a lip, a landing) the suspension soaks up. 0 = throws it all back, 1 = tame.</summary>
         public static float SoakUp = 1f;
         float hardHit;   // 0..1, how nearly the suspension bottomed out a moment ago
-        bool primed;
+        bool primed, wasAir;
         /// <summary>The truck was just put somewhere: treat the next spring position as where it already was.</summary>
         public void Prime() => primed = true;
         static readonly SoilParams HardSurface = new SoilParams { tyreFriction = 0.85f, tyreRolling = 0.015f };
@@ -127,6 +129,7 @@ namespace Offroad.Vehicle
         {
             Transform body = rb.transform;
             Vector3 up = body.up;
+            if (!float.IsFinite(SteerAngle)) SteerAngle = 0f;   // a bad angle would send every ray to nowhere and drop the corner
             steeredForward = Quaternion.AngleAxis(SteerAngle, up) * body.forward;
             Vector3 right = Vector3.Cross(up, steeredForward);
             Vector3 mount = transform.position;
@@ -193,7 +196,7 @@ namespace Offroad.Vehicle
                 Grounded = false;
                 Extension = travel;
                 Load = 0f;
-                prevCompression = 0f;
+                prevCompression = 0f; wasAir = true;
                 groundBody = null;
                 onDeformable = false; ground = null;
                 return;
@@ -228,8 +231,17 @@ namespace Offroad.Vehicle
             Extension = Mathf.Clamp(bestL, 0f, travel);
             float x = travel - Extension;
 
-            if (primed) { prevCompression = x; primed = false; }   // just set down: no made-up speed into the shocks
+            if (primed) { prevCompression = x; primed = false; wasAir = false; }   // just set down: no made-up speed into the shocks
             float v = (x - prevCompression) / dt;
+            if (wasAir)
+            {
+                // Landing: how fast it's really closing on the ground, not "from fully out to here in one step" (that
+                // made a wheel that touched down 20 cm deep hit the shocks at 20 m/s and throw a light build into the air).
+                Vector3 lv = rb.GetPointVelocity(ContactPoint);
+                if (groundBody != null) lv -= groundBody.GetPointVelocity(ContactPoint);
+                v = Mathf.Max(0f, -Vector3.Dot(lv, n));
+                wasAir = false;
+            }
             prevCompression = x;
 
             float spring = springRate * x;
@@ -258,6 +270,12 @@ namespace Offroad.Vehicle
             // Standing still, never more than would stop this corner moving in one step: on a light home-made frame the firm
             // shocks overshot every step, and it buzzed on the spot.
             float still = 1f - Mathf.Clamp01((rb.linearVelocity.magnitude - 0.8f) / 0.8f);
+            {
+                // At any speed, never more than would stop this corner moving in one step: past that a plain damper
+                // overshoots and pumps energy in (light builds on firm shocks bounced about as you steered).
+                float most = MassAt(ContactPoint, n) * Mathf.Abs(v) / dt;
+                damper = Mathf.Clamp(damper, -most, most);
+            }
             if (still > 0f)
             {
                 float cap = 0.5f * MassAt(ContactPoint, n) * Mathf.Abs(v) / dt;

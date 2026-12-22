@@ -244,7 +244,7 @@ namespace Offroad.Vehicle.Parts
                 // axles, wheels and springs just sit on it (shown, weighed, not used).
                 if (hasDolly && !onDolly && PartIds.IsDolly(pl.part)) continue;
                 bool riding = onDolly && !PartIds.IsDolly(pl.part) && (spec.kind == PartKind.Axle || spec.kind == PartKind.Wheel || spec.kind == PartKind.Springs);
-                if (riding && spec.kind == PartKind.Wheel && spec.wheel != null) ridingLow = Mathf.Min(ridingLow, pl.position.y - TyreCatalog.Sizes[Mathf.Clamp(spec.wheel.tyreSize, 0, TyreCatalog.Sizes.Length - 1)].Radius);
+                if (riding && spec.kind == PartKind.Wheel && spec.wheel != null) ridingLow = Mathf.Min(ridingLow, pl.position.y);   // a wheel part's origin is its tyre's bottom
                 rng = Hash(rng + (uint)i * 7919u);
                 float condition = pl.condition >= 0f ? Mathf.Clamp01(pl.condition)
                                   : Mathf.Lerp(bp.wornMin, bp.wornMax, (rng & 0xFFFF) / 65535f);
@@ -303,6 +303,11 @@ namespace Offroad.Vehicle.Parts
             truck.bodyWidth = 0f; truck.bodyLength = 0f;
 
             // ---- Wheels: each one goes on the axle nearest it ----
+            // Front and back go by which axle is further forward, not which side of the middle it sits on: two axles both
+            // towards the back are still a front and a rear.
+            float zHi = float.MinValue, zLo = float.MaxValue;
+            foreach (var a in placedAxles) { float z = a.part.transform.localPosition.z; zHi = Mathf.Max(zHi, z); zLo = Mathf.Min(zLo, z); }
+            float zMid = (zHi + zLo) * 0.5f;
             var rig = root.AddComponent<SuspensionRig>();
             foreach (var (wspec, wpart) in placedWheels)
             {
@@ -316,7 +321,7 @@ namespace Offroad.Vehicle.Parts
                 if (axle.spec == null) { Debug.LogWarning($"[Parts] {bp.name}: a wheel has no axle to sit on"); continue; }
                 AxleStats sprung = WithSprings(axle.spec.axle, axle.part.transform.localPosition.z, placedSprings);
                 var wheel = MakeWheel(root.transform, wspec, wpart, sprung, axle.part.condition);
-                bool front = axle.part.transform.localPosition.z > 0f;
+                bool front = zHi > zLo ? axle.part.transform.localPosition.z > zMid : axle.part.transform.localPosition.z > 0f;
                 bool left = wpart.transform.localPosition.x < 0f;
                 if (front && left) truck.frontLeft = wheel;
                 else if (front) truck.frontRight = wheel;
@@ -327,6 +332,7 @@ namespace Offroad.Vehicle.Parts
                 else { truck.rearAntiRoll = axle.spec.axle.antiRoll; truck.handbrakeTorque = axle.spec.axle.handbrake ? axle.spec.axle.brakeTorque * 1.4f : 0f; }
                 truck.stockTyreSize = truck.tyreSize = wspec.wheel.tyreSize;
                 truck.tyreTread = wspec.wheel.tyreTread;
+                wheel.ownTread = wspec.wheel.tyreTread; truck.ownTyres = true;
                 truck.tyrePressureKPa = wspec.wheel.pressureKPa;
             }
             if (truck.frontLeft == null || truck.frontRight == null || truck.rearLeft == null || truck.rearRight == null)
