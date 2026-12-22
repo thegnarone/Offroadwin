@@ -615,6 +615,16 @@ namespace Offroad.Net
             foreach (var p in puppets) p.Step(now);
         }
 
+        /// <summary>Wheel i, or a stand-in reading zero if it has fewer (a one-axle trailer has two).</summary>
+        static (float Extension, float Omega) W(RaycastWheel[] w, int i) => i < w.Length && w[i] != null ? (w[i].Extension, w[i].Omega) : (0f, 0f);
+        static float[] MoreOf(RaycastWheel[] w)
+        {
+            if (w.Length <= 4) return null;
+            var more = new float[(w.Length - 4) * 2];
+            for (int i = 4; i < w.Length; i++) { more[(i - 4) * 2] = w[i].Extension; more[(i - 4) * 2 + 1] = w[i].Omega; }
+            return more;
+        }
+
         TruckStateMsg StateOf(int i)
         {
             PickupTruck t = trucks[i];
@@ -628,9 +638,10 @@ namespace Offroad.Net
                 Rotation = body.rotation,
                 Velocity = body.linearVelocity,
                 AngularVelocity = body.angularVelocity,
-                Extension = new Vector4(w[0].Extension, w[1].Extension, w[2].Extension, w[3].Extension),
-                Spin = new Vector4(w[0].Omega, w[1].Omega, w[2].Omega, w[3].Omega),
-                Steer = new Vector2(w[0].SteerAngle, w[1].SteerAngle),
+                Extension = new Vector4(W(w, 0).Extension, W(w, 1).Extension, W(w, 2).Extension, W(w, 3).Extension),
+                Spin = new Vector4(W(w, 0).Omega, W(w, 1).Omega, W(w, 2).Omega, W(w, 3).Omega),
+                More = MoreOf(w),
+                Steer = new Vector2(t.SteerNow, 0f),
                 Flags = (byte)((int)t.driveMode | (t.rearLocker ? 4 : 0)),
                 TyreSize = (byte)t.tyreSize,
                 TyreTread = (byte)t.tyreTread,
@@ -1050,10 +1061,13 @@ namespace Offroad.Net
                 var w = truck.Wheels;
                 Vector4 ext = Vector4.Lerp(a.Extension, b.Extension, k);
                 Vector2 steer = Vector2.Lerp(a.Steer, b.Steer, k);
-                w[0].ShowRemote(ext.x, b.Spin.x, steer.x);
-                w[1].ShowRemote(ext.y, b.Spin.y, steer.y);
-                w[2].ShowRemote(ext.z, b.Spin.z, 0f);
-                w[3].ShowRemote(ext.w, b.Spin.w, 0f);
+                PickupTruck.Steer(w, truck.transform, steer.x);
+                for (int wi = 0; wi < w.Length; wi++)
+                {
+                    float e = wi < 4 ? ext[wi] : b.More != null && b.More.Length > (wi - 4) * 2 + 1 ? b.More[(wi - 4) * 2] : w[wi].Extension;
+                    float s = wi < 4 ? b.Spin[wi] : b.More != null && b.More.Length > (wi - 4) * 2 + 1 ? b.More[(wi - 4) * 2 + 1] : w[wi].Omega;
+                    w[wi].ShowRemote(e, s, w[wi].SteerAngle);
+                }
                 truck.ShowRemoteSpeed(Vector3.Lerp(a.Velocity, b.Velocity, k).magnitude * 3.6f);
                 truck.ShowRemoteEngine(Mathf.Lerp(a.Rpm, b.Rpm, k), b.Throttle / 255f);
                 truck.driveMode = (DriveMode)(b.Flags & 3);

@@ -58,6 +58,10 @@ namespace Offroad.Vehicle
         public float SteerAngle;                              // degrees
         /// <summary>A built vehicle's own tread for this wheel (its tyre index), or -1 to take the truck's.</summary>
         [System.NonSerialized] public int ownTread = -1;
+        /// <summary>What this wheel does on its vehicle (set by <see cref="PickupTruck"/>, or by the factory for a build).</summary>
+        [System.NonSerialized] public bool steers, driven, fourWdDriven, front;
+        /// <summary>Which axle it is on (wheels on one axle share an anti-roll bar, a locker and a diff); left of centre or not.</summary>
+        [System.NonSerialized] public int axle; [System.NonSerialized] public bool left;
         public float SlipRatio { get; private set; }
         public float SlipAngleDeg { get; private set; }
         public float Sinkage { get; private set; }            // m, how deep the soil lets this load sink

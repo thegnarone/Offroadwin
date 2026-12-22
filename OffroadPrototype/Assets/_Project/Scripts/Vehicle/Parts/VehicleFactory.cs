@@ -181,40 +181,35 @@ namespace Offroad.Vehicle.Parts
         /// <summary>The dolly that holds a build up until it has wheels is hidden: you start from an empty stand, not a yellow frame.</summary>
         public static bool HiddenDolly = true;
 
-        /// <summary>Its own running gear (not the dolly's): two axles and four wheels.</summary>
-        public static bool OwnGearComplete(Blueprint bp)
+        /// <summary>
+        /// Its own running gear (not the dolly's) is complete: every axle has a wheel at each end, and there are two or
+        /// more axles, or one with a tow tongue (a one-axle trailer, which rests on its tongue when it's unhitched).
+        /// </summary>
+        public static bool OwnGearComplete(Blueprint bp) => GearOf(bp, false, out _);
+
+        /// <summary>Count one set of running gear (its own, or the dolly's) and say what's missing, or null.</summary>
+        static bool GearOf(Blueprint bp, bool dolly, out string why)
         {
-            int axles = 0, wheels = 0;
+            int axles = 0, wheels = 0; bool tongue = false;
             foreach (var p in bp.parts)
             {
-                if (PartIds.IsDolly(p.part)) continue;
                 var s = PartCatalog.Get(p.part);
                 if (s == null) continue;
+                if (s.id == PartIds.TowTongue) tongue = true;
+                if (PartIds.IsDolly(p.part) != dolly) continue;
                 if (s.kind == PartKind.Axle) axles++;
                 if (s.kind == PartKind.Wheel) wheels++;
             }
-            return axles == 2 && wheels == 4;
+            why = axles == 0 ? "needs an axle" : axles == 1 && !tongue && !dolly ? "needs a second axle (or a tow tongue, for a one-axle trailer)"
+                : wheels < axles * 2 ? $"needs a wheel on each axle end ({wheels} of {axles * 2})" : null;
+            return why == null;
         }
 
         /// <summary>Still sitting on the dolly: its own axles and wheels are only along for the ride.</summary>
         public static bool RunsOnDolly(Blueprint bp) => HasDolly(bp) && !OwnGearComplete(bp);
 
-        /// <summary>Whether a blueprint makes something that can stand on its wheels (for now: two axles with two wheels each).</summary>
-        public static bool CanBuild(Blueprint bp, out string why)
-        {
-            int axles = 0, wheels = 0;
-            bool dolly = RunsOnDolly(bp);
-            foreach (var p in bp.parts)
-            {
-                var s = PartCatalog.Get(p.part);
-                if (s == null) continue;
-                if (HasDolly(bp) && PartIds.IsDolly(p.part) != dolly) continue;   // only one set of running gear counts
-                if (s.kind == PartKind.Axle) axles++;
-                if (s.kind == PartKind.Wheel) wheels++;
-            }
-            why = axles != 2 ? "needs two axles" : wheels != 4 ? "needs four wheels" : null;
-            return why == null;
-        }
+        /// <summary>Whether a blueprint makes something that can stand on its wheels.</summary>
+        public static bool CanBuild(Blueprint bp, out string why) => GearOf(bp, RunsOnDolly(bp), out why);
 
         static PickupTruck Assemble(GameObject root, Blueprint bp, int seed, PickupTruck truck)
         {
@@ -296,61 +291,82 @@ namespace Offroad.Vehicle.Parts
 
             bool fresh = truck == null;
             if (fresh) truck = root.AddComponent<PickupTruck>();
-            truck.frontLeft = truck.frontRight = truck.rearLeft = truck.rearRight = null;
+            truck.frontLeft = truck.frontRight = truck.rearLeft = truck.rearRight = null; truck.builtWheels = null; truck.handbrakeTorque = 0f;
             truck.displayName = bp.displayName;
             truck.isTrailer = coupler.HasValue;
             truck.tuningKey = truck.isTrailer ? "trailer." : "micro.";
             truck.bodyWidth = 0f; truck.bodyLength = 0f;
 
-            // ---- Wheels: each one goes on the axle nearest it ----
+            // ---- Wheels: each one goes on the axle nearest it; any number of axles, any number of wheels ----
             // Front and back go by which axle is further forward, not which side of the middle it sits on: two axles both
             // towards the back are still a front and a rear.
             float zHi = float.MinValue, zLo = float.MaxValue;
             foreach (var a in placedAxles) { float z = a.part.transform.localPosition.z; zHi = Mathf.Max(zHi, z); zLo = Mathf.Min(zLo, z); }
             float zMid = (zHi + zLo) * 0.5f;
+            // What steers and drives comes from the axles themselves. A steering axle that's also driven is driven in 4x4
+            // only (like a part-time front axle); a plain driven one always. With nothing marked (a dolly, a trailer), the
+            // front-most axle steers and the rear-most is "driven" (it has no engine to turn it anyway).
+            bool anySteer = placedAxles.Exists(a => a.spec.axle.steering), anyDrive = placedAxles.Exists(a => a.spec.axle.driven && !a.spec.axle.steering);
+            bool anyDriveAtAll = placedAxles.Exists(a => a.spec.axle.driven);
             var rig = root.AddComponent<SuspensionRig>();
+            var built = new List<RaycastWheel>();
+            float frontBrake = 0f, rearBrake = 0f;
             foreach (var (wspec, wpart) in placedWheels)
             {
                 (PartSpec spec, VehiclePart part) axle = default;
+                int axleNo = -1;
                 float best = float.MaxValue;
-                foreach (var a in placedAxles)
+                for (int ai = 0; ai < placedAxles.Count; ai++)
                 {
+                    var a = placedAxles[ai];
                     float d = Mathf.Abs(a.part.transform.localPosition.z - wpart.transform.localPosition.z);
-                    if (d < best) { best = d; axle = a; }
+                    if (d < best) { best = d; axle = a; axleNo = ai; }
                 }
                 if (axle.spec == null) { Debug.LogWarning($"[Parts] {bp.name}: a wheel has no axle to sit on"); continue; }
                 AxleStats sprung = WithSprings(axle.spec.axle, axle.part.transform.localPosition.z, placedSprings);
                 var wheel = MakeWheel(root.transform, wspec, wpart, sprung, axle.part.condition);
-                bool front = zHi > zLo ? axle.part.transform.localPosition.z > zMid : axle.part.transform.localPosition.z > 0f;
+                float az = axle.part.transform.localPosition.z;
+                bool front = zHi > zLo ? az > zMid : az > 0f;
                 bool left = wpart.transform.localPosition.x < 0f;
-                if (front && left) truck.frontLeft = wheel;
-                else if (front) truck.frontRight = wheel;
-                else if (left) truck.rearLeft = wheel;
-                else truck.rearRight = wheel;
+                var st = axle.spec.axle;
+                wheel.front = front; wheel.left = left; wheel.axle = axleNo;
+                wheel.steers = anySteer ? st.steering : az >= zHi - 0.01f;
+                if (anyDrive) { wheel.driven = st.driven && !st.steering; wheel.fourWdDriven = st.driven && st.steering; }
+                else if (anyDriveAtAll) { wheel.driven = st.driven; wheel.fourWdDriven = false; }
+                else { wheel.driven = az <= zLo + 0.01f; wheel.fourWdDriven = !wheel.driven; }
+                built.Add(wheel);
+                if (front && left && truck.frontLeft == null) truck.frontLeft = wheel;
+                else if (front && !left && truck.frontRight == null) truck.frontRight = wheel;
+                else if (!front && left && truck.rearLeft == null) truck.rearLeft = wheel;
+                else if (!front && !left && truck.rearRight == null) truck.rearRight = wheel;
                 if (!PartIds.IsDolly(axle.spec.id)) rig.Add(wheel, sprung, front, left);   // the hidden dolly shows nothing
-                if (front) { truck.frontAntiRoll = axle.spec.axle.antiRoll; }
-                else { truck.rearAntiRoll = axle.spec.axle.antiRoll; truck.handbrakeTorque = axle.spec.axle.handbrake ? axle.spec.axle.brakeTorque * 1.4f : 0f; }
+                if (front) { truck.frontAntiRoll = st.antiRoll; frontBrake = wheel.maxBrakeTorque; }
+                else { truck.rearAntiRoll = st.antiRoll; rearBrake = wheel.maxBrakeTorque; if (st.handbrake) truck.handbrakeTorque = st.brakeTorque * 1.4f; }
                 truck.stockTyreSize = truck.tyreSize = wspec.wheel.tyreSize;
                 truck.tyreTread = wspec.wheel.tyreTread;
                 wheel.ownTread = wspec.wheel.tyreTread; truck.ownTyres = true;
                 truck.tyrePressureKPa = wspec.wheel.pressureKPa;
             }
-            if (truck.frontLeft == null || truck.frontRight == null || truck.rearLeft == null || truck.rearRight == null)
+            if (built.Count < 2)
             {
-                Debug.LogError($"[Parts] {bp.name}: needs two axles with two wheels each to drive (for now)");
+                Debug.LogError($"[Parts] {bp.name}: needs at least one axle with two wheels to roll");
                 return null;
             }
+            // The four named wheels stay filled (the dev menu and old code read them), with whatever's nearest.
+            truck.frontLeft ??= truck.frontRight ?? built[0]; truck.frontRight ??= truck.frontLeft;
+            truck.rearLeft ??= truck.rearRight ?? truck.frontLeft; truck.rearRight ??= truck.rearLeft;
+            truck.builtWheels = built.ToArray();
             // On the (hidden) dolly, its own wheels must never hang below what holds it up, or they sink into the
             // ground: the dolly's castors stand tall enough to keep them clear.
             if (onDolly && !float.IsPositiveInfinity(ridingLow))
-                foreach (var w in new[] { truck.frontLeft, truck.frontRight, truck.rearLeft, truck.rearRight })
+                foreach (var w in built)
                 {
                     float bottom = w.transform.parent.localPosition.y + w.transform.localPosition.y - w.travel - w.radius;
                     float drop = bottom - (ridingLow - 0.06f);
                     if (drop > 0f) w.transform.localPosition += Vector3.down * drop;
                 }
-            float fb = truck.frontLeft.maxBrakeTorque, rbk = truck.rearLeft.maxBrakeTorque;
-            truck.brakeFrontShare = fb / (fb + rbk);
+            float fb = frontBrake > 0f ? frontBrake : rearBrake, rbk = rearBrake > 0f ? rearBrake : frontBrake;
+            truck.brakeFrontShare = fb + rbk > 0f ? fb / (fb + rbk) : 0.5f;
 
             // ---- Engine and gearbox ----
             // The power source. Today that is a petrol engine; other kinds (air, hydraulic, wind) are meant

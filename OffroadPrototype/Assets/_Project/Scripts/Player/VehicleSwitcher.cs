@@ -130,7 +130,7 @@ namespace Offroad.Player
                 Offroad.UI.Notice.Show(anchor != null ? anchor.Toggle() : $"{InReach.displayName}: back a truck up to its tongue and press X to tow it");
             }
             else if (InReach != null && !MayDrive(InReach)) Offroad.UI.Notice.Show($"The {InReach.displayName} isn't yours: build your own on the stand in the garage");
-            else if (InReach != null && InReach.Locked) Offroad.UI.Notice.Show("It's still on the stand: it needs two axles and four wheels of its own before it goes anywhere");
+            else if (InReach != null && InReach.Locked) Offroad.UI.Notice.Show("It's still on the stand: it needs its own axles with a wheel on each end before it goes anywhere");
             else if (InReach != null && (AskToDrive == null || AskToDrive(InReach))) EnterVehicle(InReach);
         }
 
@@ -210,7 +210,7 @@ namespace Offroad.Player
             if (v != null && Offroad.Garage.GarageBuilder.IsDrawn(v) && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly vasm) && vasm.Peek != null && Offroad.Vehicle.Parts.VehicleFactory.RunsOnDolly(vasm.Peek))
             {
                 var stuck = Offroad.Building.BuildGuide.Next(vasm.Peek);
-                Offroad.UI.Notice.Show(stuck != null ? "It won't drive yet. " + stuck.how : "It won't drive yet: it needs its own two axles and four wheels");
+                Offroad.UI.Notice.Show(stuck != null ? "It won't drive yet. " + stuck.how : "It won't drive yet: it needs its own axles with a wheel on each end");
             }
             else if (v != null && !v.isTrailer && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly asm2) && asm2.Peek != null && !asm2.Peek.parts.Exists(p => Offroad.Vehicle.Parts.PartCatalog.Get(p.part)?.kind == Offroad.Vehicle.Parts.PartKind.Engine))
                 Offroad.UI.Notice.Show("No engine: it'll only roll. Bolt an engine on to drive it");

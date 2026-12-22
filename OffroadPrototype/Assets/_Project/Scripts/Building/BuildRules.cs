@@ -110,7 +110,7 @@ namespace Offroad.Building
             var axles = Mounted(bp, Mount.Rails).ToList();
             why = !BothSides(clamps) ? "An axle clamps under a beam running front to back: a rail each side, or one down the middle"
                 : most > 0 && axles.Count >= most ? $"It already has {MountRules.For(PartKind.Axle)?.plain ?? "two axles"}"
-                : axles.Any(a => Mathf.Abs(a.position.z - z) < 1f) ? "Too close to the other axle: keep them at least 1 m apart"
+                : axles.Any(a => Mathf.Abs(a.position.z - z) < 0.8f) ? "Too close to the other axle: keep them at least 0.8 m apart"
                 : null;
             return why == null;
         }

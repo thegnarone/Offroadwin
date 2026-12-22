@@ -118,7 +118,16 @@ namespace Offroad.Vehicle
 
         Rigidbody rb;
         RaycastWheel[] wheels;
+        /// <summary>
+        /// Set by the factory for a vehicle built from parts: every wheel it has, any number (a one-axle trailer, a trike, a
+        /// six-wheeler), each knowing whether it steers, drives and which axle it's on. Null: the four named wheels.
+        /// </summary>
+        [System.NonSerialized] public RaycastWheel[] builtWheels;
+        // Wheels sorted by axle (for anti-roll bars, lockers and diffs), and the left/right pair of each axle (null if it has one wheel).
+        readonly System.Collections.Generic.List<(RaycastWheel l, RaycastWheel r)> axlePairs = new System.Collections.Generic.List<(RaycastWheel, RaycastWheel)>();
         float steer;
+        /// <summary>The steering angle right now, degrees (sent to other PCs, which point each wheel from it).</summary>
+        public float SteerNow => steer;
         float shiftTimer;
         float reverseHold;
         float inGearTime;
@@ -143,9 +152,21 @@ namespace Offroad.Vehicle
         void SetUpWheels()
         {
             ApplyBody();
-            wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
+            if (builtWheels != null && builtWheels.Length > 0) wheels = builtWheels;   // a build: its own wheels, roles set by the factory
+            else
+            {
+                wheels = new[] { frontLeft, frontRight, rearLeft, rearRight };
+                // A stock truck: the front axle steers (and drives in 4x4), the rear always drives.
+                for (int i = 0; i < 4; i++)
+                {
+                    var w = wheels[i];
+                    w.front = i < 2; w.steers = i < 2; w.driven = i >= 2; w.fourWdDriven = i < 2;
+                    w.axle = i < 2 ? 0 : 1; w.left = i % 2 == 0;
+                }
+            }
             foreach (var w in wheels) w.Init(rb);
-            stockRadius = frontLeft.radius; stockWidth = frontLeft.width; stockInertia = frontLeft.inertia;
+            stockRadius = wheels[0].radius; stockWidth = wheels[0].width; stockInertia = wheels[0].inertia;
+            Group();
             ApplyTyres();
         }
 
@@ -319,17 +340,17 @@ namespace Offroad.Vehicle
             // ---- Suspension for all wheels first, then anti-roll bars ----
             float boost = DampingBoost(throttle, brake);
             foreach (var w in wheels) { w.dampingBoost = boost; w.StepSuspension(dt); }
-            AntiRoll(frontLeft, frontRight, frontAntiRoll);
-            AntiRoll(rearLeft, rearRight, rearAntiRoll);
+            foreach (var (l, r) in axlePairs) if (l != null && r != null) AntiRoll(l, r, l.front ? frontAntiRoll : rearAntiRoll);
 
             // ---- Engine, converter and gearbox ----
             bool fourWd = driveMode != DriveMode.TwoHigh;
             float ratio = (Gear < 0 ? -reverseRatio : gearRatios[Gear - 1]) * finalDrive
                           * (driveMode == DriveMode.FourLow ? lowRangeRatio : 1f);
 
-            float wheelOmega = fourWd
-                ? (frontLeft.Omega + frontRight.Omega + rearLeft.Omega + rearRight.Omega) * 0.25f
-                : (rearLeft.Omega + rearRight.Omega) * 0.5f;
+            // The wheels the engine turns: the driven ones, and in 4x4 the ones a transfer case adds.
+            float omegaSum = 0f; int nDriven = 0;
+            foreach (var w in wheels) if (Drives(w, fourWd)) { omegaSum += w.Omega; nDriven++; }
+            float wheelOmega = nDriven > 0 ? omegaSum / nDriven : 0f;
             float shaftRpm = Mathf.Abs(wheelOmega * ratio) * 60f / (2f * Mathf.PI);
             float stall = idleRpm + throttle * (stallRpm - idleRpm);
             float targetRpm = engineDead ? 0f : Mathf.Min(Mathf.Max(shaftRpm, stall), redlineRpm + 300f);
@@ -347,37 +368,44 @@ namespace Offroad.Vehicle
             EngineTorqueOut = engineTorque * multiply;
             WheelTorqueOut = wheelTorque;
             // Upshift on wheel speed (like a real gearbox), downshift on road speed so wheelspin doesn't make it hunt.
-            float roadRpm = Mathf.Abs(fwdSpeed) / frontLeft.radius * Mathf.Abs(ratio) * 60f / (2f * Mathf.PI);
+            float roadRpm = Mathf.Abs(fwdSpeed) / (nDriven > 0 ? DrivenRadius(fourWd) : wheels[0].radius) * Mathf.Abs(ratio) * 60f / (2f * Mathf.PI);
             UpdateGearbox(throttle, shaftRpm, roadRpm, dt);
 
-            // ---- Split torque: open diffs give each wheel on an axle the same torque ----
-            float frontShare = fourWd ? 0.5f : 0f;
-            float tf = wheelTorque * frontShare * 0.5f;
-            float tr = wheelTorque * (1f - frontShare) * 0.5f;
+            // ---- Split torque: open diffs give every driven wheel the same torque ----
+            float perWheel = nDriven > 0 ? wheelTorque / nDriven : 0f;
 
-            float brakeTotal = brake * (frontLeft.maxBrakeTorque + rearLeft.maxBrakeTorque);
-            float bf = brakeTotal * brakeFrontShare * 0.5f;
-            float br = brakeTotal * (1f - brakeFrontShare) * 0.5f + (handbrake ? handbrakeTorque : 0f);
-            // Keep the truck parked: hold the brakes when there's no throttle and it's almost stopped.
-            if (!towed && throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f) { bf = Mathf.Max(bf, 800f); br = Mathf.Max(br, 800f); }
-            // Nobody inside: parking brake and all brakes on.
-            if (!hasDriver && !towed) { bf = Mathf.Max(bf, frontLeft.maxBrakeTorque); br = Mathf.Max(br, rearLeft.maxBrakeTorque + handbrakeTorque); }
+            // Brakes: the pedal's total is shared front and rear by brakeFrontShare, then evenly across each end's wheels.
+            int nFront = 0, nRear = 0; float maxSum = 0f;
+            foreach (var w in wheels) { if (w.front) nFront++; else nRear++; maxSum += w.maxBrakeTorque; }
+            float brakeTotal = brake * maxSum * 0.5f;
+            float share = nFront == 0 ? 0f : nRear == 0 ? 1f : brakeFrontShare;
+            float bf = nFront > 0 ? brakeTotal * share / nFront : 0f;
+            float br = (nRear > 0 ? brakeTotal * (1f - share) / nRear : 0f) + (handbrake ? handbrakeTorque : 0f);
+            bool parked = !towed && throttle < 0.05f && Mathf.Abs(fwdSpeed) < 0.3f, empty = !hasDriver && !towed;
 
-            frontLeft.StepTyre(tf, bf, dt);
-            frontRight.StepTyre(tf, bf, dt);
-            rearLeft.StepTyre(tr, br, dt);
-            rearRight.StepTyre(tr, br, dt);
+            foreach (var w in wheels)
+            {
+                float b = w.front ? bf : br;
+                // Keep the truck parked: hold the brakes when there's no throttle and it's almost stopped.
+                if (parked) b = Mathf.Max(b, 800f);
+                // Nobody inside: parking brake and all brakes on.
+                if (empty) b = Mathf.Max(b, w.maxBrakeTorque + (w.front ? 0f : handbrakeTorque));
+                w.StepTyre(Drives(w, fourWd) ? perWheel : 0f, b, dt);
+            }
 
             // ---- Locked parts make wheels turn together ----
-            if (rearLocker) LockPair(rearLeft, rearRight);
+            if (rearLocker) foreach (var (l, r) in axlePairs) if (l != null && r != null && !l.front && Drives(l, fourWd)) LockPair(l, r);
             if (fourWd)
             {
-                // Part-time transfer case: front and rear driveshafts are locked together.
-                float front = (frontLeft.Omega + frontRight.Omega) * 0.5f;
-                float rear = (rearLeft.Omega + rearRight.Omega) * 0.5f;
-                float shared = (front + rear) * 0.5f;
-                frontLeft.Omega += shared - front; frontRight.Omega += shared - front;
-                rearLeft.Omega += shared - rear; rearRight.Omega += shared - rear;
+                // Part-time transfer case: every driven axle's shaft is locked together.
+                float all = 0f; int axles = 0;
+                foreach (var (l, r) in axlePairs) if (AxleDrives(l, r, true)) { all += AxleOmega(l, r); axles++; }
+                if (axles > 1)
+                {
+                    float shared = all / axles;
+                    foreach (var (l, r) in axlePairs)
+                        if (AxleDrives(l, r, true)) { float d = shared - AxleOmega(l, r); if (l != null) l.Omega += d; if (r != null) r.Omega += d; }
+                }
             }
 
             // ---- Air drag ----
@@ -393,7 +421,7 @@ namespace Offroad.Vehicle
                 Vector3 bottom = w.Grounded ? w.ContactPoint : w.transform.position - transform.up * w.radius;
                 wet += Offroad.Terrain.Water.Depth(bottom);
             }
-            wet = Mathf.Min(wet * 0.25f, 1.7f);
+            wet = Mathf.Min(wet / wheels.Length, 1.7f);
             InWater = wet;
             if (wet > 0.02f)
             {
@@ -435,23 +463,56 @@ namespace Offroad.Vehicle
             }
         }
 
-        void ApplyAckermann(float angle)
+        void ApplyAckermann(float angle) { if (wheels != null) Steer(wheels, transform, angle); }
+
+        /// <summary>
+        /// Point every steering wheel at one turning centre (Ackermann: the inside wheel turns more), for any number of wheels.
+        /// The centre lies on the line through the wheels that don't steer; `angle` is how far a wheel in the middle of the
+        /// steering ones would turn. A rear-steering axle turns the other way by itself. Also used to show a remote truck.
+        /// Positions are where the hubs really are on the body (their own local positions are only mount heights on a
+        /// built vehicle: a rod-axle buggy once measured 0 by 0 and steered NaN).
+        /// </summary>
+        public static void Steer(RaycastWheel[] ws, Transform body, float angle)
         {
-            if (Mathf.Abs(angle) < 0.01f) { frontLeft.SteerAngle = frontRight.SteerAngle = 0f; return; }
-            // Where the hubs really are on the body. (Their own local positions are only mount heights on a built
-            // vehicle, where each wheel hangs from its own part: a rod-axle buggy measured 0 by 0 and steered NaN.)
-            Vector3 fl = transform.InverseTransformPoint(frontLeft.transform.position), fr = transform.InverseTransformPoint(frontRight.transform.position);
-            Vector3 rl = transform.InverseTransformPoint(rearLeft.transform.position), rr = transform.InverseTransformPoint(rearRight.transform.position);
-            float wheelbase = Mathf.Abs((fl.z + fr.z) - (rl.z + rr.z)) * 0.5f;
-            float track = Mathf.Abs(fl.x - fr.x);
-            float sign = Mathf.Sign(angle);
-            if (wheelbase < 0.3f || track < 0.1f) { frontLeft.SteerAngle = frontRight.SteerAngle = angle; return; }
-            float r = wheelbase / Mathf.Tan(Mathf.Abs(angle) * Mathf.Deg2Rad);
-            float inner = Mathf.Atan(wheelbase / Mathf.Max(r - track * 0.5f, 0.05f)) * Mathf.Rad2Deg;
-            float outer = Mathf.Atan(wheelbase / (r + track * 0.5f)) * Mathf.Rad2Deg;
-            if (!float.IsFinite(inner) || !float.IsFinite(outer)) { frontLeft.SteerAngle = frontRight.SteerAngle = angle; return; }
-            frontLeft.SteerAngle = sign * (angle > 0 ? outer : inner);
-            frontRight.SteerAngle = sign * (angle > 0 ? inner : outer);
+            if (Mathf.Abs(angle) < 0.01f) { foreach (var w in ws) if (w.steers) w.SteerAngle = 0f; return; }
+            float refZ = 0f, midX = 0f; int nRef = 0;
+            foreach (var w in ws) { Vector3 p = body.InverseTransformPoint(w.transform.position); midX += p.x; if (!w.steers) { refZ += p.z; nRef++; } }
+            midX /= ws.Length;
+            if (nRef == 0) { foreach (var w in ws) refZ += body.InverseTransformPoint(w.transform.position).z; refZ /= ws.Length; } else refZ /= nRef;
+            float reach = 0f; int nSteer = 0;
+            foreach (var w in ws) if (w.steers) { reach += body.InverseTransformPoint(w.transform.position).z - refZ; nSteer++; }
+            if (nSteer == 0) return;
+            reach = Mathf.Abs(reach / nSteer);
+            if (reach < 0.3f) { foreach (var w in ws) if (w.steers) w.SteerAngle = angle; return; }
+            float r = reach / Mathf.Tan(angle * Mathf.Deg2Rad);   // signed: + = turning centre to the right
+            foreach (var w in ws)
+            {
+                if (!w.steers) continue;
+                Vector3 p = body.InverseTransformPoint(w.transform.position);
+                float across = r - (p.x - midX);
+                if (Mathf.Abs(across) < 0.05f || Mathf.Sign(across) != Mathf.Sign(r)) across = Mathf.Sign(r) * 0.05f;   // the centre never inside the wheels
+                float a = Mathf.Atan((p.z - refZ) / across) * Mathf.Rad2Deg;
+                w.SteerAngle = float.IsFinite(a) ? Mathf.Clamp(a, -60f, 60f) : angle;
+            }
+        }
+
+        static bool Drives(RaycastWheel w, bool fourWd) => w != null && (w.driven || fourWd && w.fourWdDriven);
+        static bool AxleDrives(RaycastWheel l, RaycastWheel r, bool fourWd) => Drives(l, fourWd) || Drives(r, fourWd);
+        static float AxleOmega(RaycastWheel l, RaycastWheel r) => l != null && r != null ? (l.Omega + r.Omega) * 0.5f : l != null ? l.Omega : r.Omega;
+        float DrivenRadius(bool fourWd) { foreach (var w in wheels) if (Drives(w, fourWd)) return w.radius; return wheels[0].radius; }
+
+        /// <summary>Sort the wheels into axles, each with its left and right wheel (one of them null on a single-wheel axle).</summary>
+        void Group()
+        {
+            axlePairs.Clear();
+            var seen = new System.Collections.Generic.List<int>();
+            foreach (var w in wheels) if (!seen.Contains(w.axle)) seen.Add(w.axle);
+            foreach (int a in seen)
+            {
+                RaycastWheel l = null, r = null;
+                foreach (var w in wheels) if (w.axle == a) { if (w.left && l == null) l = w; else if (!w.left && r == null) r = w; }
+                axlePairs.Add((l, r));
+            }
         }
 
         void AntiRoll(RaycastWheel left, RaycastWheel right, float stiffness)

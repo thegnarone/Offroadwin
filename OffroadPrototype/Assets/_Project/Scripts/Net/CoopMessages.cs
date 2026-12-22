@@ -24,12 +24,14 @@ namespace Offroad.Net
         public Quaternion Rotation;
         public Vector3 Velocity;
         public Vector3 AngularVelocity;
-        /// <summary>Suspension extension of FL, FR, RL, RR, metres.</summary>
+        /// <summary>Suspension extension of the first four wheels (a stock truck: FL, FR, RL, RR), metres.</summary>
         public Vector4 Extension;
-        /// <summary>Wheel spin of FL, FR, RL, RR, rad/s.</summary>
+        /// <summary>Wheel spin of the first four wheels, rad/s.</summary>
         public Vector4 Spin;
-        /// <summary>Front left and front right steering angles, degrees.</summary>
+        /// <summary>x: the steering angle, degrees (each PC points every steering wheel from it). y: unused.</summary>
         public Vector2 Steer;
+        /// <summary>Wheels past the first four (a six-wheeler): extension and spin, in pairs. Null if it has four or fewer.</summary>
+        public float[] More;
         /// <summary>Drive mode (bits 0-1) and rear locker (bit 2).</summary>
         public byte Flags;
         public byte TyreSize, TyreTread;

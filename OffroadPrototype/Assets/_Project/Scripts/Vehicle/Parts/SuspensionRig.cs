@@ -53,10 +53,15 @@ namespace Offroad.Vehicle.Parts
             Vector3 transfer = engine != null ? engine.transform.localPosition + new Vector3(0.05f, -0.09f, -0.6f) : new Vector3(0f, 0.3f, -0.3f);
             float frameY = MicroDims.FrameY;
 
-            foreach (bool front in new[] { true, false })
+            // One axle at a time (any number of them): its left and right corner.
+            var done = new List<int>();
+            foreach (var c in corners)
             {
-                var l = Get(front, true);
-                var r = Get(front, false);
+                int ax = c.wheel != null ? c.wheel.axle : 0;
+                if (done.Contains(ax)) continue;
+                done.Add(ax);
+                var l = corners.Find(x => x.wheel != null && x.wheel.axle == ax && x.left);
+                var r = corners.Find(x => x.wheel != null && x.wheel.axle == ax && !x.left);
                 if (l == null || r == null) continue;
                 if (l.axle.type == SuspensionType.Struts) BuildStruts(l, r, transfer);
                 else BuildLiveAxle(l, r, transfer, frameY);

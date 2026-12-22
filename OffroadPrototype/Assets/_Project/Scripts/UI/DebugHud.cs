@@ -89,10 +89,10 @@ namespace Offroad.UI
             {
                 string t = "Wheel  Surface      Load  Sink   Slip  Grip   Push   Drag\n";
                 string[] names = { "FL", "FR", "RL", "RR" };
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < truck.Wheels.Length; i++)
                 {
                     var w = truck.Wheels[i];
-                    t += $"{names[i],-5}  {Trim(w.Surface),-10} {w.Load / 1000f,5:0.0}k {w.Sinkage * 100f,4:0}cm {w.SlipRatio * 100f,5:0}% " +
+                    t += $"{(i < 4 ? names[i] : "W" + (i + 1)),-5}  {Trim(w.Surface),-10} {w.Load / 1000f,5:0.0}k {w.Sinkage * 100f,4:0}cm {w.SlipRatio * 100f,5:0}% " +
                          $"{w.GripLimit / 1000f,4:0.0}k {w.Traction / 1000f,5:0.0}k {w.Resistance / 1000f,4:0.0}k\n";
                 }
                 GUI.Box(new Rect(12, y + 18, 560, 104), t, box);

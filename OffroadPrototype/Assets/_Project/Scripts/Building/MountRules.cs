@@ -45,7 +45,7 @@ namespace Offroad.Building
     {
         static readonly Dictionary<PartKind, MountRule> rules = new Dictionary<PartKind, MountRule>
         {
-            [PartKind.Axle] = new MountRule { mount = Mount.Rails, most = 2, called = "axles", plain = "two axles", heading = "RUNNING GEAR  ·  axles", carries = new[] { PartKind.Wheel, PartKind.Springs } },
+            [PartKind.Axle] = new MountRule { mount = Mount.Rails, most = 4, called = "axles", plain = "four axles", heading = "RUNNING GEAR  ·  axles", carries = new[] { PartKind.Wheel, PartKind.Springs } },
             [PartKind.Wheel] = new MountRule { mount = Mount.Hub, called = "wheels", plain = "a wheel", heading = "wheels", madeOf = new[] { (MatKind.Rubber, 0.5f), (MatKind.Steel, 0.5f) } },
             [PartKind.Springs] = new MountRule { mount = Mount.OnAxle, called = "springs", plain = "springs", heading = "springs and shocks (optional)", optional = true, madeOf = new[] { (MatKind.Steel, 0.9f), (MatKind.Rubber, 0.1f) } },
             [PartKind.Seat] = new MountRule { mount = Mount.OnBeam, called = "seats", most = 1, plain = "a seat", heading = "DRIVER AND POWER  ·  seats", madeOf = new[] { (MatKind.Steel, 0.4f), (MatKind.Plastic, 0.4f), (MatKind.Rubber, 0.2f) } },

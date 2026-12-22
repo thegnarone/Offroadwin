@@ -255,7 +255,7 @@ namespace Offroad.Garage
             }
             if (test && DrawMode && !machine && (VehicleFactory.RunsOnDolly(bp) || !VehicleFactory.CanBuild(bp, out _)))
             {
-                Notice.Show("It's still on the dolly: it needs its own two axles and four wheels to drive");
+                Notice.Show("It's still on the dolly: it needs its own axles with a wheel on each end to drive");
                 return false;
             }
             int loose = onLift != null ? LooseCount() : 0;

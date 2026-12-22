@@ -138,10 +138,12 @@ namespace Offroad.Building
             int axles = BuildRules.Own(bp, PartKind.Axle).Count();
             if (purpose != BuildPurpose.Machine)
             {
-                Add("front axle", BuildCategory.Axles, "Front axle", "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
-                Add("rear axle", BuildCategory.Axles, "Rear axle", "Put the other axle across the rails near the back", axles >= 2, PartKind.Axle);
-                int wheels = BuildRules.Own(bp, PartKind.Wheel).Count();
-                Add("wheels", BuildCategory.Wheels, $"Four wheels ({Mathf.Min(wheels, 4)} of 4)", "Put a wheel on each axle end", wheels >= 4, PartKind.Wheel);
+                // A trailer can make do with one axle (it rests on its tongue); anything else wants two or more.
+                bool oneWillDo = purpose == BuildPurpose.Trailer;
+                Add("front axle", BuildCategory.Axles, oneWillDo ? "An axle" : "Front axle", oneWillDo ? "Put an axle under the frame, a little behind the middle" : "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
+                if (!oneWillDo) Add("rear axle", BuildCategory.Axles, "Rear axle", "Put another axle across the rails near the back", axles >= 2, PartKind.Axle);
+                int wheels = BuildRules.Own(bp, PartKind.Wheel).Count(), want = Mathf.Max(oneWillDo ? 1 : 2, axles) * 2;
+                Add("wheels", BuildCategory.Wheels, $"Wheels ({Mathf.Min(wheels, want)} of {want})", "Put a wheel on each axle end", wheels >= want, PartKind.Wheel);
             }
             // A trailer is done once it rolls: a truck does the rest. A vehicle needs a driver and power; a machine just power.
             bool engine = BuildRules.Own(bp, PartKind.Engine).Any();
