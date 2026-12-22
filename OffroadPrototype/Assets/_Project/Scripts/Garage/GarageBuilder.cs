@@ -90,6 +90,7 @@ namespace Offroad.Garage
 
         void Update()
         {
+            if (DrawMode) DrawerFollow();
             var input = InputReader.Instance;
             var sw = VehicleSwitcher.Instance;
             if (input == null || sw == null) return;
@@ -626,7 +627,7 @@ namespace Offroad.Garage
                 return;
             }
             if (onLift == null) return;
-            if (DrawMode) { DrawModeGui(); return; }
+            if (DrawMode) { TestPress(); DrawModeGui(); return; }
             PadEvents();
             DrawOpen();
             DrawPadPointer();

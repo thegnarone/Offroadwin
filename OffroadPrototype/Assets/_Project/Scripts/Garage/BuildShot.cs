@@ -50,6 +50,15 @@ namespace Offroad.Garage
             yield return Shot("build_3b_stretch");
             gb.SetDrawTool(GarageBuilder.DrawTool.Tube);
 
+            // The parts drawer, pressed through the real screen: a tab, then a tile.
+            yield return PressKey("tab:Power");
+            Debug.Log($"[BuildShot] pressed Power: tab {gb.OpenTabName} " + (gb.OpenTabName == "Power" ? "OK" : "WRONG"));
+            yield return PressKey("part:" + PartIds.MicroEngine);
+            Debug.Log($"[BuildShot] pressed the engine tile: in hand {gb.PartInHand} " + (gb.PartInHand == PartIds.MicroEngine ? "OK" : "WRONG"));
+            yield return Shot("build_3c_drawer_power");
+            yield return PressKey("tab:Axles");
+            yield return Shot("build_3d_drawer_axles");
+
             gb.SetDrawTool(GarageBuilder.DrawTool.Axle, PartIds.MicroFrontAxle);
             gb.SetView(GarageBuilder.DrawView.Free);
             yield return Pose(new Vector3(0f, y, 0.85f), null, "build_4_axle");
@@ -81,6 +90,16 @@ namespace Offroad.Garage
             yield return Shot("build_9_test_drive");
             Debug.Log("[BuildShot] done");
             Application.Quit();
+        }
+
+        IEnumerator PressKey(string key)
+        {
+            for (int i = 0; i < 10 && gb.DrawerRect(key) == null; i++) yield return null;
+            var r = gb.DrawerRect(key);
+            if (r == null) { Debug.Log($"[BuildShot] {key} not on screen WRONG"); yield break; }
+            GarageBuilder.TestPresses.Enqueue(r.Value.center);
+            for (int i = 0; i < 10 && GarageBuilder.TestPresses.Count > 0; i++) yield return null;
+            yield return null;
         }
 
         IEnumerator Pose(Vector3 mouse, Vector3? start, string name)

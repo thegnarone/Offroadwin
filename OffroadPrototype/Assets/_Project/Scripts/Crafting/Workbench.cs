@@ -207,7 +207,7 @@ namespace Offroad.Crafting
         public void Close()
         {
             if (!open) return;
-            open = false; making = null;
+            open = false; making = null; queue.Clear();
             if (!GarageBuilder.Open) VehicleSwitcher.Busy = false;
             if (chase != null) chase.PanelOpen = false;
             var sw = VehicleSwitcher.Instance;
@@ -217,10 +217,11 @@ namespace Offroad.Crafting
         /// <summary>Start making it (if you can).</summary>
         public void Begin(Recipe r)
         {
-            if (making != null) return;
             if (r.have != null && r.have()) return;
             string no = Short(r);
             if (no != null) { Offroad.Audio.Sfx.At("clunk", Vice, 0.3f, 1.3f); return; }
+            // Busy: it goes in line and gets made next, so no click is ever lost.
+            if (making != null) { if (queue.Count < 9 && (r.have == null || !queue.Contains(r))) queue.Add(r); return; }
             making = r; madeTime = 0f; knock = 0f; knocks = 0;
         }
 
@@ -253,10 +254,16 @@ namespace Offroad.Crafting
             }
             if (madeTime < making.seconds) return;
             var r = making; making = null;
-            if (!Make(r)) return;
+            if (!Make(r)) { NextInLine(); return; }
             Offroad.Audio.Sfx.At("pickup", Vice, 0.8f, 1f, 4f);
             JoinFx.Sparks(Vice + Vector3.up * 0.1f, Vector3.up, 18);
+            NextInLine();
         }
+
+        /// <summary>Clicked while the bench was busy: made one after another.</summary>
+        readonly List<Recipe> queue = new List<Recipe>();
+        public int Queued => queue.Count;
+        void NextInLine() { while (queue.Count > 0 && making == null) { var q = queue[0]; queue.RemoveAt(0); Begin(q); } }
 
         // ------------------------------------------------------------ the look of the bench
 
@@ -371,7 +378,7 @@ namespace Offroad.Crafting
             var leave = new Rect(sx, y + h - pad - 34f, cw, 34f);
             Fill(leave, leave.Contains(Event.current.mousePosition) ? CardHot : Card);
             Text(leave, $"{e}   Leave the bench", go, Ink);
-            if (GUI.Button(leave, GUIContent.none, GUIStyle.none)) Close();
+            if (Pressed(leave)) Close();
 
             void Column(int c, float cx, float py, string text, List<Recipe> list)
             {
@@ -398,11 +405,21 @@ namespace Offroad.Crafting
         }
         static bool Wanted(Recipe r) { var s = PartCatalog.Get(r.id); return s != null && needed.Contains(s.kind); }
 
+        /// <summary>A press on this card: acts on the press itself, so a click can't be matched up with the wrong card.</summary>
+        static bool Pressed(Rect r)
+        {
+            var e = Event.current;
+            if (e.type != EventType.MouseDown || e.button != 0 || !r.Contains(e.mousePosition)) return false;
+            e.Use();
+            return true;
+        }
+
         bool DrawCard(Rect r, Recipe c, bool chosen)
         {
             bool have = c.have != null && c.have(), busy = making == c;
             string no = have ? null : Short(c);
-            bool can = !have && no == null, hot = r.Contains(Event.current.mousePosition) && can && making == null;
+            bool can = !have && no == null, hot = r.Contains(Event.current.mousePosition) && can;
+            int inLine = queue.Count(x => x == c);
             Fill(r, hot ? CardHot : Card);
             Fill(new Rect(r.x, r.y, 4f, r.height), have ? Dim : can ? Good : new Color(1f, 1f, 1f, 0.12f));
             var pic = PartIcons.Get(c.icon);
@@ -415,6 +432,7 @@ namespace Offroad.Crafting
                 var bar = new Rect(tx, r.y + 64f, tw - 8f, 14f);
                 Fill(bar, new Color(0f, 0f, 0f, 0.5f));
                 Fill(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(madeTime / c.seconds), bar.height), Amber);
+                if (inLine > 0) Text(new Rect(r.xMax - 100f, r.y + 6f, 92f, 22f), $"+{inLine} next", go, Amber);
                 Frame(r, Amber, 2f);
                 return false;
             }
@@ -437,11 +455,12 @@ namespace Offroad.Crafting
                 Text(box, s, chip, ok ? Good : Bad);
                 px += ww + 6f;
             }
+            if (inLine > 0) Text(new Rect(r.xMax - 100f, r.y + 30f, 92f, 20f), $"+{inLine} in line", go, Amber);
             bool wanted = Wanted(c);
             if (wanted) { Fill(new Rect(r.x, r.y, 4f, r.height), Amber); Text(new Rect(tx, r.y + 29f, tw, 20f), "Your build needs one", line, Amber); }
-            if (hot || (chosen && can)) { Frame(r, Amber, 2f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), "Make it", go, Amber); }
+            if (hot || (chosen && can)) { Frame(r, Amber, 2f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), making != null ? "Make next" : "Make it", go, Amber); }
             else if (chosen) Frame(r, Dim, 2f);
-            return can && GUI.Button(r, GUIContent.none, GUIStyle.none);
+            return can && Pressed(r);
         }
     }
 }

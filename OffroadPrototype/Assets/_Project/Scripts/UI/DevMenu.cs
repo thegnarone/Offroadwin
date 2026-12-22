@@ -361,6 +361,12 @@ namespace Offroad.UI
             GUILayout.Space(6f);
             if (GUILayout.Button("Pick someone else", GUILayout.Width(220f), GUILayout.Height(34f))) { Open = false; CharacterPicker.Open(); }
             GUILayout.Label("Works on foot. In co-op the others see who you pick.", small);
+            GUILayout.Space(10f);
+            GUILayout.Label("Just build: fill your stock (only on this PC, each player presses it for themselves).", small);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("+1000 kg of every material", GUILayout.Width(220f), GUILayout.Height(34f))) { GiveMaterials(); Say("1000 kg of every material added: steel, timber, logs, rubber, copper, aluminium and the rest."); }
+            if (GUILayout.Button("+4 of every part", GUILayout.Width(220f), GUILayout.Height(34f))) { Say($"{GiveParts()} kinds of part added to the bin, four of each."); }
+            GUILayout.EndHorizontal();
         }
 
         void PlacesTab()
@@ -508,6 +514,24 @@ namespace Offroad.UI
             foreach (var t in tweaks)
                 if (t.persist && lookup.TryGetValue(t.key, out float v)) t.set(v);
             Say("Loaded saved tweaks.");
+        }
+
+        /// <summary>A dev shortcut for trying builds: 1000 kg of every material into this PC's stock.</summary>
+        public static void GiveMaterials()
+        {
+            foreach (Offroad.Garage.MatKind m in Enum.GetValues(typeof(Offroad.Garage.MatKind))) Offroad.Garage.MaterialStock.Add(m, 1000f);
+        }
+
+        /// <summary>Four of every part that goes on a build, like new, into this PC's bin. Returns how many kinds.</summary>
+        public static int GiveParts()
+        {
+            int n = 0;
+            foreach (var s in Offroad.Vehicle.Parts.PartCatalog.All)
+            {
+                if (s.kind == Offroad.Vehicle.Parts.PartKind.Tube || Offroad.Vehicle.Parts.PartIds.IsDolly(s.id) || Offroad.Building.MountRules.For(s.kind) == null) continue;
+                Offroad.Garage.PartsBin.Put(s.id, 1f, 4); n++;
+            }
+            return n;
         }
 
         void ResetAll()
