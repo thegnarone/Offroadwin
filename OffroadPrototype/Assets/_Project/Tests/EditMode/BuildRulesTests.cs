@@ -64,6 +64,41 @@ namespace Offroad.Tests
         }
 
         [Test]
+        public void AnAxleTakesItsFramesWidthAndHeight()
+        {
+            // A narrow frame, 0.5 m across: the axle reaches just past its rails, not a truck's 1.3 m.
+            var bp = Blueprints.Stand();
+            Must(bp, Beam(new Vector3(0.25f, Y, -1.25f), new Vector3(0.25f, Y, 1.25f), twin: true));
+            Must(bp, Add(PartIds.RodRearAxle, new Vector3(0f, 0f, -0.9f)));
+            var axle = bp.parts.Last(p => p.part == PartIds.RodRearAxle);
+            Assert.That(BuildRules.Track(axle), Is.EqualTo(1.0f).Within(0.01f), "0.5 m frame: a 1 m axle (the narrowest)");
+            // Wheels go on its ends, even put a little off.
+            Must(bp, Add(PartIds.WheelWood, new Vector3(-0.47f, 0f, -0.9f)));
+            Assert.That(bp.parts.Last().position.x, Is.EqualTo(-0.5f).Within(0.01f), "snapped to the axle end");
+            // A wide, tall frame: a wide axle, hung higher.
+            var wide = Blueprints.Stand();
+            Must(wide, Beam(new Vector3(0.7f, Y + 0.2f, -1.25f), new Vector3(0.7f, Y + 0.2f, 1.25f), twin: true));
+            Must(wide, Add(PartIds.RodRearAxle, new Vector3(0f, 0f, -0.9f)));
+            var w = wide.parts.Last(p => p.part == PartIds.RodRearAxle);
+            Assert.That(BuildRules.Track(w), Is.EqualTo(1.7f).Within(0.01f));
+            Assert.That(w.position.y, Is.EqualTo(0.2f).Within(0.01f), "20 cm higher rails: the axle hangs 20 cm higher");
+        }
+
+        [Test]
+        public void AForkTakesOneWheelAndMakesATrike()
+        {
+            var bp = Blueprints.Stand();
+            Must(bp, Beam(new Vector3(0f, Y, 0f), new Vector3(0f, Y, 1.25f)));   // a spine to the front
+            Must(bp, Beam(new Vector3(0.4f, Y, -1.25f), new Vector3(0.4f, Y, 0f), twin: true));
+            Must(bp, Beam(new Vector3(-0.4f, Y, 0f), new Vector3(0.4f, Y, 0f)));
+            Must(bp, Add(PartIds.Fork, new Vector3(0f, 0f, 1.0f)));
+            Must(bp, Add(PartIds.RodRearAxle, new Vector3(0f, 0f, -0.9f)));
+            Assert.That(BuildRules.FreeHubs(bp).Count(h => Mathf.Abs(h.z - 1.0f) < 0.01f), Is.EqualTo(1), "a fork has one hub");
+            foreach (var h in BuildRules.FreeHubs(bp).ToList()) Must(bp, Add(PartIds.WheelWood, h));
+            Assert.That(VehicleFactory.OwnGearComplete(bp), Is.True, "three wheels: it stands");
+        }
+
+        [Test]
         public void ShiftPlacesExactlyWhereYouAim()
         {
             var bp = Frame();

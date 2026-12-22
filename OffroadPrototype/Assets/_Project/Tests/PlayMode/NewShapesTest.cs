@@ -162,5 +162,69 @@ namespace Offroad.Tests
             }
             finally { input.ScriptThrottle = input.ScriptSteer = 0f; input.Scripted = false; }
         }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TrikeDrivesAndSteers()
+        {
+            DevMenu.LoadSavedOnStart = false;
+            VehicleSwitcher.AutoSetup = false;
+            PartsBin.ResetToStarter();
+            MaterialStock.Reset();
+            MaterialStock.Add(MatKind.Steel, 80f);
+            FuelSystem.Needed = false;
+            yield return SceneManager.LoadSceneAsync("Sandbox");
+            yield return null;
+            foreach (var other in Object.FindObjectsByType<PickupTruck>(FindObjectsSortMode.None)) other.hasDriver = false;
+            StarterTrucks.EnsureTrailers();
+            stand = GameObject.Find("Stand 1").GetComponent<PickupTruck>();
+            GarageBuilder.EnsureExists();
+            gb = GarageBuilder.Instance;
+            gb.OpenOn(null, stand);
+            yield return null;
+            y = GarageBuilder.RailY;
+            // A spine to the front, a narrow rear frame.
+            Assert.That(gb.DrawTube(new Vector3(0f, y, 0f), new Vector3(0f, y, 1.25f)), Is.True, "spine");
+            Assert.That(gb.DrawTube(new Vector3(0.4f, y, -1.25f), new Vector3(0.4f, y, 0f)), Is.True, "rails (mirrored)");
+            Assert.That(gb.DrawTube(new Vector3(-0.4f, y, 0f), new Vector3(0.4f, y, 0f)), Is.True, "middle bar");
+            Assert.That(gb.DrawTube(new Vector3(-0.4f, y, -1.25f), new Vector3(0.4f, y, -1.25f)), Is.True, "back bar");
+            PartsBin.Put(PartIds.Fork, 1f); PartsBin.Put(PartIds.RodRearAxle, 1f);
+            for (int i = 0; i < 3; i++) PartsBin.Put(PartIds.WheelWood, 1f);
+            PartsBin.Put(PartIds.PlankSeat, 1f); PartsBin.Put(PartIds.PumpEngine, 1f);
+            Assert.That(gb.AddPart(PartIds.Fork, new Vector3(0f, 0f, 1.05f)), Is.True, "a steering fork on the spine");
+            Assert.That(gb.AddPart(PartIds.RodRearAxle, new Vector3(0f, 0f, -0.9f)), Is.True);
+            foreach (var h in BuildRules.FreeHubs(gb.CurrentBlueprint).ToList())
+                if (BuildRules.FreeHubs(gb.CurrentBlueprint).Any(f => (f - h).sqrMagnitude < 0.01f)) Assert.That(gb.AddPart(PartIds.WheelWood, h), Is.True, $"wheel at {h}");
+            Assert.That(gb.AddPart(PartIds.PlankSeat, new Vector3(0f, y + 0.021f, -1.25f)), Is.True);
+            Assert.That(gb.AddPart(PartIds.PumpEngine, new Vector3(0f, y + 0.021f, 0f)), Is.True);
+            var bp = gb.CurrentBlueprint;
+            Debug.Log($"[Shapes] trike: {BuildGuide.StillNeeds(bp)}; rear axle {BuildRules.Track(bp.parts.First(p => p.part == PartIds.RodRearAxle)):0.00} m wide; loose {string.Join(", ", Joinery.Loose(bp).Select(p => p.part))}");
+            Assert.That(VehicleFactory.OwnGearComplete(bp), Is.True);
+            Assert.That(gb.TestDrive(), Is.True);
+            yield return null;
+            Assert.That(stand.Wheels.Length, Is.EqualTo(3), "three wheels");
+            yield return Fixed(1.5f);
+            var cam = Camera.main;
+            if (cam.TryGetComponent<ChaseCamera>(out var chase)) chase.enabled = false;
+            Vector3 cp = stand.transform.TransformPoint(new Vector3(-2.6f, 1.6f, 2.0f));
+            cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(stand.transform.position + Vector3.up * 0.35f - cp));
+            yield return ScrapBuildShot.Take(cam, "trike");
+            var input = InputReader.Instance;
+            input.Scripted = true;
+            try
+            {
+                VehicleSwitcher.Instance?.EnterVehicle(stand);
+                stand.hasDriver = true;
+                Vector3 start = stand.transform.position; float yaw0 = stand.transform.eulerAngles.y, worstTilt = 0f;
+                input.ScriptThrottle = 0.7f; input.ScriptSteer = 0.5f;
+                for (float t = 0f; t < 5f; t += Time.fixedDeltaTime) { yield return new WaitForFixedUpdate(); worstTilt = Mathf.Max(worstTilt, Vector3.Angle(stand.transform.up, Vector3.up)); }
+                input.ScriptThrottle = 0f; input.ScriptSteer = 0f;
+                float went = Vector3.Distance(start, stand.transform.position), turned = Mathf.Abs(Mathf.DeltaAngle(yaw0, stand.transform.eulerAngles.y));
+                Debug.Log($"[Shapes] trike, {stand.mass:0} kg: went {went:0.0} m, turned {turned:0} degrees, leaned {worstTilt:0} at most");
+                Assert.That(went, Is.GreaterThan(3f), "it drives");
+                Assert.That(turned, Is.GreaterThan(10f), "it steers");
+                Assert.That(worstTilt, Is.LessThan(35f), "it doesn't tip over");
+            }
+            finally { input.ScriptThrottle = input.ScriptSteer = 0f; input.Scripted = false; }
+        }
     }
 }

@@ -103,6 +103,7 @@ namespace Offroad.Crafting
         {
             ForBin(PartIds.RodFrontAxle, "Rod axle, steering", "Goes at the front. No springs", 1f, (MatKind.Steel, 8f)),
             ForBin(PartIds.RodRearAxle, "Rod axle, chain drive", "Goes at the back. The engine turns it", 1f, (MatKind.Steel, 10f)),
+            ForBin(PartIds.Fork, "Steering fork", "One wheel that steers: the front of a trike", 1f, (MatKind.Steel, 5f)),
             WoodWheels(),
             ForBin(PartIds.PlankSeat, "Plank seat", "A board to sit on", 1f, (MatKind.Timber, 4f)),
             new Recipe { id = PartIds.PumpEngine, icon = PartIds.PumpEngine, name = "Pump engine", line = "7 hp. Light enough to lift on alone", cost = Cost((MatKind.Steel, 14f), (MatKind.Copper, 2f)), seconds = 5f, make = () => { PartsBin.Put(PartIds.PumpEngine, 0.9f); Notice.Show("Pump engine made: it's on the shelf. Pull the cord and pray"); } },

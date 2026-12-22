@@ -78,6 +78,7 @@ namespace Offroad.Tests
             Assert.That(hands.BuildWhy, Is.Null);
             int before = Bp.parts.Count(p => p.part == id);
             yield return Hold(1.7f);
+            if (Bp.parts.Count(p => p.part == id) == before) Debug.Log($"[Live] {id} not on: snapped {hands.BuildSnapped}, why {hands.BuildWhy}, carrying {hands.Carrying?.partId}, stand {t.transform.position}");
             Assert.That(Bp.parts.Count(p => p.part == id), Is.EqualTo(before + 1), $"{id} is bolted on");
             Assert.That(hands.Carrying, Is.Null, "and out of your hands");
             Debug.Log($"[Live] {id} on; the stand is at {t.transform.position}");

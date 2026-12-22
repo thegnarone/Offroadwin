@@ -62,10 +62,38 @@ namespace Offroad.Vehicle.Parts
                 done.Add(ax);
                 var l = corners.Find(x => x.wheel != null && x.wheel.axle == ax && x.left);
                 var r = corners.Find(x => x.wheel != null && x.wheel.axle == ax && !x.left);
-                if (l == null || r == null) continue;
+                if (l == null || r == null) { var one = l ?? r; if (one != null && one.axle.single) BuildFork(one); continue; }
                 if (l.axle.type == SuspensionType.Struts) BuildStruts(l, r, transfer);
                 else BuildLiveAxle(l, r, transfer, frameY);
             }
+        }
+
+        // ------------------------------------------------------------------ a fork: one wheel in the middle
+        void BuildFork(Corner c)
+        {
+            var w = c.wheel;
+            float z = w.transform.parent.localPosition.z, x = w.transform.parent.localPosition.x;
+            var fc = FrameClamps.Find(f => Mathf.Abs(f.z - z) < 0.25f);
+            Vector3 top = new Vector3(x, MicroDims.FrameY, z);
+            if (fc.clamps != null && fc.clamps.Count > 0)
+            {
+                float bd = float.MaxValue;
+                foreach (var k in fc.clamps) { float d = Mathf.Abs(k.x - x); if (d < bd) { bd = d; top = new Vector3(x, k.y - 0.02f, z); } }
+            }
+            var legL = NewPiece("ForkLeg", true, 0.03f, 0.03f, PartMaterials.Steel);
+            var legR = NewPiece("ForkLeg", true, 0.03f, 0.03f, PartMaterials.Steel);
+            var crown = NewPiece("ForkCrown", true, 0.04f, 0.04f, PartMaterials.Steel);
+            var stem = NewPiece("ForkStem", true, 0.035f, 0.035f, PartMaterials.Steel);
+            steps.Add(() =>
+            {
+                Vector3 hub = w.visual.position, side = w.visual.right * (w.width * 0.5f + 0.04f);
+                Vector3 up = transform.up, head = L(top);
+                Vector3 crownMid = Vector3.Lerp(hub, head, 0.75f);
+                Stretch(legL, hub - side, crownMid - side);
+                Stretch(legR, hub + side, crownMid + side);
+                Stretch(crown, crownMid - side, crownMid + side);
+                Stretch(stem, crownMid, head + up * 0.06f);
+            });
         }
 
         // ------------------------------------------------------------------ front: struts

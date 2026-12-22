@@ -115,6 +115,24 @@ namespace Offroad.Building
             return why == null;
         }
 
+        /// <summary>
+        /// How wide an axle here is, and how high it hangs: it follows the frame. It reaches just past the outermost beam
+        /// it clamps under (a narrow frame gets a narrow axle; a single middle beam gets a 1 m one), at that beam's height
+        /// (a tall frame carries its axles higher). y is how far above or below the usual rail height it sits.
+        /// </summary>
+        public static void FitAxle(Blueprint bp, float z, out float y, out float track)
+        {
+            var clamps = Rails(bp, z);
+            float reach = 0f, sumY = 0f;
+            foreach (var c in clamps) { reach = Mathf.Max(reach, Mathf.Abs(c.x)); sumY += c.y; }
+            track = Mathf.Clamp(2f * (reach + 0.15f), 1.0f, 1.8f);   // 0.5 m rails: the usual 1.3 m
+            y = clamps.Count > 0 ? Mathf.Clamp(sumY / clamps.Count - RailY, -0.3f, 0.4f) : 0f;
+            track = Mathf.Round(track / 0.05f) * 0.05f; y = Mathf.Round(y / 0.01f) * 0.01f;
+        }
+
+        /// <summary>An axle's width: fitted to its frame when it went on, or its catalogue width (a factory truck's).</summary>
+        public static float Track(PartPlacement a) => PartCatalog.Get(a.part)?.axle?.single == true ? 0f : a.size > 0f ? a.size : PartCatalog.Get(a.part)?.axle?.track ?? 1.3f;
+
         /// <summary>Axle ends without a wheel on them.</summary>
         public static List<Vector3> FreeHubs(Blueprint bp)
         {
@@ -122,10 +140,11 @@ namespace Offroad.Building
             var wheels = Mounted(bp, Mount.Hub).ToList();
             foreach (var a in Mounted(bp, Mount.Rails))
             {
-                float half = (PartCatalog.Get(a.part)?.axle?.track ?? 1.3f) * 0.5f;
-                foreach (float s in new[] { -1f, 1f })
+                float half = Track(a) * 0.5f;
+                bool single = PartCatalog.Get(a.part)?.axle?.single ?? false;
+                foreach (float s in single ? new[] { 0f } : new[] { -1f, 1f })
                 {
-                    var hub = new Vector3(s * half, 0f, a.position.z);
+                    var hub = new Vector3(a.position.x + s * half, a.position.y, a.position.z);
                     if (!wheels.Any(w => (w.position - hub).sqrMagnitude < 0.01f)) hubs.Add(hub);
                 }
             }
@@ -150,7 +169,7 @@ namespace Offroad.Building
             {
                 case Mount.Rails: return AxleFits(bp, at.z, out why, out _);
                 case Mount.Hub:
-                    if (!FreeHubs(bp).Any(h => (h - at).sqrMagnitude < 0.01f)) why = $"{Cap(rule.called)} go on axle ends";
+                    if (!FreeHubs(bp).Any(h => (h - at).sqrMagnitude < 0.04f)) why = $"{Cap(rule.called)} go on axle ends";
                     break;
                 case Mount.OnAxle:
                     if (!Mounted(bp, Mount.Rails).Any(a => Mathf.Abs(a.position.z - at.z) < 0.05f)) why = $"{Cap(rule.called)} go on an axle";
@@ -540,9 +559,16 @@ namespace Offroad.Building
             switch (op.kind)
             {
                 case BuildOp.Kind.Add:
+                {
                     if (!Fits(bp, p.part, p.position, Yaw(p.turn), op.help, out why)) return false;
-                    bp.parts.Add(new PartPlacement(p.part, p.position, p.condition) { turn = p.turn });
+                    var put = new PartPlacement(p.part, p.position, p.condition) { turn = p.turn };
+                    var rule = RuleOf(PartCatalog.Get(p.part));
+                    // An axle takes the frame's width and height; a wheel goes exactly on the axle end it was put near.
+                    if (rule?.mount == Mount.Rails && !PartIds.IsDolly(p.part)) { FitAxle(bp, p.position.z, out float ay, out float track); put.position = new Vector3(0f, ay, p.position.z); put.size = PartCatalog.Get(p.part)?.axle?.single == true ? 0f : track; }
+                    if (rule?.mount == Mount.Hub) { var hubs = FreeHubs(bp); if (hubs.Count > 0) put.position = hubs.OrderBy(h => (h - p.position).sqrMagnitude).First(); }
+                    bp.parts.Add(put);
                     break;
+                }
                 case BuildOp.Kind.Beam:
                 {
                     why = WhyNotBeam(bp, p.position, p.end, lim);

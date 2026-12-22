@@ -190,18 +190,19 @@ namespace Offroad.Vehicle.Parts
         /// <summary>Count one set of running gear (its own, or the dolly's) and say what's missing, or null.</summary>
         static bool GearOf(Blueprint bp, bool dolly, out string why)
         {
-            int axles = 0, wheels = 0; bool tongue = false;
+            int axles = 0, wheels = 0, ends = 0; bool tongue = false;
             foreach (var p in bp.parts)
             {
                 var s = PartCatalog.Get(p.part);
                 if (s == null) continue;
                 if (s.id == PartIds.TowTongue) tongue = true;
                 if (PartIds.IsDolly(p.part) != dolly) continue;
-                if (s.kind == PartKind.Axle) axles++;
+                if (s.kind == PartKind.Axle) { axles++; ends += s.axle != null && s.axle.single ? 1 : 2; }
                 if (s.kind == PartKind.Wheel) wheels++;
             }
             why = axles == 0 ? "needs an axle" : axles == 1 && !tongue && !dolly ? "needs a second axle (or a tow tongue, for a one-axle trailer)"
-                : wheels < axles * 2 ? $"needs a wheel on each axle end ({wheels} of {axles * 2})" : null;
+                : wheels < ends ? $"needs a wheel on each axle end ({wheels} of {ends})"
+                : ends < (tongue ? 2 : 3) && !dolly ? "needs a third wheel to stand up" : null;
             return why == null;
         }
 
@@ -274,6 +275,8 @@ namespace Offroad.Vehicle.Parts
                 }
                 var build = new PartBuild { root = root.transform, part = go.transform, spec = spec, placement = pl, condition = condition, Paint = paint, bodyMaterial = bodyMaterial };
                 spec.build?.Invoke(build);
+                // An axle fitted to its frame is drawn at its own width (its look is made at the catalogue width).
+                if (spec.kind == PartKind.Axle && pl.size > 0f && spec.axle != null && spec.axle.track > 0f) go.transform.localScale = new Vector3(pl.size / spec.axle.track, 1f, 1f);
                 Looks.Weathering.Apply(go, condition);
                 if (build.WinchHook.HasValue) winchHook = build.WinchHook;
                 if (build.TowPoint.HasValue) towPoint = build.TowPoint;

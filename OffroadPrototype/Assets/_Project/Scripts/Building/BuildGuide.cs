@@ -142,7 +142,8 @@ namespace Offroad.Building
                 bool oneWillDo = purpose == BuildPurpose.Trailer;
                 Add("front axle", BuildCategory.Axles, oneWillDo ? "An axle" : "Front axle", oneWillDo ? "Put an axle under the frame, a little behind the middle" : "Put an axle across the rails near the front", axles >= 1, PartKind.Axle);
                 if (!oneWillDo) Add("rear axle", BuildCategory.Axles, "Rear axle", "Put another axle across the rails near the back", axles >= 2, PartKind.Axle);
-                int wheels = BuildRules.Own(bp, PartKind.Wheel).Count(), want = Mathf.Max(oneWillDo ? 1 : 2, axles) * 2;
+                int ends = BuildRules.Own(bp, PartKind.Axle).Sum(a => PartCatalog.Get(a.part)?.axle?.single == true ? 1 : 2);
+                int wheels = BuildRules.Own(bp, PartKind.Wheel).Count(), want = ends + Mathf.Max(0, (oneWillDo ? 1 : 2) - axles) * 2;
                 Add("wheels", BuildCategory.Wheels, $"Wheels ({Mathf.Min(wheels, want)} of {want})", "Put a wheel on each axle end", wheels >= want, PartKind.Wheel);
             }
             // A trailer is done once it rolls: a truck does the rest. A vehicle needs a driver and power; a machine just power.

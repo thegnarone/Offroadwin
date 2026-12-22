@@ -54,6 +54,7 @@ namespace Offroad.Vehicle.Parts
         public const string WheelWood = "wheel.wood";
         // Makeshift parts: made at the bench from the start, weaker than the real thing.
         public const string RodFrontAxle = "axle.rod_front", RodRearAxle = "axle.rod_rear", PlankSeat = "seat.plank", PumpEngine = "engine.pump";
+        public const string Fork = "axle.fork";
         /// <summary>The front end of a trailer: an A-frame with a coupler that drops onto a tow hook.</summary>
         public const string TowTongue = "hook.tongue";
 
@@ -91,6 +92,8 @@ namespace Offroad.Vehicle.Parts
     {
         public SuspensionType type;
         public bool steering, driven = true;
+        /// <summary>One wheel in the middle (a steering fork: the front of a trike), not one at each end.</summary>
+        public bool single;
         public float track = 1.3f;
         /// <summary>Wheel centre height (m above the ground) with the suspension fully compressed.</summary>
         public float mountY;
@@ -531,6 +534,19 @@ namespace Offroad.Vehicle.Parts
                     type = SuspensionType.LeafLiveAxle, steering = false, driven = true, track = MicroDims.Track,
                     mountY = 0.36f, travel = 0.05f, springRate = 42000f, bumpDamping = 2600f, reboundDamping = 3600f,
                     brakeTorque = 450f, handbrake = true, antiRoll = 0f, wornDampingMin = 0.8f,
+                },
+                build = PartShapes.Nothing,
+            });
+            Add(new PartSpec
+            {
+                id = PartIds.Fork, name = "Steering fork", kind = PartKind.Axle, blurb = "Makeshift. One wheel in the middle that steers: the front of a trike.",
+                job = "A bent steel fork that holds one wheel under a beam and swings to steer. No springs.",
+                massKg = 9f, massCenter = new Vector3(0f, 0.3f, 0f), massSize = new Vector3(0.25f, 0.4f, 0.15f),
+                axle = new AxleStats
+                {
+                    type = SuspensionType.LeafLiveAxle, steering = true, driven = false, single = true, track = 0f,
+                    mountY = 0.36f, travel = 0.05f, springRate = 42000f, bumpDamping = 2600f, reboundDamping = 3600f,
+                    brakeTorque = 300f, antiRoll = 0f, wornDampingMin = 0.8f,
                 },
                 build = PartShapes.Nothing,
             });
