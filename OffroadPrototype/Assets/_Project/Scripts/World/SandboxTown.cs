@@ -45,6 +45,7 @@ namespace Offroad.World
             FuelStation();
             Diner();
             Street();
+            Clutter();
             Debug.Log($"[Town] built {root.childCount} pieces at the crossroads ({SandboxLayout.TownX:0}, {SandboxLayout.TownZ:0})");
         }
 
@@ -235,6 +236,117 @@ namespace Offroad.World
                 Part(lamp, "Lamp", new Vector3(0f, 6.8f, 2.1f), new Vector3(0.35f, 0.15f, 0.6f), dark, false);
                 Part(lamp, "Base", new Vector3(0f, 0.2f, 0f), new Vector3(0.4f, 0.4f, 0.4f), concrete, false);
             }
+        }
+
+        /// <summary>
+        /// The lived-in bits that make it a town and not a set of boxes: lamps along the main street, drums and pallets
+        /// round the backs of the shops, oil stains where trucks stand, tables and a dumpster at the diner, a bench by the
+        /// parts shop door. All kept off the roads and out of the garage's way in.
+        /// </summary>
+        static void Clutter()
+        {
+            var g = Group("Town clutter");
+            float cx = SandboxLayout.TownX, cz = SandboxLayout.TownZ, sh = SandboxLayout.StreetHalf;
+            // Lamps down the main street, alternating sides, not at the crossing or in front of the garage doors.
+            int k = 0;
+            for (float x = cx - 56f; x <= cx + 56f; x += 16f, k++)
+            {
+                if (Mathf.Abs(x - cx) < 12f) continue;
+                bool north = k % 2 == 0;
+                if (north && x > 646f && x < 682f) north = false;
+                float z = north ? cz + sh + 1.4f : cz - sh - 1.4f;
+                var lamp = new GameObject("Street lamp").transform;
+                lamp.SetParent(g, false);
+                lamp.position = new Vector3(x, G, z);
+                lamp.rotation = Quaternion.Euler(0f, north ? 180f : 0f, 0f);
+                Part(lamp, "Pole", new Vector3(0f, 2.6f, 0f), new Vector3(0.12f, 5.2f, 0.12f), pole, true);
+                Part(lamp, "Arm", new Vector3(0f, 5.1f, 0.5f), new Vector3(0.07f, 0.07f, 1f), pole, false);
+                Part(lamp, "Lamp", new Vector3(0f, 5.0f, 0.95f), new Vector3(0.28f, 0.12f, 0.45f), dark, false);
+                Part(lamp, "Glass", new Vector3(0f, 4.93f, 0.95f), new Vector3(0.22f, 0.02f, 0.38f), cream, false);
+                Part(lamp, "Base", new Vector3(0f, 0.15f, 0f), new Vector3(0.3f, 0.3f, 0.3f), concrete, false);
+            }
+            // Behind the garage: drums, a pile of old tyres and a stack of pallets.
+            Material[] drums = { YardKit.Rust(0), red, YardKit.Rust(2), teal, YardKit.Rust(1), yellow };
+            var at = new[] { new Vector3(677.4f, G, 527.6f), new Vector3(678.1f, G, 528.4f), new Vector3(677.5f, G, 529.3f), new Vector3(678.3f, G, 530.2f), new Vector3(677.6f, G, 531.0f) };
+            for (int i = 0; i < at.Length; i++) Drum(g, at[i], drums[i % drums.Length]);
+            Tyres(g, new Vector3(678.2f, G, 524.6f), 3);
+            Tyres(g, new Vector3(679.0f, G, 525.4f), 2);
+            Pallets(g, new Vector3(651.0f, G, 529.5f), 5, 90f);
+            // Behind the parts shop: pallets, crates and a couple of drums.
+            Pallets(g, new Vector3(714.5f, G, 527.6f), 4, 0f);
+            Pallets(g, new Vector3(716.2f, G, 527.7f), 2, 8f);
+            for (int i = 0; i < 4; i++)
+            {
+                var c = Box(g, "Crate", new Vector3(719.2f + (i % 2) * 0.72f, G + 0.33f + (i / 2) * 0.66f, 527.4f), new Vector3(0.66f, 0.66f, 0.66f), wood);
+                c.transform.rotation = Quaternion.Euler(0f, i * 7f, 0f);
+            }
+            Drum(g, new Vector3(726.4f, G, 527.5f), YardKit.Rust(3));
+            Drum(g, new Vector3(727.2f, G, 527.2f), teal);
+            // A bench by the shop door and a bin beside it.
+            Box(g, "Bench seat", new Vector3(713.6f, G + 0.45f, 512.9f), new Vector3(1.6f, 0.06f, 0.4f), wood);
+            Box(g, "Bench back", new Vector3(713.6f, G + 0.75f, 513.1f), new Vector3(1.6f, 0.3f, 0.05f), wood, collide: false);
+            foreach (float bx in new[] { 712.95f, 714.25f }) Box(g, "Bench leg", new Vector3(bx, G + 0.21f, 512.9f), new Vector3(0.06f, 0.42f, 0.36f), dark, collide: false);
+            Bin(g, new Vector3(711.9f, G, 513.0f));
+            // The diner: picnic tables out the side, a dumpster round the back, planters along the front.
+            foreach (var (px, pz) in new[] { (743.5f, 484.5f), (747.0f, 484.5f), (745.2f, 487.6f) }) Picnic(g, new Vector3(px, G, pz));
+            Box(g, "Dumpster", new Vector3(742.6f, G + 0.65f, 474.8f), new Vector3(1.9f, 1.3f, 1.2f), green);
+            Box(g, "Dumpster lid", new Vector3(742.6f, G + 1.33f, 474.9f), new Vector3(1.95f, 0.06f, 1.25f), dark, collide: false);
+            for (float px = 718f; px <= 738f; px += 5f)
+            {
+                Box(g, "Planter", new Vector3(px, G + 0.25f, 483.2f), new Vector3(1.2f, 0.5f, 0.5f), concrete);
+                Box(g, "Flowers", new Vector3(px, G + 0.56f, 483.2f), new Vector3(1.05f, 0.14f, 0.36f), FlowerMat((int)px), collide: false);
+            }
+            // Oil stains where trucks stand: in front of the garage bays and by the pumps.
+            var stain = Stain();
+            foreach (var (sx, sz, s) in new[] { (659f, 512f, 1.6f), (662.5f, 509f, 1.1f), (668f, 513f, 1.3f), (671f, 486f, 0.9f), (667.5f, 483.5f, 1.2f), (674.6f, 488.2f, 0.8f), (724f, 509f, 1.0f) })
+                Line(g, new Vector3(sx, G + 0.002f, sz), s, s * 0.7f, stain);
+            Bin(g, new Vector3(cx + sh + 2.2f, G, cz - sh - 2.4f));
+            Bin(g, new Vector3(cx - sh - 2.2f, G, cz + sh + 2.4f));
+        }
+
+        static void Pallets(Transform parent, Vector3 at, int count, float yaw)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var p = new GameObject("Pallet").transform;
+                p.SetParent(parent, false);
+                p.position = at + Vector3.up * (i * 0.145f);
+                p.rotation = Quaternion.Euler(0f, yaw + (i % 2) * 4f - 2f, 0f);
+                for (int s = -2; s <= 2; s++) Part(p, "Slat", new Vector3(s * 0.25f, 0.13f, 0f), new Vector3(0.14f, 0.025f, 1.2f), wood, false);
+                for (int s = -1; s <= 1; s++) Part(p, "Runner", new Vector3(0f, 0.06f, s * 0.55f), new Vector3(1.1f, 0.1f, 0.1f), wood, s == 0);
+            }
+        }
+
+        static void Bin(Transform parent, Vector3 at)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = "Bin";
+            go.transform.SetParent(parent, false);
+            go.transform.position = at + Vector3.up * 0.45f;
+            go.transform.localScale = new Vector3(0.5f, 0.45f, 0.5f);
+            go.GetComponent<MeshRenderer>().sharedMaterial = green;
+        }
+
+        static void Picnic(Transform parent, Vector3 at)
+        {
+            var t = new GameObject("Picnic table").transform;
+            t.SetParent(parent, false);
+            t.position = at;
+            Part(t, "Top", new Vector3(0f, 0.74f, 0f), new Vector3(1.8f, 0.05f, 0.75f), wood, true);
+            foreach (float s in new[] { -0.62f, 0.62f }) Part(t, "Seat", new Vector3(0f, 0.44f, s), new Vector3(1.8f, 0.05f, 0.28f), wood, false);
+            foreach (float s in new[] { -0.7f, 0.7f }) Part(t, "Frame", new Vector3(s, 0.37f, 0f), new Vector3(0.06f, 0.74f, 1.5f), wood, false);
+        }
+
+        static Material stainMat;
+        static Material Stain() => stainMat != null ? stainMat : stainMat = Surfaces.Worn("Oil stain", new Color(0.05f, 0.05f, 0.055f, 1f), 0.75f, 0f, Surfaces.Bump.Grime, 0.2f);
+
+        static readonly Material[] flowerMats = new Material[3];
+        static Material FlowerMat(int i)
+        {
+            i = Mathf.Abs(i) % 3;
+            if (flowerMats[i] != null) return flowerMats[i];
+            Color c = i == 0 ? new Color(0.85f, 0.25f, 0.3f) : i == 1 ? new Color(0.95f, 0.8f, 0.25f) : new Color(0.55f, 0.35f, 0.8f);
+            return flowerMats[i] = Surfaces.Worn("Planter flowers", c, 0.2f, 0f, Surfaces.Bump.Grime, 0.6f);
         }
 
         // ------------------------------------------------------------ pieces

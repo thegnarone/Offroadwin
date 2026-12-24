@@ -88,7 +88,7 @@ namespace Offroad.Player
         /// <summary>Tests: press B once.</summary>
         public bool ScriptBuild;
         bool ScriptBuildPress() { if (!ScriptBuild) return false; ScriptBuild = false; return true; }
-        /// <summary>1 to 6: which hotbar slot was pressed this frame (0 to 5), or -1.</summary>
+        /// <summary>1 to 7: which hotbar slot was pressed this frame (0 to 6), or -1.</summary>
         public int ToolNumber { get { for (int i = 0; i < toolKeys.Length; i++) if (toolKeys[i].WasPressedThisFrame()) return i; return -1; } }
         /// <summary>Controller: step to the next tool you have (on foot, hands empty).</summary>
         public bool NextToolPressed => nextTool.WasPressedThisFrame();

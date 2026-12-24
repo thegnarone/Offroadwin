@@ -61,8 +61,55 @@ namespace Offroad.UI
                 if (r.Contains(Event.current.mousePosition)) GUI.Label(new Rect(r.x, r.y - 20f, 160f, 20f), MaterialStock.Name(m) + " (kg)", num);
                 x += w + gap;
             }
+            // Welding rods: how many are left (a part-used one counts), flashing when it changes.
+            {
+                int n = Mathf.CeilToInt(WeldRods.Rods - 0.001f);
+                if (n != rodsSeen) { rodsSeen = n; rodsAt = Time.unscaledTime; }
+                string text = n.ToString();
+                float w = icon + 8f + num.CalcSize(new GUIContent(text)).x + 8f;
+                var r = new Rect(x, y, w, h);
+                GUI.color = new Color(0.06f, 0.07f, 0.08f, 0.62f);
+                GUI.DrawTexture(r, white);
+                float flash = Mathf.Clamp01(1.5f - (Time.unscaledTime - rodsAt));
+                if (flash > 0f) { GUI.color = new Color(1f, 0.75f, 0.25f, flash * 0.8f); GUI.DrawTexture(new Rect(r.x, r.yMax - 2f, r.width, 2f), white); }
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(r.x + 4f, r.y + (h - icon) * 0.5f, icon, icon), RodIcon());
+                num.normal.textColor = n == 0 ? new Color(1f, 0.45f, 0.35f) : Color.Lerp(new Color(0.95f, 0.93f, 0.88f), new Color(1f, 0.8f, 0.35f), flash);
+                GUI.Label(new Rect(r.x + icon + 8f, r.y, w, h), text, num);
+                if (r.Contains(Event.current.mousePosition)) GUI.Label(new Rect(r.x, r.y - 20f, 220f, 20f), "Welding rods (one welds 4 joints)", num);
+            }
             GUI.color = Color.white;
             StillNeedsCard();
+        }
+
+        int rodsSeen = -1;
+        float rodsAt = -10f;
+        static Texture2D rodIcon;
+
+        /// <summary>Three welding rods side by side: grey wire with a yellow flux coat and a bare end.</summary>
+        static Texture2D RodIcon()
+        {
+            if (rodIcon != null) return rodIcon;
+            var px = new Color[S * S];
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + 0.5f) / S * 2f - 1f, v = (y + 0.5f) / S * 2f - 1f;
+                    Color c = Color.clear;
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        // A thin stick on a slant.
+                        float along = (u + v) * 0.7071f, across = (u - v) * 0.7071f - k * 0.3f;
+                        float d = Mathf.Min(0.09f - Mathf.Abs(across), 0.85f - Mathf.Abs(along));
+                        if (d <= -0.05f) continue;
+                        var col = along > 0.55f ? new Color(0.6f, 0.62f, 0.65f) : new Color(0.93f, 0.74f, 0.25f) * (0.85f + 0.15f * Mathf.Sign(across));
+                        c = A(col, Edge(d));
+                    }
+                    px[y * S + x] = c;
+                }
+            rodIcon = new Texture2D(S, S, TextureFormat.RGBA32, false) { name = "Icon rods", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            rodIcon.SetPixels(px); rodIcon.Apply(false, true);
+            return rodIcon;
         }
 
         float stillAt = -1f;
