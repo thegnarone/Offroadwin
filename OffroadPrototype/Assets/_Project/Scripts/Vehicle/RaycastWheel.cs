@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Offroad.Soil;
 using Offroad.Terrain;
 using UnityEngine;
@@ -522,6 +523,18 @@ namespace Offroad.Vehicle
             return bestDist < float.MaxValue;
         }
 
+        static readonly Dictionary<Rigidbody, bool> junkBodies = new Dictionary<Rigidbody, bool>();
+        /// <summary>Scrap lying about (a door, a hood, a tyre), not something made to drive on like plank ramps or cribbing.</summary>
+        static bool IsJunk(Rigidbody body)
+        {
+            if (junkBodies.TryGetValue(body, out bool junk)) return junk;
+            if (junkBodies.Count > 4096) junkBodies.Clear();
+            var lp = body.GetComponent<Offroad.Salvage.LoosePart>();
+            junk = lp != null && lp.partId != null && lp.partId.StartsWith("junk.");
+            junkBodies[body] = junk;
+            return junk;
+        }
+
         /// <summary>How far a tyre rides up on light loose junk (a car door, a hood, an old tyre) before it squashes or shoves it instead.</summary>
         public const float LooseRide = 0.06f;
         /// <summary>Junk lighter than this share of the truck is "light": a bump under the tyre, not a ramp to climb.</summary>
@@ -535,7 +548,7 @@ namespace Offroad.Vehicle
         void Ride(ref RaycastHit h, Vector3 dir)
         {
             var body = h.rigidbody;
-            if (body == null || body.isKinematic || rb == null || body.mass >= rb.mass * LightShare) return;
+            if (body == null || body.isKinematic || rb == null || body.mass >= rb.mass * LightShare || !IsJunk(body)) return;
             float groundY = DeformableTerrain.HeightAt(h.point, h.point.y - 1f);
             float above = h.point.y - groundY - LooseRide;
             if (above <= 0f || dir.y > -0.5f) return;
