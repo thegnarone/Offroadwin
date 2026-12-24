@@ -125,13 +125,15 @@ namespace Offroad.Salvage
             if (Remote || Delivered || Keep || !Cart.Parked) { restTime = 0f; return; }
             var gr = Grinder.Instance;
             bool grind = !Stows && gr != null && (gr.transform.position - Cart.transform.position).sqrMagnitude < 16f;
-            if (!grind && !(Stows && InDropZone(Cart.transform.position))) { restTime = 0f; return; }
+            bool sell = ScrapDealer.OnScale(Cart.transform.position);
+            if (sell) grind = false;
+            if (!sell && !grind && !(Stows && InDropZone(Cart.transform.position))) { restTime = 0f; return; }
             if (grind && (gr.Grinding != null || Time.time - Cart.lastOut < 2f)) return;
             restTime += Time.fixedDeltaTime;
             if (restTime < 0.9f || Time.time - Cart.lastOut < 0.35f || !IsMine(this)) return;
-            for (int i = Cart.Cargo.Count - 1; i >= 0; i--) { var c = Cart.Cargo[i]; if (c == this) break; if (c != null && !c.Remote && !c.Delivered && !c.Keep && c.Stows == Stows) return; }
+            for (int i = Cart.Cargo.Count - 1; i >= 0; i--) { var c = Cart.Cargo[i]; if (c == this) break; if (c != null && !c.Remote && !c.Delivered && !c.Keep && (sell || c.Stows == Stows)) return; }
             Cart.lastOut = Time.time;
-            if (grind) { Unboard(); gr.ThrowIn(this); } else Deliver();
+            if (sell) { Unboard(); Sell(); } else if (grind) { Unboard(); gr.ThrowIn(this); } else Deliver();
         }
 
         /// <summary>Made at the workbench to be used out in the world: the garage doesn't take it in.</summary>
@@ -453,7 +455,7 @@ namespace Offroad.Salvage
             }
             if (Body.isKinematic) { Body.isKinematic = false; Body.linearVelocity = Vector3.zero; }
             if (StrappedTo != null && strapJoint == null) MakeStrapJoint();
-            if (Body.IsSleeping()) { if (HeldBy < 0 && StrappedTo == null && (Keep || !GoesInAt(Centre))) return; }
+            if (Body.IsSleeping()) { if (HeldBy < 0 && StrappedTo == null && (Keep || !GoesInAt(Centre)) && !ScrapDealer.OnScale(Centre)) return; }
             // Ended up under the ground (filled over, or squeezed through): back on top.
             else if (HeldBy < 0 && StrappedTo == null && GetComponent<BuriedScrap>() == null)
             {
@@ -468,7 +470,34 @@ namespace Offroad.Salvage
                 if (restTime > 1f && IsMine(this)) Deliver();
             }
             else restTime = 0f;
+            // On the dealer's scale (lying there, or riding in a truck parked on it): weighed and bought.
+            if (!Keep && HeldBy < 0 && StrappedTo == null && !Delivered && ScrapDealer.OnScale(Centre) && Body.linearVelocity.sqrMagnitude < 0.09f)
+            {
+                sellTime += Time.fixedDeltaTime;
+                if (sellTime > 1f && IsMine(this)) Sell();
+            }
+            else sellTime = 0f;
         }
+        float sellTime;
+
+        /// <summary>Weighed and bought by the scrap dealer: cash in your pocket (this PC's), and gone from the world.</summary>
+        public void Sell()
+        {
+            if (Delivered) return;
+            float price = ScrapDealer.Price(this);
+            if (price <= 0f) return;
+            Delivered = true;
+            Offroad.Garage.Wallet.Add(price);
+            var bm = Offroad.Garage.Scrap.BundleMat(partId);
+            string what = bm.HasValue ? $"{amount:0} kg of {Offroad.Garage.MaterialStock.Name(bm.Value).ToLowerInvariant()}" : Spec?.name ?? partId;
+            Notice.Show($"Sold {what} for {Offroad.Garage.Wallet.Text(price)}. Cash {Offroad.Garage.Wallet.Text(Offroad.Garage.Wallet.Cash)}");
+            Debug.Log($"[Scrap] sold {partId} ({what}) for {price:0.00}, cash {Offroad.Garage.Wallet.Cash:0.00}");
+            Sold?.Invoke(this, price);
+            Gone?.Invoke(id);
+            Changed?.Invoke(this);
+            Destroy(gameObject);
+        }
+        public static event Action<LoosePart, float> Sold;
 
         /// <summary>Into the parts bin (this PC's), and gone from the world.</summary>
         public void Deliver()

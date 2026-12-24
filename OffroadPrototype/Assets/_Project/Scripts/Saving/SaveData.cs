@@ -24,6 +24,8 @@ namespace Offroad.Saving
         public float facing;
         public string driving;
         public int tools, hands;
+        public float cash;
+        public bool earned;
         /// <summary>Which of the yard's jobs are done (YardJobs.Job).</summary>
         public int jobs;
         /// <summary>How far through the first steps you are (UI.FirstSteps.Step).</summary>

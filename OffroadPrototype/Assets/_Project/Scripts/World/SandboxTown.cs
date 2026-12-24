@@ -56,13 +56,14 @@ namespace Offroad.World
             MapPoints.AddTeleport(town, "Garage (drive in)", 658f, 508f, N);
             MapPoints.AddTeleport(town, "Parts shop", 722f, 508f, N);
             MapPoints.AddTeleport(town, "Fuel station", 671f, 495f, S);
+            MapPoints.AddTeleport(town, "Scrap dealer (sell)", 735f, 500f, N);
             MapPoints.AddTeleport(town, "Diner", 738f, 492f, S);
             MapPoints.AddTeleport(town, "Wreck by the east road (salvage)", 786f, 505f, E);
             MapPoints.AddArea("Town", "Small crossroads town. Flat pavement all round: easy going for a small truck.",
                               SandboxLayout.TownX - SandboxLayout.TownHalf, SandboxLayout.TownZ - SandboxLayout.TownHalf,
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
             MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
-            MapPoints.AddArea("Parts shop", "Closed for now.", 708f, 505f, 748f, 528f, 2);
+            MapPoints.AddArea("Parts shop", "Shop closed for now. The scrap dealer next door buys anything you leave on his scale.", 708f, 505f, 748f, 528f, 2);
             MapPoints.AddArea("Fuel station", "Bring a jerry can and hold the button at a pump.", 650f, 458f, 692f, 495f, 2);
             MapPoints.AddArea("Diner", "Closed for now.", 708f, 468f, 752f, 495f, 2);
         }
@@ -126,6 +127,8 @@ namespace Offroad.World
             Sign(g, "PARTS", new Vector3(720f, G + 4.1f, z0 - 0.05f), 4.6f, S180: false, ink: new Color(0.97f, 0.85f, 0.3f), board: new Color(0.1f, 0.1f, 0.1f));
             // Old tyres and a pallet out front.
             Tyres(g, new Vector3(710.5f, G, 515.5f), 4);
+            Offroad.Salvage.ScrapDealer.Build(g, concrete, yellow, siding, roofMetal);
+            Sign(g, "SCRAP BOUGHT", new Vector3(Offroad.Salvage.ScrapDealer.Scale.center.x, G + 3.1f, Offroad.Salvage.ScrapDealer.Scale.yMax + 0.9f), 5.5f, S180: false, ink: new Color(0.1f, 0.1f, 0.1f), board: new Color(0.97f, 0.8f, 0.2f));
             Wall(g, 729.5f, 730.7f, 514.5f, 515.7f, 0f, 0.14f, wood);
         }
 

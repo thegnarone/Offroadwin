@@ -67,6 +67,7 @@ namespace Offroad.UI
             if (hh != null && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) GUI.Box(new Rect(Ui.W * 0.5f - 300, 108, 600, 32), hh, box);
             var coop = Offroad.Net.CoopSession.Instance != null ? Offroad.Net.CoopSession.Instance.HudLine : null;
             if (coop != null) GUI.Box(new Rect(Ui.W - 640, 32, 630, 46), coop, box);
+            if (Offroad.Garage.Wallet.Earned) GUI.Box(new Rect(Ui.W - 170, coop != null ? 84 : 32, 160, 32), $"Cash  {Offroad.Garage.Wallet.Text(Offroad.Garage.Wallet.Cash)}", box);
             pad = InputReader.Instance != null && InputReader.Instance.UsingPad;
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
