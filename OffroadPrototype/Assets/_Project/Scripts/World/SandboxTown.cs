@@ -63,7 +63,7 @@ namespace Offroad.World
                               SandboxLayout.TownX - SandboxLayout.TownHalf, SandboxLayout.TownZ - SandboxLayout.TownHalf,
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
             MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
-            MapPoints.AddArea("Parts shop", "Shop closed for now. The scrap dealer next door buys anything you leave on his scale.", 708f, 505f, 748f, 528f, 2);
+            MapPoints.AddArea("Parts shop", "The counter out front sells welding rods. The scrap dealer next door buys anything you leave on his scale.", 708f, 505f, 748f, 528f, 2);
             MapPoints.AddArea("Fuel station", "Bring a jerry can and hold the button at a pump.", 650f, 458f, 692f, 495f, 2);
             MapPoints.AddArea("Diner", "Closed for now.", 708f, 468f, 752f, 495f, 2);
         }
@@ -130,7 +130,16 @@ namespace Offroad.World
             Offroad.Salvage.ScrapDealer.Build(g, concrete, yellow, siding, roofMetal);
             Sign(g, "SCRAP BOUGHT", new Vector3(Offroad.Salvage.ScrapDealer.Scale.center.x, G + 3.1f, Offroad.Salvage.ScrapDealer.Scale.yMax + 0.9f), 5.5f, S180: false, ink: new Color(0.1f, 0.1f, 0.1f), board: new Color(0.97f, 0.8f, 0.2f));
             Wall(g, 729.5f, 730.7f, 514.5f, 515.7f, 0f, 0.14f, wood);
+            // The parts counter under the awning: a hatch in the window, with packs of welding rods stacked on it.
+            Wall(g, 721.4f, 724.0f, z0 - 0.85f, z0 - 0.1f, 0f, 1.02f, wood);
+            Wall(g, 721.3f, 724.1f, z0 - 0.95f, z0 - 0.05f, 1.02f, 1.08f, concrete);
+            for (int i = 0; i < 5; i++)
+                Box(g, "Rod pack", new Vector3(722.0f + (i % 3) * 0.32f, G + 1.13f + (i / 3) * 0.1f, z0 - 0.55f), new Vector3(0.28f, 0.1f, 0.5f), i % 2 == 0 ? yellow : red, collide: false);
+            Sign(g, "WELDING RODS", new Vector3(722.7f, G + 1.75f, z0 - 0.07f), 1.6f, S180: false, ink: new Color(0.1f, 0.1f, 0.1f), board: new Color(0.97f, 0.85f, 0.3f));
         }
+
+        /// <summary>Where you buy at the parts counter (welding rods, for now).</summary>
+        public static Vector3 Counter => new Vector3(722.7f, G + 1.1f, 513.4f);
 
         /// <summary>Where the petrol pumps stand.</summary>
         public static readonly Vector3[] Pumps = { new Vector3(668f, G + 1f, 485f), new Vector3(668f, G + 1f, 487f), new Vector3(674f, G + 1f, 485f), new Vector3(674f, G + 1f, 487f) };

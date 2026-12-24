@@ -187,7 +187,82 @@ namespace Offroad.Garage
 
         // What fits where is BuildRules' business, the same as when building by hand: these just ask it about this build.
         bool AxleFits(float z, out string why, out List<Vector3> clamps) => BuildRules.AxleFits(bp, z, out why, out clamps);
-        List<Vector3> FreeHubs() => BuildRules.FreeHubs(bp);
+        List<Vector3> FreeHubs() => BuildRules.FreeHubs(Ruling);
+
+        // Moving a part already on: it stays bolted where it is until you put it down somewhere it fits (one step, so
+        // nothing is lost and Esc leaves it be). Where it may go is judged as if it were already off.
+        PartPlacement moving;
+        Blueprint without;
+        Blueprint Ruling => moving != null && without != null ? without : bp;
+
+        /// <summary>Pick up a part that's on to put it somewhere else.</summary>
+        public bool StartMove(int index)
+        {
+            if (index < 0 || index >= bp.parts.Count) return false;
+            var p = bp.parts[index];
+            var spec = PartCatalog.Get(p.part);
+            if (p.IsTube) { Notice.Show("Beams move with Stretch (R): drag an end"); return false; }
+            if (spec == null || PartIds.IsDolly(p.part) || spec.kind == PartKind.Driveshaft) return false;
+            string held = BuildRules.HeldBy(bp, p);
+            if (held != null) { Notice.Show(held); return false; }
+            SetDrawTool(ToolFor(spec.kind), p.part);
+            moving = p;
+            without = bp.Copy();
+            without.parts.RemoveAll(x => BuildRules.Same(x, p));
+            Vector3 up = Quaternion.Euler(p.turn) * Vector3.up;
+            dStand = up.y < -0.7f ? 1 : Mathf.Abs(up.x) > 0.7f ? 2 : 0;
+            dTurns = 0;
+            Notice.Show($"Moving the {spec.name.ToLowerInvariant()}: click where it goes (Esc leaves it where it was)");
+            return true;
+        }
+
+        public bool Moving => moving != null;
+        void StopMoving() { moving = null; without = null; }
+
+        /// <summary>The part on the build under the mouse that the part in hand could swap with (same kind, not the same part).</summary>
+        PartPlacement SwapTarget()
+        {
+            if (dPart == null || hoverIndex < 0 || hoverIndex >= bp.parts.Count) return null;
+            var p = bp.parts[hoverIndex];
+            if (p.IsTube || p.part == dPart) return null;
+            var a = PartCatalog.Get(p.part); var b = PartCatalog.Get(dPart);
+            return a != null && b != null && a.kind == b.kind ? p : null;
+        }
+
+        /// <summary>
+        /// In one step: take `old` off and put `newId` on at `at` (moving or turning it if it's the same part, swapping
+        /// if not: the new one comes out of the bin and the old one goes back in).
+        /// </summary>
+        public bool ShiftTo(PartPlacement old, string newId, Vector3 at, Vector3 turn)
+        {
+            var spec = PartCatalog.Get(newId);
+            var oldSpec = PartCatalog.Get(old.part);
+            if (spec == null || oldSpec == null) return false;
+            bool swap = newId != old.part;
+            if (swap && PartsBin.Count(newId) == 0) { Notice.Show("None of those in the bin"); return false; }
+            var op = new BuildOp { kind = BuildOp.Kind.Shift, part = old, swapTo = new PartPlacement(newId, at, 1f) { turn = turn }, help = Help };
+            string what = swap ? $"swap in the {spec.name}" : $"move the {spec.name}";
+            System.Func<bool> pay = null; System.Action refund = null;
+            if (swap) { pay = () => { op.swapTo.condition = PartsBin.Take(newId); return true; }; refund = () => PartsBin.Put(newId, op.swapTo.condition); }
+            return AskBoard(what, op, pay, refund, off =>
+            {
+                if (swap && off != null) PartsBin.Put(off.part, Mathf.Max(0f, off.condition));
+                Joined(swap ? $"{spec.name} on, the {oldSpec.name.ToLowerInvariant()} is back in the bin" : $"{spec.name} moved", new[] { at });
+            });
+        }
+
+        /// <summary>Turn a part that's on a quarter turn where it sits.</summary>
+        public bool TurnInPlace(int index)
+        {
+            if (index < 0 || index >= bp.parts.Count) return false;
+            var p = bp.parts[index];
+            var spec = PartCatalog.Get(p.part);
+            if (p.IsTube || spec == null) return false;
+            if (BuildRules.RuleOf(spec)?.mount != Mount.OnBeam) { Notice.Show($"The {spec.name.ToLowerInvariant()} only goes on one way"); return false; }
+            Vector3 e = (Quaternion.Euler(p.turn) * Quaternion.Euler(0f, 90f, 0f)).eulerAngles;
+            Vector3 turn = new Vector3(Mathf.Round(e.x / 90f) * 90f % 360f, Mathf.Round(e.y / 90f) * 90f % 360f, Mathf.Round(e.z / 90f) * 90f % 360f);
+            return ShiftTo(p, p.part, p.position, turn);
+        }
 
         /// <summary>The closest point on any tube to the mouse (for seats and engines), sitting on top of the tube.</summary>
         bool PointOnTube(Camera cam, Vector2 m, out Vector3 at)
@@ -368,7 +443,7 @@ namespace Offroad.Garage
                     var mat = off.Mat;
                     float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
                     MaterialStock.Add(mat, kg);
-                    Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()} saved, the rest is offcuts"
+                    Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {MaterialStock.Name(mat).ToLowerInvariant()} back on the rack (weld it again with rods)"
                         : off.IsWood ? "Timber off: back on the pile" : "Steel beam off: the steel goes back on the rack");
                 }
                 else
@@ -413,6 +488,7 @@ namespace Offroad.Garage
         public void SetDrawTool(DrawTool t, string part = null)
         {
             dTool = t; dPart = part; hasStart = false; stretching = false;
+            StopMoving();
         }
 
         void DrawKeys(Event e)
@@ -427,11 +503,15 @@ namespace Offroad.Garage
                 case KeyCode.Q: if (view == DrawView.Side) sideX = Mathf.Max(-GridHalfX, sideX - GridStep); else level = Mathf.Max(0, level - 1); e.Use(); break;
                 case KeyCode.E: if (view == DrawView.Side) sideX = Mathf.Min(GridHalfX, sideX + GridStep); else level = Mathf.Min(7, level + 1); e.Use(); break;
                 case KeyCode.Tab: tubeSize = (tubeSize + 1) % TubeSizes.All.Length; e.Use(); break;
-                case KeyCode.Escape: if (hasStart) hasStart = false; else SetDrawTool(DrawTool.Tube); e.Use(); break;
+                case KeyCode.Escape: if (hasStart) hasStart = false; else { if (moving != null) Notice.Show("Left where it was"); SetDrawTool(DrawTool.Tube); } e.Use(); break;
+                case KeyCode.X: if (hoverIndex >= 0 && !PartTool) StartMove(hoverIndex); e.Use(); break;
                 case KeyCode.Delete: case KeyCode.Backspace: if (hoverIndex >= 0) RemoveAt(hoverIndex); e.Use(); break;
                 case KeyCode.T: TestDrive(); e.Use(); break;
                 case KeyCode.R: SetDrawTool(dTool == DrawTool.Stretch ? DrawTool.Tube : DrawTool.Stretch); e.Use(); break;
-                case KeyCode.F: if (HoldMount == Mount.OnBeam) { dTurns = (dTurns + 1) % 4; e.Use(); } break;
+                case KeyCode.F:
+                    if (HoldMount == Mount.OnBeam) { dTurns = (dTurns + 1) % 4; e.Use(); }
+                    else if (!PartTool && hoverIndex >= 0 && !bp.parts[hoverIndex].IsTube) { TurnInPlace(hoverIndex); e.Use(); }
+                    break;
                 case KeyCode.G: if (HoldMount == Mount.OnBeam) { dStand = (dStand + 1) % 3; Notice.Show($"The part goes {StandNames[dStand]} (G to change)"); e.Use(); } break;
                 case KeyCode.V: stressView = !stressView; Notice.Show(stressView ? "Stress view: how hard each joint works in a hard landing. Green is easy, red gives first" : "Stress view off"); e.Use(); break;
             }
@@ -500,7 +580,22 @@ namespace Offroad.Garage
 
         void PlaceHovered()
         {
+            // Holding a part from the bin over one of the same kind that's on: swap them.
+            var under = moving == null ? SwapTarget() : null;
+            if (under != null) { ShiftTo(under, dPart, under.position, under.turn); return; }
             if (!hoverValid) { if (hoverWhy != null) Notice.Show(hoverWhy); return; }
+            if (moving != null && dPart != null)
+            {
+                Vector3 at = HoldMount == Mount.Rails ? new Vector3(0f, 0f, hoverPt.z) : hoverPt;
+                var spec = PartCatalog.Get(dPart);
+                var turn = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? BuildRules.TurnFor(StandUp(at), dTurns * 90f) : moving.turn;
+                var old = moving;
+                string id = dPart;
+                StopMoving();
+                SetDrawTool(DrawTool.Tube);
+                ShiftTo(old, id, at, turn);
+                return;
+            }
             if (HoldMount == Mount.Rails)
             {
                 if (dPart == null) return;
@@ -512,7 +607,7 @@ namespace Offroad.Garage
         /// <summary>The part in hand would go here as far as pointing goes: now the rules have their say (the same ones your hands follow).</summary>
         void Ruled(Vector3 at)
         {
-            if (hoverValid && dPart != null && !BuildRules.Fits(bp, dPart, at, HoldMount == Mount.OnBeam ? dTurns * 90f : 0f, Help, out hoverWhy)) hoverValid = false;
+            if (hoverValid && dPart != null && !BuildRules.Fits(Ruling, dPart, at, HoldMount == Mount.OnBeam ? dTurns * 90f : 0f, Help, out hoverWhy)) hoverValid = false;
         }
 
         /// <summary>Where the part in hand would go, found the way its mount rule says (rails, an axle end, an axle, a beam).</summary>
@@ -544,7 +639,7 @@ namespace Offroad.Garage
                 case Mount.OnAxle:
                 {
                     float best = 60f;
-                    foreach (var a in BuildRules.Mounted(bp, Mount.Rails))
+                    foreach (var a in BuildRules.Mounted(Ruling, Mount.Rails))
                     {
                         float d = Vector2.Distance(Screen2(cam, a.position + Vector3.up * 0.3f), m);
                         if (d < best) { best = d; hoverPt = new Vector3(0f, 0f, a.position.z); hoverValid = true; }
@@ -980,11 +1075,13 @@ namespace Offroad.Garage
             else if (hoverIndex >= 0 && (dTool == DrawTool.Erase || dTool == DrawTool.Tube))
             {
                 var p = bp.parts[hoverIndex];
-                text = (p.IsTube ? $"{(p.IsWood ? "Timber" : "Steel beam")} {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}" : PartCatalog.Get(p.part)?.name) + "   right-click: take off";
+                text = p.IsTube ? $"{(p.IsWood ? "Timber" : "Steel beam")} {p.Length:0.00} m, {TubeSizes.Names[TubeSizes.IndexOf(p.Diameter)]}   right-click: take off"
+                    : $"{PartCatalog.Get(p.part)?.name}   right-click: take off   X: move   F: turn";
                 good = true;
             }
             else if (dTool == DrawTool.Stretch) text = stretching ? null : hoverValid ? "Drag this end to stretch the beam (or move the joint)" : "Point at a beam end";
-            else if (dTool != DrawTool.Tube) text = hoverValid ? "Click to bolt it on" : hoverWhy;
+            else if (dTool != DrawTool.Tube && moving == null && SwapTarget() is PartPlacement sw) { text = $"Click to swap: the {PartCatalog.Get(sw.part)?.name.ToLowerInvariant()} goes back in the bin"; good = true; }
+            else if (dTool != DrawTool.Tube) text = hoverValid ? (moving != null ? "Click to put it here   Esc: leave it where it was" : "Click to bolt it on") : hoverWhy;
             if (string.IsNullOrEmpty(text)) return;
             var style = good ? tagGood : tagBad;
             var size = style.CalcSize(new GUIContent(text));
@@ -1087,10 +1184,11 @@ namespace Offroad.Garage
                 "Ctrl: no snapping    Right-click: take off\n" +
                 "R or Shift+drag an end: stretch a beam\n" +
                 "F: turn the part    G: upright, under or on its side\n" +
+                "On a part: X move it, F turn it, or click a new one on it to swap\n" +
                 "V: stress view\n" +
                 "Dots: orange tacked, blue bolted, white welded, red broken\n" +
                 "Ctrl+Z / Ctrl+Y: undo / redo";
-            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 240f), keys, rowSmall);
+            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 262f), keys, rowSmall);
         }
 
         /// <summary>What the try-it button says: a trailer gets taken out, a machine set down to work, anything else test-driven.</summary>
@@ -1109,7 +1207,7 @@ namespace Offroad.Garage
                 // The simple screen: undo, the way into the workshop tools, a line of help, test drive and done.
                 if (Btn("Undo", 70f)) Undo();
                 if (Btn("Workshop tools", 150f)) Workshop = true;
-                GUI.Label(new Rect(x + 8f, y + 2f, r.xMax - x - 290f, h), "Right drag: turn the view    Wheel: zoom\nRight-click: take off    F: turn a part", rowSmall);
+                GUI.Label(new Rect(x + 8f, y + 2f, r.xMax - x - 290f, h), "Right drag: turn the view    Wheel: zoom\nRight-click: take off    X: move    F: turn", rowSmall);
                 x = r.xMax - 10f - 150f - 6f - 110f;
                 if (Btn(TryLabel, 150f)) TestDrive();
                 if (Btn($"{LeaveBtn}  Done", 110f)) Done();

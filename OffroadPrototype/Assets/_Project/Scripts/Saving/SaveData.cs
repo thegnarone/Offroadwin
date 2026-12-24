@@ -25,6 +25,8 @@ namespace Offroad.Saving
         public string driving;
         public int tools, hands;
         public float cash;
+        /// <summary>Welding rods left (-1 in saves from before rods: a starter pack).</summary>
+        public float weldRods = -1f;
         public bool earned;
         /// <summary>Which of the yard's jobs are done (YardJobs.Job).</summary>
         public int jobs;

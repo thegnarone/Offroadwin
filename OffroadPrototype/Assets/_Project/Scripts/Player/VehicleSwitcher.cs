@@ -89,6 +89,7 @@ namespace Offroad.Player
                 Offroad.Garage.PartsBin.Restore(new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<float>>());   // nothing in the bin yet
                 Offroad.Garage.MaterialStock.Reset();
                 Offroad.Garage.Wallet.Reset();
+                Offroad.Garage.WeldRods.Reset();
                 Offroad.Salvage.SalvageHands.Drained.Clear();
                 Offroad.Crafting.Crafted.PutFirstCan();
             }

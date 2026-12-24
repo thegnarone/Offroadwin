@@ -196,7 +196,7 @@ namespace Offroad.Tests
                 yield return Fixed(0.6f);
                 Assert.That(Offroad.UI.FirstSteps.Instance.Now, Is.EqualTo(Offroad.UI.FirstSteps.Step.Fuel), "next on the to-do list");
 
-                // ---- cutting a weld wastes half ----
+                // ---- cutting a weld gives all the steel back (welding costs rods instead) ----
                 MaterialStock.Add(MatKind.Steel, 10f);
                 LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Beam, part = new PartPlacement(PartIds.Tube, V(-0.5f, 0.5f, 1f), 1f) { end = V(0.5f, 0.5f, 1f), size = 0.042f } }, null);
                 LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Weld }, null);
@@ -205,7 +205,7 @@ namespace Offroad.Tests
                 yield return Face(V(-0.1f, 0.5f, 1f), -1f);
                 Assert.That(hands.TakingOff, Is.Not.Null); Assert.That(hands.TakingOff.IsTube && hands.TakingOff.welded, Is.True);
                 yield return Hold(3.5f);
-                Assert.That(MaterialStock.Kg(MatKind.Steel) - had, Is.EqualTo(bar * 0.5f).Within(0.02f));
+                Assert.That(MaterialStock.Kg(MatKind.Steel) - had, Is.EqualTo(bar).Within(0.02f));
 
                 // ---- the hoist ----
                 YardJobs.Set(YardJobs.Job.Roof | YardJobs.Job.Hoist);

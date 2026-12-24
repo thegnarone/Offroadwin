@@ -350,7 +350,7 @@ namespace Offroad.Salvage
                     float kg = off.TubeKg * (off.welded ? BuildRules.CutShare : 1f);
                     MaterialStock.Add(mat, kg);
                     string what = MaterialStock.Name(mat).ToLowerInvariant();
-                    Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {what} saved, the rest is offcuts" : $"Off: {kg:0.0} kg of {what} back on the rack");
+                    Notice.Show(off.welded ? $"Cut out: {kg:0.0} kg of {what} back on the rack (weld it again with rods)" : $"Off: {kg:0.0} kg of {what} back on the rack");
                 }
                 else Receive(off.part, off.condition, at);
             });
@@ -609,7 +609,7 @@ namespace Offroad.Salvage
             if (offPart != null && Carrying == null && HasWrench)
             {
                 if (cam != null) Dot(cam, offFrom.transform.TransformPoint(offPart.IsTube ? (offPart.position + offPart.end) * 0.5f : offPart.position + Vector3.up * 0.3f));
-                string what = offPart.IsTube ? offPart.welded ? "cut it out (half the metal is lost)" : "take it off" : "unbolt it";
+                string what = offPart.IsTube ? offPart.welded ? "cut it out (the steel goes back on the rack)" : "take it off" : "unbolt it";
                 var sw = VehicleSwitcher.Instance;
                 bool getIn = sw != null && sw.InReach == offFrom && !VehicleFactory.RunsOnDolly(BlueprintOf(offFrom));
                 return $"{BuildRules.NameOf(offPart)}{(offPart.IsTube ? offPart.welded ? ", welded" : ", tacked" : "")}\n" + (offWhy ?? $"Hold {button}: {what}") + (getIn ? $".   {use}  get in" : "");

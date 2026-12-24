@@ -172,9 +172,26 @@ namespace Offroad.Building
                 text = () =>
                 {
                     var t = ToWeld(out int n);
-                    return t == null ? "Welder\nNothing here is only tacked together" : $"Welder:  {t.displayName}, {n} piece{(n == 1 ? "" : "s")} only tacked on\nHold {Hold}: weld it up for good (stronger, but cutting a weld wastes half the metal)";
+                    if (t == null) return $"Welder ({WeldRods.Text(WeldRods.Rods)} of welding rod)\nNothing here is only tacked together";
+                    int j = JointsToWeld(t);
+                    return $"Welder:  {t.displayName}, {n} piece{(n == 1 ? "" : "s")} only tacked on\nHold {Hold}: weld it up for good, stronger ({WeldRods.Text(WeldRods.For(j))} of your {WeldRods.Text(WeldRods.Rods)})"
+                        + (WeldRods.Have(j) ? "" : "\nNot enough rods: the parts counter in town sells them");
                 },
-                may = () => ToWeld(out _) != null, working = Arc, done = Weld,
+                may = () =>
+                {
+                    var t = ToWeld(out _);
+                    if (t == null) return false;
+                    if (WeldRods.Have(JointsToWeld(t))) return true;
+                    Notice.Show($"Out of welding rods ({WeldRods.Text(WeldRods.Rods)} left, this needs {WeldRods.Text(WeldRods.For(JointsToWeld(t)))}). The parts counter in town sells packs of {WeldRods.ShopPack}");
+                    return false;
+                },
+                working = Arc, done = Weld,
+            });
+            YardSpots.All.Add(new YardSpot
+            {
+                at = SandboxTown.Counter, reach = 2.8f,
+                text = () => $"Parts counter:  welding rods, {WeldRods.ShopPack} for {Wallet.Text(WeldRods.PackPrice)}\nYou have {WeldRods.Text(WeldRods.Rods)} and {Wallet.Text(Wallet.Cash)}.  {Use}  buy a pack",
+                press = () => WeldRods.BuyPack(),
             });
             Fixtures();
         }
@@ -260,15 +277,24 @@ namespace Offroad.Building
             Sfx.At("clink", at, 0.35f, UnityEngine.Random.Range(1.5f, 2.1f), 4f);
         }
 
+        /// <summary>How many joints on this build welding would do (each uses a share of a rod).</summary>
+        static int JointsToWeld(PickupTruck t)
+        {
+            var bp = t.GetComponent<VehicleAssembly>()?.Peek;
+            return bp == null ? 0 : bp.joints.Count(j => Joinery.Weldable(bp, j));
+        }
+
         void Weld()
         {
             var t = ToWeld(out int n);
             if (t == null) return;
+            int joints = JointsToWeld(t);
+            if (!WeldRods.Use(joints)) { Notice.Show("Out of welding rods: the parts counter in town sells them"); return; }
             Ask(t, new BuildOp { kind = BuildOp.Kind.Weld }, (ok, why, _) =>
             {
-                if (!ok) { Notice.Show(why); return; }
+                if (!ok) { WeldRods.Give(WeldRods.For(joints)); Notice.Show(why); return; }
                 if (t != null) Sfx.At("clunk", t.transform.position, 0.9f, 0.8f, 4f);
-                Notice.Show($"Welded up: {n} piece{(n == 1 ? "" : "s")}. That isn't coming apart in a hurry");
+                Notice.Show($"Welded up: {n} piece{(n == 1 ? "" : "s")}, {WeldRods.Text(WeldRods.For(joints))} of rod used, {WeldRods.Text(WeldRods.Rods)} left");
             });
         }
 

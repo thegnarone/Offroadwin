@@ -16,8 +16,10 @@ namespace Offroad.Building
         /// piece for good. Move: drag the joint at part.position to part.end (every beam ending there follows). Whole: put
         /// the build back exactly as it was in `whole` (undo and redo on the drawing screen). Fix: mend broken joints that
         /// can be mended where you are (timber, bolts). Weld and Fix with `spot` do only the joints near part.position.
+        /// Shift: take `part` off and put `swapTo` on in one go (the same part somewhere else or turned, or another part in its
+        /// place); if the new one can't go there, nothing changes.
         /// </summary>
-        public enum Kind { Add, TakeOff, Beam, Weld, Move, Whole, Fix, Bolt }
+        public enum Kind { Add, TakeOff, Beam, Weld, Move, Whole, Fix, Bolt, Shift }
         public Kind kind;
         /// <summary>The part going on, the beam, or the one coming off (found by what and where it is, as numbering shifts).</summary>
         public PartPlacement part;
@@ -31,6 +33,8 @@ namespace Offroad.Building
         public bool board;
         /// <summary>For Whole: the build as it should be, as JSON.</summary>
         public string whole;
+        /// <summary>For Shift: what goes on in place of `part` (same part id to move or turn it).</summary>
+        public PartPlacement swapTo;
     }
 
     /// <summary>
@@ -60,7 +64,7 @@ namespace Offroad.Building
         /// <summary>Heavier than this takes two people, or a hoist.</summary>
         public const float OneManKg = 110f;
         /// <summary>How much of a welded beam you get back when you cut it out.</summary>
-        public const float CutShare = 0.5f;
+        public const float CutShare = 1f;   // cutting a weld gives all the steel back (the cost of welding is the rods)
 
         public static IEnumerable<PartPlacement> Own(Blueprint bp, PartKind kind) => bp.parts.Where(p => !PartIds.IsDolly(p.part) && PartCatalog.Get(p.part)?.kind == kind);
         public static bool Same(Vector3 a, Vector3 b) => (a - b).sqrMagnitude < 1e-4f;
@@ -651,6 +655,20 @@ namespace Offroad.Building
             return say;
         }
 
+        /// <summary>Bolt one part on where the rules put it (an axle takes the frame's width, a wheel the nearest free hub).</summary>
+        static bool Put(Blueprint bp, PartPlacement p, bool help, out string why)
+        {
+            if (!Fits(bp, p.part, p.position, Yaw(p.turn), help, out why)) return false;
+            var put = new PartPlacement(p.part, p.position, p.condition) { turn = p.turn };
+            var rule = RuleOf(PartCatalog.Get(p.part));
+            // An axle takes the frame's width and height; a wheel goes exactly on the axle end it was put near.
+            if (rule?.mount == Mount.Rails && !PartIds.IsDolly(p.part)) { FitAxle(bp, p.position.z, out float ay, out float track); put.position = new Vector3(0f, ay, p.position.z); put.size = PartCatalog.Get(p.part)?.axle?.single == true ? 0f : track; }
+            if (rule?.mount == Mount.Hub) { var hubs = FreeHubs(bp); if (hubs.Count > 0) put.position = hubs.OrderBy(h => (h - p.position).sqrMagnitude).First(); }
+            if (rule?.mount != Mount.Rails) { var host = HostOf(bp, put); if (host != null && host.id > 0) put.on = host.id; }
+            bp.parts.Add(put);
+            return true;
+        }
+
         /// <summary>Make the change. False, and nothing changed, if it can't be (somebody else got there first, say).</summary>
         /// <param name="lim">The room this build has where it stands.</param>
         /// <param name="off">For taking off: the piece as it was, with its wear.</param>
@@ -661,15 +679,21 @@ namespace Offroad.Building
             switch (op.kind)
             {
                 case BuildOp.Kind.Add:
+                    if (!Put(bp, p, op.help, out why)) return false;
+                    break;
+                case BuildOp.Kind.Shift:
                 {
-                    if (!Fits(bp, p.part, p.position, Yaw(p.turn), op.help, out why)) return false;
-                    var put = new PartPlacement(p.part, p.position, p.condition) { turn = p.turn };
-                    var rule = RuleOf(PartCatalog.Get(p.part));
-                    // An axle takes the frame's width and height; a wheel goes exactly on the axle end it was put near.
-                    if (rule?.mount == Mount.Rails && !PartIds.IsDolly(p.part)) { FitAxle(bp, p.position.z, out float ay, out float track); put.position = new Vector3(0f, ay, p.position.z); put.size = PartCatalog.Get(p.part)?.axle?.single == true ? 0f : track; }
-                    if (rule?.mount == Mount.Hub) { var hubs = FreeHubs(bp); if (hubs.Count > 0) put.position = hubs.OrderBy(h => (h - p.position).sqrMagnitude).First(); }
-                    if (rule?.mount != Mount.Rails) { var host = HostOf(bp, put); if (host != null && host.id > 0) put.on = host.id; }
-                    bp.parts.Add(put);
+                    var to = op.swapTo;
+                    if (to == null || string.IsNullOrEmpty(to.part)) { why = "Nothing to put there"; return false; }
+                    var was = bp.parts.Find(x => Same(x, p));
+                    if (was == null) { why = "It's gone already"; return false; }
+                    why = HeldBy(bp, was);
+                    if (why != null) return false;
+                    int at = bp.parts.IndexOf(was);
+                    bp.parts.RemoveAt(at);
+                    var put = new PartPlacement(to.part, to.position, to.part == was.part ? was.condition : to.condition) { turn = to.turn };
+                    if (!Put(bp, put, op.help, out why)) { bp.parts.Insert(at, was); return false; }
+                    off = was;
                     break;
                 }
                 case BuildOp.Kind.Beam:

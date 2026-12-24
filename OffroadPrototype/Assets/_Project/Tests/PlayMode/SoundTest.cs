@@ -137,7 +137,9 @@ namespace Offroad.Tests
             var engine = truck.GetComponentInChildren<EngineVoice>();
             var tyres = truck.GetComponentInChildren<TyreVoice>();
             Debug.Log($"[Sound] driving: {truck.SpeedKmh:0} km/h, rpm {engine.rpm:0}, engine gain {engine.gain:0.00}, cylinders {engine.cylinders}, tyre gain {tyres.gain:0.00}, hard {tyres.roll[(int)Ground.Hard]:0.00}, surface {truck.Wheels[0].Surface}");
-            Assert.Greater(engine.gain, 0.3f);
+            var rec = truck.GetComponentInChildren<RecordedEngine>();
+            if (rec == null) Assert.Greater(engine.gain, 0.3f);
+            else { float heard = 0f; foreach (var v in rec.Voices) heard += v.volume; Assert.Greater(heard, 0.3f, "the recorded engine should be heard"); }
             Assert.AreEqual(3f, engine.cylinders);
             Assert.Greater(tyres.roll[(int)Ground.Hard], 0.05f, "pavement should sound like a road");
             input.Scripted = false;

@@ -193,7 +193,7 @@ namespace Offroad.Saving
                     if (a != null) d.cars.Add(new SaveData.Car { name = v.name, blueprint = a.blueprintJson, seed = a.seed, pos = v.transform.position, rot = v.transform.rotation, fuel = Offroad.Vehicle.FuelSystem.On(v).State });
                 }
             }
-            d.cash = Wallet.Cash; d.earned = Wallet.Earned;
+            d.cash = Wallet.Cash; d.earned = Wallet.Earned; d.weldRods = WeldRods.Rods;
             foreach (var kv in MaterialStock.Snapshot()) if (kv.Value > 0.01f) d.stock.Add(new SaveData.Stock { what = kv.Key.ToString(), kg = kv.Value });
             foreach (var kv in PartsBin.Snapshot()) if (kv.Value.Count > 0) d.bin.Add(new SaveData.Bin { part = kv.Key, worn = kv.Value });
             foreach (var t in ToolPickup.All) d.lying.Add((int)t.tool);
@@ -283,6 +283,7 @@ namespace Offroad.Saving
             foreach (var s in d.stock) if (Enum.TryParse(s.what, out MatKind m)) stock[m] = s.kg;
             MaterialStock.Restore(stock);
             Wallet.Restore(d.cash, d.earned);
+            WeldRods.Restore(d.weldRods);
             PartsBin.Restore(d.bin.Where(b => PartCatalog.Get(b.part) != null).ToDictionary(b => b.part, b => b.worn));
             // Saved before engines needed petrol: here is a tank, so nothing you built is left standing.
             if (d.version < 2) PartsBin.Put(PartIds.TankFlat, 0.8f);
