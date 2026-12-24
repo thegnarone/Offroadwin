@@ -43,6 +43,7 @@ namespace Offroad.Look
         void Awake()
         {
             truck = GetComponent<PickupTruck>();
+            MudSling.On(truck);
             // Wrecks have stood out in the weather: dusty, with old dried mud.
             if (name.StartsWith("Wreck")) { dust = 0.7f; mud = 0.35f; mudColour = new Color(0.40f, 0.31f, 0.21f); }
             if (System.Environment.CommandLine.Contains("-muddy")) { mud = 0.8f; dust = 0.3f; }   // for pictures
