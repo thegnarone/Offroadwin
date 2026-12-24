@@ -516,9 +516,32 @@ namespace Offroad.Vehicle
             for (int i = 0; i < count; i++)
             {
                 if (HitBuffer[i].rigidbody == rb) continue;
+                Ride(ref HitBuffer[i], dir);
                 if (HitBuffer[i].distance < bestDist) { bestDist = HitBuffer[i].distance; best = HitBuffer[i]; }
             }
             return bestDist < float.MaxValue;
+        }
+
+        /// <summary>How far a tyre rides up on light loose junk (a car door, a hood, an old tyre) before it squashes or shoves it instead.</summary>
+        public const float LooseRide = 0.06f;
+        /// <summary>Junk lighter than this share of the truck is "light": a bump under the tyre, not a ramp to climb.</summary>
+        public const float LightShare = 0.15f;
+
+        /// <summary>
+        /// A tyre rolling onto a light loose thing feels a bump of at most LooseRide, not the thing's full height. Without
+        /// this, a small truck's tyres climbed a car door lying flat and the truck could end up beached on it, every wheel
+        /// in the air. The tyre still presses on the junk (its load goes into it), so it gets pushed about.
+        /// </summary>
+        void Ride(ref RaycastHit h, Vector3 dir)
+        {
+            var body = h.rigidbody;
+            if (body == null || body.isKinematic || rb == null || body.mass >= rb.mass * LightShare) return;
+            float groundY = DeformableTerrain.HeightAt(h.point, h.point.y - 1f);
+            float above = h.point.y - groundY - LooseRide;
+            if (above <= 0f || dir.y > -0.5f) return;
+            float extra = above / -dir.y;
+            h.distance += extra;
+            h.point += dir * extra;
         }
 
         float FrictionTowardZero(float omega, float torque, float dt)

@@ -594,7 +594,7 @@ namespace Offroad.Vehicle
         bool LooseUnder(Vector3 at, Quaternion rot, Vector3 half)
         {
             float ground = GroundBelow(at, at.y - 2f);
-            Vector3 centre = new Vector3(at.x, ground + 0.12f + half.y, at.z);
+            Vector3 centre = new Vector3(at.x, ground + 0.03f + half.y, at.z);
             int n = Physics.OverlapBoxNonAlloc(centre, half, looseHits, rot, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
