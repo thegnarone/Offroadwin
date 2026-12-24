@@ -13,6 +13,7 @@ namespace Offroad.Audio
     {
         PickupTruck truck;
         EngineVoice engine;
+        RecordedEngine recorded;
         TyreVoice tyres;
         float[] lastCompression;
         float[] clunkWait;
@@ -33,6 +34,13 @@ namespace Offroad.Audio
             truck = GetComponent<PickupTruck>();
             engine = Voice<EngineVoice>("Engine sound", new Vector3(0f, 0.6f, 1.4f), 4f, 140f);
             tyres = Voice<TyreVoice>("Tyre sound", new Vector3(0f, 0.3f, 0f), 3f, 90f);
+            if (RecordedEngine.Available)
+            {
+                var go = new GameObject("Engine recordings");
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = new Vector3(0f, 0.6f, 1.4f);
+                recorded = go.AddComponent<RecordedEngine>();
+            }
         }
 
         T Voice<T>(string name, Vector3 at, float near, float far) where T : SynthVoice
@@ -49,7 +57,7 @@ namespace Offroad.Audio
         {
             if (truck == null) return;
             partsCheck -= Time.deltaTime;
-            if (partsCheck <= 0f) { partsCheck = 2f; cylinders = CountCylinders(); }
+            if (partsCheck <= 0f) { partsCheck = 2f; cylinders = CountCylinders(); if (recorded != null) { var sz = EngineSize(out float tune); recorded.Use(sz, sz == RecordedEngine.Size.Small ? 3f : 4f, sz == RecordedEngine.Size.Big ? 160f : 120f); recorded.tune = tune; } }
 
             // Engine: runs while someone drives it (you, or another player).
             bool running = (truck.hasDriver || truck.Remote) && !truck.engineDead;
@@ -72,6 +80,12 @@ namespace Offroad.Audio
             steady = Mathf.Clamp(steady + (same ? frame : -frame * 8f), 0f, 8f);
             float ease = Mathf.Lerp(1f, 0.6f, Mathf.SmoothStep(0f, 1f, (steady - 2f) / 5f));
             engine.gain = running ? Mathf.Clamp01(0.26f + 0.46f * gas + 0.16f * rpmShare) * ease : 0f;
+            if (recorded != null)
+            {
+                recorded.rpm = truck.EngineRpm; recorded.idleRpm = truck.idleRpm; recorded.redline = truck.redlineRpm;
+                recorded.throttle = gas; recorded.running = running; recorded.gain = ease;
+                engine.gain = 0f;   // the recordings speak instead
+            }
 
             // Tyres: add up each wheel's rolling and slipping per ground type.
             var wheels = truck.Wheels;
@@ -117,6 +131,7 @@ namespace Offroad.Audio
             tyres.slip = worstSlip;
             tyres.tread = Mathf.Max(tread, speed);
             engine.spin = Mathf.Clamp01((worstSlip - 1.5f) / 5f);
+            if (recorded != null) recorded.spin = engine.spin;
             float total = 0f;
             for (int g = 0; g < tyres.roll.Length; g++) total += tyres.roll[g] + tyres.skid[g];
             tyres.gain = Mathf.Clamp01(total * 1.5f) * ease;
@@ -129,6 +144,24 @@ namespace Offroad.Audio
             if (t == null) return "hard";
             var s = t.SampleSoil(w.transform.position);
             return s.Name;
+        }
+
+        /// <summary>Which recorded engine fits this one: a moped for a little single, a car for car-sized ones, a tractor for the big ones.</summary>
+        RecordedEngine.Size EngineSize(out float tune)
+        {
+            tune = 1f;
+            var asm = GetComponent<VehicleAssembly>();
+            if (asm != null)
+                foreach (var p in asm.parts)
+                {
+                    var spec = p != null ? p.Spec : null;
+                    if (spec == null || spec.kind != PartKind.Engine) continue;
+                    if (spec.id == PartIds.PumpEngine) return RecordedEngine.Size.Small;
+                    if (spec.id == PartIds.MicroEngine) { tune = 1.25f; return RecordedEngine.Size.Car; }
+                    if (spec.id == PartIds.EngineRattler) { tune = 1.12f; return RecordedEngine.Size.Car; }
+                    return RecordedEngine.Size.Big;
+                }
+            return RecordedEngine.Size.Big;
         }
 
         int CountCylinders()

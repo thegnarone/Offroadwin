@@ -26,3 +26,7 @@ logs/
 
 # Originals of downloaded textures (the game has its own copies)
 /downloads/
+
+# Licensed recordings (Sonniss GDC bundle): may ship inside the game but must not be shared as files
+OffroadPrototype/Assets/_Project/Resources/SoundsRec/
+OffroadPrototype/Assets/_Project/Resources/SoundsRec.meta

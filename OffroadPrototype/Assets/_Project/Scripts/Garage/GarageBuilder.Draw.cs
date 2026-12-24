@@ -202,7 +202,7 @@ namespace Offroad.Garage
                 {
                     Vector3 q = Vector3.Lerp(p.position, p.end, i / 20f);
                     float d = Vector2.Distance(Screen2(cam, q), m);
-                    if (d < best) { best = d; at = q + Vector3.up * p.Diameter * 0.5f; found = true; }
+                    if (d < best) { best = d; at = q + Vector3.up * p.Diameter * 0.5f; found = true; tubeR = p.Diameter * 0.5f; }
                 }
             }
             if (found && Mathf.Abs(at.x) < 0.15f) at.x = 0f;   // centre line pulls
@@ -343,7 +343,8 @@ namespace Offroad.Garage
             int quarters = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? dTurns : 0;
             if (!BuildRules.Fits(bp, id, at, quarters * 90f, Help, out var why)) { Notice.Show(why); return false; }
             bool rolled = VehicleFactory.HasDolly(bp);
-            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f) { turn = new Vector3(0f, quarters * 90f, 0f) }, help = Help };
+            var turn = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? BuildRules.TurnFor(StandUp(at), quarters * 90f) : new Vector3(0f, quarters * 90f, 0f);
+            var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f) { turn = turn }, help = Help };
             return AskBoard(spec.name, op, () => { op.part.condition = PartsBin.Take(id); return true; }, () => PartsBin.Put(id, op.part.condition), _ =>
             {
                 Joined($"{spec.name} bolted on" + (rolled && !VehicleFactory.HasDolly(bp) ? ". Off the dolly: it stands on its own wheels now" : ""), new[] { at });
@@ -431,6 +432,7 @@ namespace Offroad.Garage
                 case KeyCode.T: TestDrive(); e.Use(); break;
                 case KeyCode.R: SetDrawTool(dTool == DrawTool.Stretch ? DrawTool.Tube : DrawTool.Stretch); e.Use(); break;
                 case KeyCode.F: if (HoldMount == Mount.OnBeam) { dTurns = (dTurns + 1) % 4; e.Use(); } break;
+                case KeyCode.G: if (HoldMount == Mount.OnBeam) { dStand = (dStand + 1) % 3; Notice.Show($"The part goes {StandNames[dStand]} (G to change)"); e.Use(); } break;
                 case KeyCode.V: stressView = !stressView; Notice.Show(stressView ? "Stress view: how hard each joint works in a hard landing. Green is easy, red gives first" : "Stress view off"); e.Use(); break;
             }
         }
@@ -554,6 +556,7 @@ namespace Offroad.Garage
                 case Mount.OnBeam:
                 {
                     if (!PointOnTube(cam, m, out hoverPt)) { hoverWhy = "Bolts onto a beam: point at one"; return; }
+                    if (dStand != 0) hoverPt += (StandUp(hoverPt) - Vector3.up) * tubeR;   // under the beam, or against its side
                     hoverValid = dPart != null;
                     Ruled(hoverPt);
                     break;
@@ -737,7 +740,7 @@ namespace Offroad.Garage
             if (drawLook != null)
             {
                 Vector3 at = HoldMount == Mount.Rails ? new Vector3(0f, 0f, hoverPt.z) : hoverPt;
-                drawLook.transform.SetPositionAndRotation(ToWorld(at), onLift.transform.rotation * Quaternion.Euler(0f, HoldMount == Mount.OnBeam ? dTurns * 90f : 0f, 0f));
+                drawLook.transform.SetPositionAndRotation(ToWorld(at), onLift.transform.rotation * Quaternion.Euler(HoldMount == Mount.OnBeam ? BuildRules.TurnFor(StandUp(at), dTurns * 90f) : Vector3.zero));
                 foreach (var rr in drawLook.GetComponentsInChildren<Renderer>()) { var all = rr.sharedMaterials; System.Array.Fill(all, mat); rr.sharedMaterials = all; rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
             }
         }
@@ -825,6 +828,12 @@ namespace Offroad.Garage
         bool stressView;
         /// <summary>Quarter turns for a part that bolts to a beam (F).</summary>
         int dTurns;
+        /// <summary>How the part in hand stands on its beam: 0 upright on top, 1 hung underneath, 2 on its side, facing out.</summary>
+        public int dStand;
+        float tubeR;
+        static readonly string[] StandNames = { "upright on top", "hung underneath", "on its side, facing out" };
+        /// <summary>The way the part in hand points (foot to top) when bolted at `at`.</summary>
+        Vector3 StandUp(Vector3 at) => dStand == 1 ? Vector3.down : dStand == 2 ? new Vector3(at.x < -0.01f ? -1f : 1f, 0f, 0f) : Vector3.up;
         /// <summary>Showing how hard each joint works (V).</summary>
         public bool StressView { get => stressView; set => stressView = value; }
         List<Joinery.Load> loads = new List<Joinery.Load>();
@@ -1077,7 +1086,8 @@ namespace Offroad.Garage
                 "M: mirror on/off    Tab: beam size\n" +
                 "Ctrl: no snapping    Right-click: take off\n" +
                 "R or Shift+drag an end: stretch a beam\n" +
-                "F: turn the part in hand    V: stress view\n" +
+                "F: turn the part    G: upright, under or on its side\n" +
+                "V: stress view\n" +
                 "Dots: orange tacked, blue bolted, white welded, red broken\n" +
                 "Ctrl+Z / Ctrl+Y: undo / redo";
             GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 240f), keys, rowSmall);

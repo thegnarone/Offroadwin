@@ -106,7 +106,7 @@ namespace Offroad.Salvage
             transform.position = pos;
             Part.Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             if (!Part.Remote) { Part.Body.isKinematic = false; Part.Body.linearVelocity = Vector3.up * 0.5f; }
-            Offroad.Audio.Sfx.At("thud", pos, 1f, 0.7f, 4f);
+            Offroad.Audio.Sfx.At(Offroad.Audio.SoundBank.Has("scrapdrop") ? "scrapdrop" : "thud", pos, 1f, Offroad.Audio.SoundBank.Has("scrapdrop") ? 1f : 0.7f, 4f);
             Offroad.Garage.JoinFx.Sparks(pos + Vector3.up * 0.2f, Vector3.up, 10);
             if (!fromNetwork)
             {

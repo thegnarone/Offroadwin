@@ -20,11 +20,16 @@ namespace Offroad.Audio
         {
             if (cache.TryGetValue(name, out var found)) return found;
             var list = new List<AudioClip>();
-            foreach (var c in Resources.LoadAll<AudioClip>("Sounds"))
+            // Licensed recordings first (kept on this PC only, not in the code repository), then the free ones.
+            foreach (var folder in new[] { "SoundsRec/Sfx", "Sounds" })
             {
-                if (c == null) continue;
-                string n = c.name.ToLowerInvariant();
-                if (n == name || (n.StartsWith(name + "_") && int.TryParse(n.Substring(name.Length + 1), out _))) list.Add(c);
+                foreach (var c in Resources.LoadAll<AudioClip>(folder))
+                {
+                    if (c == null) continue;
+                    string n = c.name.ToLowerInvariant();
+                    if (n == name || (n.StartsWith(name + "_") && int.TryParse(n.Substring(name.Length + 1), out _))) list.Add(c);
+                }
+                if (list.Count > 0) break;
             }
             if (list.Count == 0)
                 for (int v = 0; v < 4; v++) list.Add(Build(name, (uint)(v * 7919 + name.GetHashCode())));
@@ -32,6 +37,9 @@ namespace Offroad.Audio
             cache[name] = arr;
             return arr;
         }
+
+        /// <summary>True if there is a recording of this sound (otherwise <see cref="Get"/> would build one in code).</summary>
+        public static bool Has(string name) => Recorded(name);
 
         /// <summary>A random variant.</summary>
         public static AudioClip Pick(string name)
