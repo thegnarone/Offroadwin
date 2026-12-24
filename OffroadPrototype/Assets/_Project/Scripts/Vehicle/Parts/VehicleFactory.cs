@@ -411,6 +411,7 @@ namespace Offroad.Vehicle.Parts
             truck.bodyWidth = box.size.x;
             truck.bodyLength = box.size.z;
             truck.dragArea = 0.5f * box.size.x * Mathf.Max(1f, box.max.y - 0.3f);
+            if (!onDolly && bp.parts.Exists(p => p.IsTube)) FitSprings(root.transform, built, mass, com);
 
             if (assembly.parts.Exists(p => p.IsWood))
             {
@@ -458,6 +459,42 @@ namespace Offroad.Vehicle.Parts
             return truck;
         }
 
+        /// <summary>
+        /// A hand-built frame is often light at one end (an engine at the back, nothing at the front). Springs made for
+        /// a heavier load then hardly sag at that end, so the wheels there skip off the ground at every lean and the
+        /// buggy skitters and won't steer. Soften any corner that sags less than about half its travel under its share
+        /// of the weight, and its shocks with it, so every wheel stays on the ground. Only ever softer, never stiffer.
+        /// </summary>
+        static void FitSprings(Transform root, List<RaycastWheel> wheels, float mass, Vector3 com)
+        {
+            if (wheels.Count < 2 || mass <= 0f) return;
+            float zHi = float.MinValue, zLo = float.MaxValue;
+            foreach (var w in wheels) { float z = root.InverseTransformPoint(w.transform.position).z; zHi = Mathf.Max(zHi, z); zLo = Mathf.Min(zLo, z); }
+            float mid = (zHi + zLo) * 0.5f;
+            int nFront = 0, nRear = 0;
+            foreach (var w in wheels) if (zHi - zLo < 0.1f || root.InverseTransformPoint(w.transform.position).z >= mid) nFront++; else nRear++;
+            float frontShare = zHi - zLo < 0.1f || nRear == 0 ? 1f : Mathf.Clamp((com.z - zLo) / (zHi - zLo), 0.15f, 0.85f);
+            float weight = mass * -Physics.gravity.y;
+            foreach (var w in wheels)
+            {
+                bool front = zHi - zLo < 0.1f || nRear == 0 || root.InverseTransformPoint(w.transform.position).z >= mid;
+                float load = weight * (front ? frontShare / Mathf.Max(1, nFront) : (1f - frontShare) / Mathf.Max(1, nRear));
+                float want = load / (0.45f * Mathf.Max(w.travel, 0.02f));
+                if (w.springRate > want)
+                {
+                    float k = Mathf.Sqrt(want / w.springRate);
+                    w.springRate = want;
+                    w.bumpDamping *= k;
+                    w.reboundDamping *= k;
+                }
+                // Shocks no firmer than this corner's weight can work: past about critical damping a light corner can't
+                // push its wheel back down fast enough after each lean, and it hops (a factory truck sits near 0.5).
+                float critical = 2f * Mathf.Sqrt(w.springRate * load / -Physics.gravity.y);
+                w.bumpDamping = Mathf.Min(w.bumpDamping, 0.6f * critical);
+                w.reboundDamping = Mathf.Min(w.reboundDamping, 0.9f * critical);
+            }
+        }
+
         /// <summary>The axle as its springs make it: an axle with no springs sits low and stiff on its bump stops.</summary>
         static AxleStats WithSprings(AxleStats axle, float axleZ, List<(PartSpec spec, VehiclePart part)> springs)
         {
@@ -468,7 +505,7 @@ namespace Offroad.Vehicle.Parts
             if (s == null)
             {
                 // No springs: only the tyres and the frame give, but never so little that a wheel skips off every bump.
-                a.springRate *= 0.3f; a.travel = Mathf.Max(a.travel * 0.35f, 0.05f); a.mountY -= 0.05f;
+                a.springRate *= 0.3f; a.travel = Mathf.Max(a.travel * 0.35f, 0.08f); a.mountY -= 0.05f;   // the rod rocks in its mounts: enough give that a lean doesn't lift a wheel
                 return a;
             }
             a.springRate *= s.rateScale;
