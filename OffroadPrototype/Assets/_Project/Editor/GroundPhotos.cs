@@ -69,7 +69,7 @@ namespace Offroad.EditorTools
                 "Grass" => (9f, new Vector4(0.7f, 1.12f, 0.6f, 1f), 0.25f),
                 "Dirt" => (8f, new Vector4(1.02f, 0.98f, 0.90f, 1f), 0.2f),     // dry: pale and dusty
                 "Mud" => (4f, new Vector4(0.72f, 0.62f, 0.52f, 1f), 0.9f),      // wet: dark and glossy
-                "Gravel" => (2.6f, new Vector4(0.92f, 0.90f, 0.86f, 1f), 0.25f),
+                "Gravel" => (1.6f, new Vector4(0.92f, 0.90f, 0.86f, 1f), 0.25f),
                 "Sand" => (9f, new Vector4(1.12f, 1.1f, 0.84f, 1f), 0.2f),
                 "Snow" => (7f, new Vector4(1.15f, 1.17f, 1.2f, 1f), 0.5f),
                 _ => (4f, new Vector4(0.8f, 0.8f, 0.8f, 1f), 0.25f),

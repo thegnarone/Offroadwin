@@ -75,6 +75,22 @@ namespace Offroad.Dev
                 yield return null;
             }
             report.AppendLine($"[PerfProbe] managed heap {UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong() / (1024 * 1024)} MB, in use {UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() / (1024 * 1024)} MB");
+            {
+                long grids = 0; int n = 0, res = 0, alpha = 0, layers = 0;
+                foreach (var t in Offroad.Terrain.DeformableTerrain.All)
+                {
+                    var g = t != null ? t.Grid : null; if (g == null) continue;
+                    n++; res = g.Res; alpha = g.AlphaRes; layers = g.Layers;
+                    grids += (long)g.Height.Length * 12 + g.Alpha.Length + g.Soil.Length;
+                }
+                report.AppendLine($"[PerfProbe] ground grids: {n} tiles, heights {res}², paint {alpha}² x {layers} layers, {grids / (1024 * 1024)} MB of it");
+                long texMem = 0; int texN = 0;
+                foreach (var tx in Resources.FindObjectsOfTypeAll<Texture2D>()) { texMem += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(tx); texN++; }
+                long meshMem = 0; int meshN = 0;
+                foreach (var me in Resources.FindObjectsOfTypeAll<Mesh>()) { meshMem += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(me); meshN++; }
+                int mats = Resources.FindObjectsOfTypeAll<Material>().Length, gos = Resources.FindObjectsOfTypeAll<GameObject>().Length;
+                report.AppendLine($"[PerfProbe] {texN} textures {texMem / (1024 * 1024)} MB, {meshN} meshes {meshMem / (1024 * 1024)} MB, {mats} materials, {gos} game objects, total Unity memory {UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / (1024 * 1024)} MB");
+            }
             Debug.Log(report.ToString());
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.Exit(0);

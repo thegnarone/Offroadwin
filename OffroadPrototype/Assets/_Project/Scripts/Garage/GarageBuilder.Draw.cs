@@ -1126,7 +1126,12 @@ namespace Offroad.Garage
             var badge = new Rect(x0 + 10f, 16f, 92f, DTopBarH - 24f);
             GUI.Box(badge, done ? "READY" : BuildGuide.Name((BuildCategory)(step - 1)).ToUpperInvariant(), done ? tagGood : stepBadge);
             GUI.Label(new Rect(x0 + 114f, 12f, w - 130f, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? (bp.parts.Exists(p => p.IsTube) ? "so far it looks like " + BuildGuide.Called(BuildGuide.Purpose(bp)) : "starting from nothing") : onLift.displayName)}", head);
-            GUI.Label(new Rect(x0 + 114f, 30f, w - 130f, DTopBarH - 36f), next, stepText);
+            // Long steps get a smaller font rather than a cut-off second line.
+            var stepRect = new Rect(x0 + 114f, 30f, w - 130f, DTopBarH - 34f);
+            int full = stepText.fontSize;
+            while (stepText.fontSize > 12 && stepText.CalcHeight(new GUIContent(next), stepRect.width) > stepRect.height) stepText.fontSize--;
+            GUI.Label(stepRect, next, stepText);
+            stepText.fontSize = full;
             // A joint that will give in a hard landing: one plain line under the bar (the stress view shows which).
             if (!workshop && !stressView && Time.unscaledTime - weakAt > 0.5f) { weakAt = Time.unscaledTime; var wk = Joinery.Weakest(bp, Joinery.ViewKnock); weakLine = wk.HasValue && wk.Value.Ratio(Joinery.ViewKnock) > 1f ? (wk.Value.joint.kind == JointKind.Tack ? "A tacked joint will give in a hard landing: weld or bolt it (V shows which)" : "A joint will give in a hard landing: brace what hangs on it (V shows which)") : null; }
             if (!workshop && weakLine != null && !Notice.Visible) GUI.Box(new Rect(x0 + w * 0.5f - 300f, DTopBarH + 6f, 600f, 28f), weakLine, tagBad);
@@ -1173,22 +1178,66 @@ namespace Offroad.Garage
             if (Own(PartKind.Axle).Count() == 2 && axles[0].part != PartIds.MicroFrontAxle && steering) { GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 36f), "The steering axle is at the back: it'll steer like a forklift.", warn); y += 38f; }
 
             y += 8f;
-            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 22f), "HOW TO", head); y += 20f;
-            string keys =
-                "Left drag: lay a beam (or click, click, click to chain)\n" +
-                "Right drag: turn the view    Wheel: zoom\n" +
-                "Middle drag: slide the view\n" +
-                "1 top   2 side   3 free view\n" +
-                (view == DrawView.Side ? "Q / E: move the side grid across\n" : "Q / E: grid down / up a level\n") +
-                "M: mirror on/off    Tab: beam size\n" +
-                "Ctrl: no snapping    Right-click: take off\n" +
-                "R or Shift+drag an end: stretch a beam\n" +
-                "F: turn the part    G: upright, under or on its side\n" +
-                "On a part: X move it, F turn it, or click a new one on it to swap\n" +
-                "V: stress view\n" +
-                "Dots: orange tacked, blue bolted, white welded, red broken\n" +
-                "Ctrl+Z / Ctrl+Y: undo / redo";
-            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 262f), keys, rowSmall);
+            // Only the keys that do something right now: what's in hand first, then the view, then the rest.
+            bool part = PartTool, moving = Moving, overPart = hoverIndex >= 0 && hoverIndex < bp.parts.Count;
+            GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 22f), moving ? "MOVING A PART" : part ? "PART IN HAND" : dTool == DrawTool.Stretch ? "STRETCHING" : "BEAM IN HAND", head); y += 22f;
+            var rows = keyRowsBuf; rows.Clear();
+            if (moving) { rows.Add(("Click", "put it down here")); rows.Add(("Esc", "leave it where it was")); }
+            else if (part)
+            {
+                rows.Add(("Click", "bolt it on where it shows green"));
+                rows.Add(("Click a part", "swap it for this one"));
+                if (HoldMount == Mount.OnBeam) { rows.Add(("F", "turn it")); rows.Add(("G", $"how it sits: {StandNames[dStand]}")); }
+                rows.Add(("Esc", "back to beams"));
+            }
+            else if (dTool == DrawTool.Stretch) { rows.Add(("Drag an end", "make the beam longer or shorter")); rows.Add(("R / Esc", "back to laying beams")); }
+            else
+            {
+                rows.Add(("Drag", "lay a beam (or click, click to chain)"));
+                rows.Add(("Tab", "beam size"));
+                rows.Add(("M", mirror ? "mirror is on" : "mirror is off"));
+                rows.Add(("R", "stretch a beam"));
+                rows.Add(("Ctrl", "hold for no snapping"));
+            }
+            if (!moving && overPart)
+            {
+                rows.Add(("X", "move this part"));
+                if (!bp.parts[hoverIndex].IsTube) rows.Add(("F", "turn this part"));
+                rows.Add(("Right-click", "take it off"));
+            }
+            KeyRows("", rows, x, ref y);
+            rows.Clear();
+            rows.Add(("1  2  3", "top, side, free view"));
+            rows.Add(("Q / E", view == DrawView.Side ? "move the side grid across" : $"grid down / up (level {level})"));
+            rows.Add(("Right drag", "turn the view"));
+            rows.Add(("Middle drag", "slide the view"));
+            rows.Add(("Wheel", "zoom"));
+            KeyRows("VIEW", rows, x, ref y);
+            rows.Clear();
+            rows.Add(("V", stressView ? "stress view is on" : "stress view"));
+            rows.Add(("Ctrl+Z / Y", "undo / redo"));
+            KeyRows("ANY TIME", rows, x, ref y);
+            GUI.Label(new Rect(x + 12f, y + 2f, DInfoW - 20f, 34f), "Dots: orange tacked, blue bolted, white welded, red broken", rowSmall);
+        }
+
+        readonly List<(string key, string what)> keyRowsBuf = new List<(string key, string what)>();
+        GUIStyle keyChip;
+        /// <summary>A little heading, then one row per key: the key in a chip on the left, what it does beside it.</summary>
+        void KeyRows(string heading, List<(string key, string what)> rows, float x, ref float y)
+        {
+            if (keyChip == null)
+            {
+                keyChip = new GUIStyle(GUI.skin.box) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(4, 4, 1, 1) };
+                keyChip.normal.textColor = new Color(0.95f, 0.85f, 0.55f);
+            }
+            if (heading.Length > 0) { y += 6f; GUI.Label(new Rect(x + 12f, y, DInfoW - 20f, 18f), heading, dim); y += 18f; }
+            foreach (var (key, what) in rows)
+            {
+                float kw = Mathf.Clamp(keyChip.CalcSize(new GUIContent(key)).x + 4f, 26f, 92f);
+                GUI.Box(new Rect(x + 12f, y + 1f, kw, 18f), key, keyChip);
+                GUI.Label(new Rect(x + 18f + kw, y, DInfoW - 30f - kw, 20f), what, rowSmall);
+                y += 21f;
+            }
         }
 
         /// <summary>What the try-it button says: a trailer gets taken out, a machine set down to work, anything else test-driven.</summary>

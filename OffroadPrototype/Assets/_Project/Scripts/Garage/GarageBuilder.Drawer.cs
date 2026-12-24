@@ -96,6 +96,21 @@ namespace Offroad.Garage
         string Waits(DrawerTab t, List<BuildNeed> needs) => t.frame || t.kinds.Length == 0 ? null : BuildGuide.WaitsFor(bp, BuildGuide.Of(t.kinds[0]), needs);
 
         /// <summary>The parts in the bin for a tab, best first within each kind.</summary>
+        readonly Dictionary<DrawerTab, Texture> tabIcons = new Dictionary<DrawerTab, Texture>();
+        /// <summary>A picture of a typical part for each tab (a beam for the frame), in place of letters.</summary>
+        Texture TabIcon(DrawerTab t)
+        {
+            if (tabIcons.TryGetValue(t, out var tex) && tex != null) return tex;
+            if (t.frame) tex = PartIcons.Get(PartIds.Tube, TubeSizes.All[1]);
+            else if (t.kinds != null && t.kinds.Length > 0)
+            {
+                var spec = PartCatalog.All.Where(s => s.kind == t.kinds[0]).OrderBy(s => s.massKg).FirstOrDefault();
+                if (spec != null) tex = PartIcons.Get(spec.id);
+            }
+            if (tex != null) tabIcons[t] = tex;
+            return tex;
+        }
+
         static List<string> PartsOn(DrawerTab t) =>
             PartsBin.Ids().Where(i => { var s = PartCatalog.Get(i); return s != null && t.Holds(s.kind); })
                 .OrderBy(i => System.Array.IndexOf(t.kinds, PartCatalog.Get(i).kind)).ToList();
@@ -309,7 +324,9 @@ namespace Offroad.Garage
                 Box(new Rect(tr.x, tr.y + 8f, 4f, tr.height - 16f), new Color(t.colour.r, t.colour.g, t.colour.b, on ? 1f : 0.55f), 2f);
                 if (on) Edge(tr, t.colour, 2f, 7f);
                 float fade = st == TabState.Waiting && !on ? 0.5f : 1f;
-                Say(new Rect(tr.x, tr.y + 8f, tr.width, 28f), t.glyph, dGlyph, new Color(t.colour.r, t.colour.g, t.colour.b, fade));
+                var tabIcon = TabIcon(t);
+                if (tabIcon != null) { GUI.color = new Color(1f, 1f, 1f, fade); GUI.DrawTexture(new Rect(tr.center.x - 17f, tr.y + 4f, 34f, 34f), tabIcon, ScaleMode.ScaleToFit); GUI.color = Color.white; }
+                else Say(new Rect(tr.x, tr.y + 8f, tr.width, 28f), t.glyph, dGlyph, new Color(t.colour.r, t.colour.g, t.colour.b, fade));
                 Say(new Rect(tr.x, tr.y + 38f, tr.width, 18f), t.name.ToUpperInvariant(), dTabName, new Color(DInk.r, DInk.g, DInk.b, 0.85f * fade));
                 // A mark in the corner: done, next (pulsing), or waiting on something else.
                 Rect dot = new Rect(tr.xMax - 15f, tr.y + 5f, 10f, 10f);
@@ -338,7 +355,7 @@ namespace Offroad.Garage
             Rect view = new Rect(cx - 2f, panelR.y + 86f, cw + 4f, rail.yMax - panelR.y - 86f);
             bool inView = view.Contains(mp);
             const float gap = 8f;
-            float tileW = (cw - gap - 10f) * 0.5f, tileH = 132f;
+            float tileW = (cw - gap - 10f) * 0.5f, tileH = 146f;
             var tiles = new List<(string key, string name, string line, Texture icon, int count, bool picked, System.Action pick, bool bad)>();
             if (tab.frame)
             {
@@ -389,7 +406,7 @@ namespace Offroad.Garage
                     Say(c, "x" + t.count, dCount, t.count > 0 ? DInk : DDim);
                 }
                 Say(new Rect(r.x + 6f, r.y + 74f, r.width - 12f, 34f), t.name, dTileName, new Color(DInk.r, DInk.g, DInk.b, a));
-                Say(new Rect(r.x + 6f, r.y + 106f, r.width - 12f, 26f), t.line, dTileLine, t.bad ? new Color(1f, 0.45f, 0.4f) : DDim);
+                Say(new Rect(r.x + 6f, r.y + 110f, r.width - 12f, 34f), t.line, dTileLine, t.bad ? new Color(1f, 0.45f, 0.4f) : DDim);
                 if (e.type == EventType.Repaint) drawerRects[t.key] = rS;
             }
             if (tiles.Count == 0)
