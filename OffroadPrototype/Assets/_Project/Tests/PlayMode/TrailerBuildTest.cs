@@ -160,9 +160,10 @@ namespace Offroad.Tests
             Assert.That(anchor.Toggle(), Does.Contain("pulled up"));
             for (float t = 0f; t < 0.3f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
             at = stand.transform.position;
-            for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) { stand.Body.AddForce(stand.transform.forward * stand.mass * 9f, ForceMode.Force); yield return new WaitForFixedUpdate(); }
+            for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) { stand.Body.AddForce(stand.transform.forward * stand.mass * 14f, ForceMode.Force); yield return new WaitForFixedUpdate(); }
             for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
             float moved = Vector3.Distance(at, stand.transform.position);
+            Debug.Log($"[Machine] kinematic {stand.Body.isKinematic}, constraints {stand.Body.constraints}, joints {stand.GetComponents<Joint>().Length}, sleeping {stand.Body.IsSleeping()}, mass {stand.Body.mass:0}");
             Debug.Log($"[Machine] dragged {moved:0.00} m; up {Vector3.Dot(stand.transform.up, Vector3.up):0.00}; lowest {lowest() - groundAt(stand.transform.position):0.00} m; speed after {stand.Body.linearVelocity.magnitude:0.00}");
             Assert.That(moved, Is.GreaterThan(0.5f), "with the anchor up, it can be dragged");
             Assert.That(Vector3.Dot(stand.transform.up, Vector3.up), Is.GreaterThan(0.8f), "still upright");

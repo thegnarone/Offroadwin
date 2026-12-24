@@ -62,7 +62,7 @@ namespace Offroad.Look
             main.maxParticles = MaxClods;
             main.gravityModifier = 1f;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 0.9f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
+            main.startSize3D = true;   // squashed lumps, not marbles
             var em = clods.emission; em.enabled = false;   // emitted by hand, per wheel
             var shape = clods.shape; shape.enabled = false;
             // Clods land and stop: a cheap ground plane test against the world, then they shrink away.
@@ -86,6 +86,8 @@ namespace Offroad.Look
             r.receiveShadows = true;
             clods.Play();
         }
+
+        static Vector3 Lumpy(float s) => new Vector3(s * Random.Range(0.8f, 1.3f), s * Random.Range(0.45f, 0.7f), s * Random.Range(0.7f, 1.1f));
 
         void Update()
         {
@@ -132,7 +134,7 @@ namespace Offroad.Look
                     {
                         position = from + Random.insideUnitSphere * 0.05f,
                         velocity = v,
-                        startSize = (wet ? Random.Range(0.03f, 0.07f) : Random.Range(0.012f, 0.025f)),
+                        startSize3D = Lumpy(wet ? Random.Range(0.03f, 0.07f) : Random.Range(0.012f, 0.025f)),
                         rotation3D = new Vector3(Random.Range(0f, 360f), Random.Range(0f, 360f), 0f),
                         startLifetime = Random.Range(0.5f, 0.9f),
                         applyShapeToPosition = false,

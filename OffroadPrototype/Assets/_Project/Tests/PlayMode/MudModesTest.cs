@@ -34,6 +34,39 @@ namespace Offroad.Tests
             input.Scripted = true;
         }
 
+        [UnityTest]
+        public IEnumerator SpinningInTheBogFlingsMud()
+        {
+            yield return Fresh();
+            var sling = Offroad.Look.MudSling.On(truck);
+            Fit(TyreCatalog.StockTread, TyreCatalog.StockSize, DriveMode.TwoHigh);
+            Place(new Vector3(395f, 0f, 240f), 180f);
+            yield return Wait(1.5f);
+            var ps = GameObject.Find($"Mud clods ({truck.name})");
+            yield return Wait(1f);
+            Assert.That(ps == null ? 0 : ps.GetComponent<ParticleSystem>().particleCount, Is.EqualTo(0), "nothing flung while parked");
+            input.ScriptThrottle = 1f;
+            int most = 0;
+            for (float t = 0f; t < 3f; t += 0.25f)
+            {
+                yield return Wait(0.25f);
+                ps = GameObject.Find($"Mud clods ({truck.name})");
+                if (ps != null) most = Mathf.Max(most, ps.GetComponent<ParticleSystem>().particleCount);
+            }
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                foreach (var b in cam.GetComponents<Behaviour>()) if (b is Offroad.Player.ChaseCamera) b.enabled = false;
+                Vector3 cp = truck.transform.TransformPoint(new Vector3(3.2f, 1.4f, -4.5f));
+                cam.transform.SetPositionAndRotation(cp, Quaternion.LookRotation(truck.transform.TransformPoint(new Vector3(0f, 0.4f, -1f)) - cp));
+                yield return ScrapBuildShot.Take(cam, "mud_sling");
+            }
+            input.ScriptThrottle = 0f;
+            Log("sling", $"most clods in the air at once: {most} | {Wheels()}");
+            input.Scripted = false;
+            Assert.That(most, Is.GreaterThan(5), "spinning tyres in the bog fling mud");
+        }
+
         [UnityTest, Timeout(1200000)]
         public IEnumerator DriveModesInTheBog()
         {
