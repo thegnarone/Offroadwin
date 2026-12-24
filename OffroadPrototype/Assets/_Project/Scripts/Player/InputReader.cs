@@ -19,7 +19,7 @@ namespace Offroad.Player
         InputAction move, jump, sprint, interact, fillMaterial;
         InputAction hitch, build, turn;
         InputAction nextTool;
-        readonly InputAction[] toolKeys = new InputAction[6];
+        readonly InputAction[] toolKeys = new InputAction[7];
         InputAction winch, reelIn, reelOut, zoomPad;
         InputAction lookPadX, lookPadY;
         InputAction menuUp, menuDown, menuLeft, menuRight, menuPick, menuPrevTab, menuNextTab;

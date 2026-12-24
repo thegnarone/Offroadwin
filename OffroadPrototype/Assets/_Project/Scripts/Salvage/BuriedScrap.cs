@@ -72,7 +72,9 @@ namespace Offroad.Salvage
             float pull = 0f, mine = 0f;
             foreach (var w in Winch.All)
             {
-                if (!w.Hooked || w.TargetAnchor == null || !w.TargetAnchor.transform.IsChildOf(transform)) continue;
+                if (!w.Hooked) continue;
+                bool onThis = (w.TargetAnchor != null && w.TargetAnchor.transform.IsChildOf(transform)) || (w.hand && w.transform.IsChildOf(transform));
+                if (!onThis) continue;
                 pull += w.Tension;
                 if (w.IsOwner()) mine += w.Tension;
             }

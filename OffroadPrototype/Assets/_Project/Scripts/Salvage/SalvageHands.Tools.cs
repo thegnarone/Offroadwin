@@ -93,6 +93,7 @@ namespace Offroad.Salvage
                 return true;
             }
             grabbed = false;
+            if (bar.Current == Tool.ComeAlong) return ComeAlongUpdate(me, input, bar, press);
             ShowFall(me, aimThing != null && aimThing.kind == WildKind.Tree && !aimThing.felled && Hotbar.Has(Tool.Axe) ? aimThing : null);
             if (!input.Primary) { sweep = 0f; torch = 0f; }
 
@@ -375,6 +376,7 @@ namespace Offroad.Salvage
             if (aimTool != null) return $"{Hotbar.NameOf(aimTool.tool)}\n{Use}  take it";
             var hb = Hotbar.Instance;
             if (hb == null) return null;
+            if (hb.Current == Tool.ComeAlong && Carrying == null) return ComeAlongText(out bar);
             if (hb.Current == Tool.Shovel && (aimGround || aimThing != null))
             {
                 string dug = aimThing != null ? $"{aimThing.Name}: {Wild.DugOut(aimThing) * 100f:0}% dug free, holds about {Wild.Hold(aimThing) / 1000f:0} kN" : $"Ground: {groundSoil}";

@@ -134,6 +134,7 @@ namespace Offroad.Net
         {
             DeformableTerrain.StampMade -= OnStampMade;
             TearDownWinchSync();
+            TearDownComeAlongSync();
             GarageBuilder.Rebuilt -= OnRebuilt;
             TrailerHitch.Changed -= OnHitchChanged;
             TearDownSalvageSync();
@@ -224,6 +225,7 @@ namespace Offroad.Net
             client.RegisterBroadcast<ResetGroundMsg>(ClientResetGround);
             client.RegisterBroadcast<PlayerLeftMsg>(ClientPlayerLeft);
             SetUpWinchSync(server, client);
+            SetUpComeAlongSync(server, client);
             SetUpBuildSync(server, client);
             client.OnAuthenticated += () => client.Broadcast(new HelloMsg { Version = 1 });
             client.OnClientConnectionState += ClientConnectionChanged;
@@ -342,6 +344,7 @@ namespace Offroad.Net
             for (int i = 0; i < serverDrivers.Length; i++)
                 if (serverDrivers[i] == conn.ClientId) { serverDrivers[i] = -1; changed = true; }
             if (changed) net.ServerManager.Broadcast(new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
+            ForgetComeAlong(conn.ClientId);
             net.ServerManager.Broadcast(new PlayerLeftMsg { Id = conn.ClientId });
         }
 
@@ -359,6 +362,7 @@ namespace Offroad.Net
             }
             net.ServerManager.Broadcast(conn, new DriversMsg { DriverOf = (int[])serverDrivers.Clone() });
             SendWinchesTo(conn);
+            SendComeAlongsTo(conn);
             SendBuildsTo(conn);
             SendSalvageTo(conn);
             Debug.Log($"[Coop] player {conn.ClientId} joined{(own ? " (host)" : $", sent {count} ground changes")}");
@@ -499,6 +503,7 @@ namespace Offroad.Net
 
         void ClientPlayerLeft(PlayerLeftMsg msg, Channel channel)
         {
+            Offroad.Salvage.ComeAlong.Remove(msg.Id, false);
             if (others.TryGetValue(msg.Id, out var p))
             {
                 if (p != null) Destroy(p.gameObject);

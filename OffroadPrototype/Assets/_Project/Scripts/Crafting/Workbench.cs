@@ -114,6 +114,7 @@ namespace Offroad.Crafting
             ForTool(Tool.Shovel, "Dig, and sack gravel and sand", (MatKind.Steel, 4f), (MatKind.Logs, 3f)),
             ForTool(Tool.Axe, "Fell trees, cut logs", (MatKind.Steel, 3f), (MatKind.Logs, 3f)),
             ForTool(Tool.Pickaxe, "Split boulders into stone", (MatKind.Steel, 6f), (MatKind.Logs, 4f)),
+            ForTool(Tool.ComeAlong, "A hand winch: hook a stump, crank, and pull out what's stuck", (MatKind.Steel, 6f)),
             ForTool(Tool.Torch, "Cut scrap up where it lies", (MatKind.Steel, 10f), (MatKind.Copper, 6f), (MatKind.Rubber, 3f)),
             new Recipe { id = "hand.ratchet", icon = "hand.ratchet", name = "Ratchet", line = "Bolts come off twice as fast", cost = Cost((MatKind.Steel, 8f), (MatKind.Rubber, 1f)), have = () => Has(HandTool.Ratchet), make = () => { ratchet = true; Notice.Show("Ratchet made: bolts come off twice as fast"); } },
             new Recipe { id = "hand.impact", icon = "hand.impact", name = "Impact gun", line = "Five times as fast. Very loud", cost = Cost((MatKind.Steel, 10f), (MatKind.Aluminium, 4f), (MatKind.Copper, 5f)), seconds = 4f, have = () => Has(HandTool.ImpactGun), make = () => { impact = true; Notice.Show("Impact gun made: five times as fast as the wrench"); } },

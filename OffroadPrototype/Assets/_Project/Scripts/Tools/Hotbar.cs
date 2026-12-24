@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Offroad.Tools
 {
-    public enum Tool : byte { Hands, Wrench, Shovel, Axe, Pickaxe, Torch }
+    public enum Tool : byte { Hands, Wrench, Shovel, Axe, Pickaxe, Torch, ComeAlong }
 
     /// <summary>
     /// Six slots along the bottom of the screen while you're on foot, tools only: what you dig up, cut down and
@@ -18,16 +18,16 @@ namespace Offroad.Tools
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Hotbar : MonoBehaviour
     {
-        public const int Count = 6;
+        public const int Count = 7;
         public static Hotbar Instance { get; private set; }
-        static readonly bool[] owned = { true, false, false, false, false, false };
+        static readonly bool[] owned = { true, false, false, false, false, false, false };
 
         public Tool Current { get; private set; }
         /// <summary>Working with it right now (it swings).</summary>
         public bool Working;
         float shownAt = -10f;
 
-        public static string NameOf(Tool t) => t == Tool.Torch ? "Cutting torch" : t.ToString();
+        public static string NameOf(Tool t) => t == Tool.Torch ? "Cutting torch" : t == Tool.ComeAlong ? "Come-along" : t.ToString();
         public static bool Has(Tool t) => owned[(int)t];
 
         /// <summary>You have this tool now.</summary>

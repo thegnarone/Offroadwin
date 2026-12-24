@@ -82,6 +82,18 @@ namespace Offroad.Tools
                         m.Box(V(0f, 0.592f, 0.12f), V(0.038f, 0.045f, 0.17f), steel, V(8f, 0f, 0f));
                         m.Box(V(0f, 0.572f, 0.24f), V(0.022f, 0.026f, 0.1f), edge, V(14f, 0f, 0f));
                         break;
+                    case Tool.ComeAlong:
+                        // A ratchet body with a spool of yellow strap, a long lever, and a hook at each end.
+                        m.Box(V(0f, 0.12f, 0f), V(0.09f, 0.16f, 0.06f), steel);
+                        m.Cyl(V(0f, 0.12f, 0f), 0.055f, 0.08f, brass, V(0f, 0f, 90f));
+                        m.Cyl(V(0f, 0.12f, 0f), 0.06f, 0.05f, red, V(0f, 0f, 90f));
+                        m.Bar(V(0f, 0.12f, 0f), V(0f, 0.5f, 0.06f), 0.016f, steel);
+                        m.Cyl(V(0f, 0.5f, 0.06f), 0.022f, 0.1f, black);
+                        m.Bar(V(0f, 0.04f, 0f), V(0f, -0.08f, 0f), 0.012f, edge);
+                        m.Box(V(0f, -0.11f, 0.02f), V(0.012f, 0.05f, 0.05f), edge);
+                        m.Bar(V(0f, 0.2f, 0f), V(0f, 0.32f, -0.02f), 0.012f, edge);
+                        m.Box(V(0f, 0.35f, -0.04f), V(0.012f, 0.05f, 0.05f), edge);
+                        break;
                     default:
                         m.Cyl(V(0f, 0f, 0f), 0.034f, 0.2f, brass);
                         m.Cyl(V(-0.012f, 0.2f, 0f), 0.013f, 0.24f, brass);

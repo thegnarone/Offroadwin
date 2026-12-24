@@ -66,6 +66,9 @@ namespace Offroad.Vehicle
         [Tooltip("The shortest the rope gets (stops the truck just short of what it is hooked to).")]
         public float minLength = 2.5f;
 
+        /// <summary>A come-along (hand winch) riding on the thing it pulls, not a truck's: trucks don't hook onto it.</summary>
+        [System.NonSerialized] public bool hand;
+
         public Rigidbody Body { get; private set; }
         public bool Hooked => targetTransform != null;
         /// <summary>The truck the rope is hooked to, if it is a truck.</summary>
@@ -106,7 +109,7 @@ namespace Offroad.Vehicle
         bool haveLast;
         float sendTimer, sentLength;
         LineRenderer rope;
-        static Material ropeMaterial;
+        static Material ropeMaterial, strapMaterial;
         PickupTruck truck;
 
         public Vector3 HookWorld => transform.TransformPoint(hookPoint);
@@ -114,13 +117,14 @@ namespace Offroad.Vehicle
 
         void Awake()
         {
-            Body = GetComponent<Rigidbody>();
+            Body = GetComponentInParent<Rigidbody>();
             truck = GetComponent<PickupTruck>();
             IsOwner ??= () => Body != null && !Body.isKinematic;
         }
 
         void OnEnable() { if (!all.Contains(this)) all.Add(this); }
         void OnDisable() { all.Remove(this); if (rope != null) rope.enabled = false; }
+        void OnDestroy() { if (hand && rope != null) Destroy(rope.gameObject); }
 
         // ------------------------------------------------------------------ hooking
 
@@ -135,7 +139,7 @@ namespace Offroad.Vehicle
             Transform pick = null; Vector3 local = default; Winch pickWinch = null; WinchAnchor pickAnchor = null;
             foreach (var w in all)
             {
-                if (w == this) continue;
+                if (w == this || w.hand) continue;
                 foreach (var p in new[] { w.rearTiePoint, w.hookPoint })
                 {
                     Vector3 b = w.transform.TransformPoint(p);
@@ -308,11 +312,12 @@ namespace Offroad.Vehicle
         void MakeRope()
         {
             var go = new GameObject("Winch rope");
-            go.transform.SetParent(transform, false);
+            // A come-along's strap lives on its own, so it never counts as part of what it pulls (its size, its look).
+            if (!hand) go.transform.SetParent(transform, false);
             rope = go.AddComponent<LineRenderer>();
             rope.positionCount = RopePoints;
             rope.useWorldSpace = true;
-            rope.widthMultiplier = 0.035f;
+            rope.widthMultiplier = hand ? 0.05f : 0.035f;
             rope.numCapVertices = 2;
             rope.generateLightingData = true;
             rope.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
@@ -325,6 +330,11 @@ namespace Offroad.Vehicle
                     ropeMaterial.SetColor("_BaseColor", new Color(0.1f, 0.1f, 0.1f));
                     ropeMaterial.SetFloat("_Smoothness", 0.2f);
                 }
+            }
+            if (hand)
+            {
+                if (strapMaterial == null && ropeMaterial != null) { strapMaterial = new Material(ropeMaterial) { name = "Come-along strap" }; strapMaterial.SetColor("_BaseColor", new Color(0.85f, 0.62f, 0.1f)); }
+                if (strapMaterial != null) { rope.sharedMaterial = strapMaterial; return; }
             }
             if (ropeMaterial != null) rope.sharedMaterial = ropeMaterial;
         }

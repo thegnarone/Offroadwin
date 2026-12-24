@@ -193,7 +193,7 @@ namespace Offroad.Salvage
         bool MyWinchPulls()
         {
             foreach (var w in Winch.All)
-                if (w.Hooked && w.TargetAnchor != null && w.Tension > 50f && w.IsOwner() && w.TargetAnchor.transform.IsChildOf(transform)) return true;
+                if (w.Hooked && w.Tension > 50f && w.IsOwner() && ((w.TargetAnchor != null && w.TargetAnchor.transform.IsChildOf(transform)) || (w.hand && w.transform.IsChildOf(transform)))) return true;
             return false;
         }
 
