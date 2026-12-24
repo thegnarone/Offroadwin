@@ -269,6 +269,7 @@ namespace Offroad.Vehicle
             if (input.LockerPressed) rearLocker = !rearLocker;
             // In the garage bay (or on a test drive) the controller's Back button opens the garage instead.
             if (input.ResetPressed && !(input.UsingPad && Offroad.Garage.GarageBuilder.WantsBackButton(this))) Recover();
+            WatchForBeached(input);
         }
 
         /// <summary>
@@ -544,15 +545,82 @@ namespace Offroad.Vehicle
             SetDown(new Vector3(ground.x, y, ground.z), Quaternion.Euler(0f, yaw, 0f));
         }
 
-        /// <summary>Test helper until the winch exists: put the truck back on its wheels where it is.</summary>
+        /// <summary>
+        /// Backspace: put the truck back on its wheels. Where it is if that spot is clear; if it's beached on junk (a car
+        /// door, a hood) it goes down beside the junk instead, a little back or to one side, so it doesn't land on it again
+        /// or squash it. Only the truck moves, so it's the same for everyone in co-op.
+        /// </summary>
         public void Recover()
         {
             Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            fwd.Normalize();
+            Quaternion rot = Quaternion.LookRotation(fwd, Vector3.up);
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Vector3 pos = transform.position;
             pos.y = Mathf.Max(pos.y, Terrain.DeformableTerrain.HeightAt(pos, pos.y));
-            SetDown(pos, Quaternion.LookRotation(fwd.normalized, Vector3.up));
+            Vector3 half = FootprintHalf();
+            float step = half.z * 2f + 0.4f, side = half.x * 2f + 0.4f;
+            foreach (var off in new[] { Vector3.zero, -fwd * step, right * side, -right * side, fwd * step, -fwd * step * 2f })
+            {
+                Vector3 at = pos + off;
+                if (!LooseUnder(at, rot, half)) { pos = at; break; }
+            }
+            SetDown(pos, rot);
+            beachedFor = 0f;
         }
+
+        /// <summary>Half the truck's size flat on the ground (x across, z along), from where its wheels and body reach.</summary>
+        Vector3 FootprintHalf()
+        {
+            float hx = 0.5f, hz = 0.8f;
+            Quaternion inv = Quaternion.Inverse(transform.rotation);
+            foreach (var c in GetComponentsInChildren<Collider>())
+            {
+                if (c.isTrigger || !c.enabled) continue;
+                Vector3 l = inv * (c.bounds.center - transform.position);
+                hx = Mathf.Max(hx, Mathf.Abs(l.x) + 0.2f); hz = Mathf.Max(hz, Mathf.Abs(l.z) + 0.3f);
+            }
+            if (wheels != null) foreach (var w in wheels) if (w != null)
+            {
+                Vector3 l = inv * (w.transform.position - transform.position);
+                hx = Mathf.Max(hx, Mathf.Abs(l.x) + w.width * 0.5f); hz = Mathf.Max(hz, Mathf.Abs(l.z) + w.radius);
+            }
+            return new Vector3(Mathf.Min(hx, 3f), 0.8f, Mathf.Min(hz, 5f));
+        }
+
+        static readonly Collider[] looseHits = new Collider[32];
+        /// <summary>Is anything loose (junk, a dropped part, another truck) lying where the truck would sit at `at`?</summary>
+        bool LooseUnder(Vector3 at, Quaternion rot, Vector3 half)
+        {
+            float ground = GroundBelow(at, at.y - 2f);
+            Vector3 centre = new Vector3(at.x, ground + 0.12f + half.y, at.z);
+            int n = Physics.OverlapBoxNonAlloc(centre, half, looseHits, rot, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = looseHits[i];
+                if (c.attachedRigidbody == rb || c.transform.IsChildOf(transform)) continue;
+                if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) return true;
+            }
+            return false;
+        }
+
+        float beachedFor;
+        /// <summary>The driver tries to go but no tyre touches anything: tell them how to get it back on its wheels.</summary>
+        void WatchForBeached(InputReader input)
+        {
+            bool anyDown = false;
+            if (wheels != null) foreach (var w in wheels) if (w != null && w.Grounded) { anyDown = true; break; }
+            bool trying = Mathf.Abs(input.Throttle) > 0.1f || Mathf.Abs(input.Brake) > 0.1f;
+            if (anyDown || wheels == null || wheels.Length == 0 || Skids || rb.linearVelocity.sqrMagnitude > 1f) { beachedFor = 0f; return; }
+            if (!trying) return;
+            float was = beachedFor;
+            beachedFor += Time.deltaTime;
+            if (was < BeachedHintAfter && beachedFor >= BeachedHintAfter)
+                Offroad.UI.Notice.Show(input.UsingPad ? "Beached, no wheel on the ground! Press View to put it back on its wheels" : "Beached, no wheel on the ground! Backspace puts it back on its wheels");
+        }
+        /// <summary>Seconds stuck with every wheel in the air, pedal down, before the hint comes up.</summary>
+        public const float BeachedHintAfter = 2.5f;
 
 
         // ---- Settling: a truck put somewhere (reset, teleport, garage) lands on its springs, not dropped onto them ----

@@ -174,7 +174,7 @@ namespace Offroad.Tests
                 yield return Fixed(0.5f);
                 Assert.That(VehicleSwitcher.Instance.Current, Is.EqualTo(stand), "E gets you in");
                 var path = new[] { new Vector3(809f, 0f, 537f), new Vector3(808.5f, 0f, 529f), new Vector3(808f, 0f, 520f), new Vector3(808f, 0f, 506f), new Vector3(808f, 0f, 485f) };
-                int wp = 0; float driving = 0f, topKmh = 0f;
+                int wp = 0; float driving = 0f, topKmh = 0f; bool recovered = false;
                 while (wp < path.Length && driving < 90f)
                 {
                     Vector3 to = path[wp] - stand.transform.position; to.y = 0f;
@@ -184,6 +184,7 @@ namespace Offroad.Tests
                     input.ScriptThrottle = stand.SpeedKmh < (wp < 3 ? 7f : 14f) ? 0.7f : 0f;   // easy through the garage door, as a person would
                     topKmh = Mathf.Max(topKmh, stand.SpeedKmh);
                     driving += Time.fixedDeltaTime;
+                    if (Notice.Text != null && Notice.Text.StartsWith("Beached") && !recovered) { recovered = true; report.Add($"beached at {stand.transform.position} after {driving:0} s; read the hint and pressed Backspace"); Debug.Log($"[Scratch] {report[report.Count - 1]}"); stand.Recover(); }
                     if (Mathf.Repeat(driving, 3f) < Time.fixedDeltaTime) Debug.Log($"[Scratch] driving {driving:0}s: at {stand.transform.position}, heading {stand.transform.eulerAngles.y:0}, to wp {wp} angle {ang:0}, steer {input.ScriptSteer:0.00}, {stand.SpeedKmh:0} km/h, in {VehicleSwitcher.Instance.Current?.name}");
                     yield return new WaitForFixedUpdate();
                 }
