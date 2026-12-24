@@ -31,6 +31,11 @@ namespace Offroad.Vehicle
         public bool isTrailer;
         /// <summary>Set by its hitch while a truck tows it: brakes off.</summary>
         [System.NonSerialized] public bool towed;
+        /// <summary>
+        /// No wheels of its own (a finished machine): it rests on its frame like a sled. Nothing holds it but the ground,
+        /// its anchor or a rope, so a winch can drag it anywhere. Set by the factory from the blueprint, so every PC agrees.
+        /// </summary>
+        [System.NonSerialized] public bool Skids;
         /// <summary>Set by its hitch: how hard the towing truck is braking (0-1). Trailer brakes follow it.</summary>
         [System.NonSerialized] public float towBrake;
         /// <summary>How hard this truck is braking right now, 0-1 (a trailer behind it brakes with it).</summary>
@@ -299,6 +304,7 @@ namespace Offroad.Vehicle
             }
             if (Remote) return;
             if (Locked) { SpeedKmh = 0f; return; }
+            if (Skids) { SpeedKmh = rb.linearVelocity.magnitude * 3.6f; return; }   // a sled: the ground and its frame do the rest
             float dt = Time.fixedDeltaTime;
             CatchRunaway(dt);
             var input = hasDriver ? InputReader.Instance : null;
@@ -595,6 +601,7 @@ namespace Offroad.Vehicle
         /// <summary>The body height at (x, z) where every tyre touches and the springs carry the truck's weight.</summary>
         public float RestHeight(Vector3 pos, Quaternion rot, float fallback)
         {
+            if (Skids) return SkidHeight(pos, rot, fallback);
             if (wheels == null || wheels.Length == 0) return fallback;
             Quaternion inv = Quaternion.Inverse(transform.rotation);
             float perWheel = rb.mass * -Physics.gravity.y / wheels.Length;
@@ -610,6 +617,28 @@ namespace Offroad.Vehicle
                 if (y > best) best = y;
             }
             return best == float.NegativeInfinity ? fallback : best + 0.01f;
+        }
+
+        /// <summary>On its frame: the body height where its lowest point sits on the ground under it.</summary>
+        float SkidHeight(Vector3 pos, Quaternion rot, float fallback)
+        {
+            Quaternion inv = Quaternion.Inverse(transform.rotation);
+            float best = float.NegativeInfinity;
+            foreach (var c in GetComponentsInChildren<Collider>())
+            {
+                if (c.isTrigger || !c.enabled) continue;
+                Bounds b = c.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                    if (corner.y > b.min.y + 0.001f) continue;   // only the bottom corners can touch
+                    Vector3 local = rot * (inv * (corner - transform.position));
+                    float ground = GroundBelow(pos + local, fallback - 2f);
+                    float y = ground - local.y;
+                    if (y > best) best = y;
+                }
+            }
+            return best == float.NegativeInfinity ? fallback : best + 0.02f;
         }
 
         static readonly RaycastHit[] groundHits = new RaycastHit[16];

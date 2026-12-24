@@ -153,11 +153,12 @@ namespace Offroad.UI
             string key = Device == ControlsPanel.Device.Keyboard ? "E" : Device == ControlsPanel.Device.Xbox ? "B" : "A";
             string text = sw.Riding != null ? $"Riding along in the {sw.Riding.displayName}      {key}  get out"
                 : sw.InReach == null || sw.InReach.Locked || Offroad.Salvage.SalvageHands.HoldingSomething ? (VehicleSwitcher.ScratchStart ? "On foot" : "On foot      walk up to a truck to get in")
+                : sw.InReach.Skids && sw.InReach.TryGetComponent(out EarthAnchor spike) ? $"On foot      {key}  get in: {sw.InReach.displayName}      {(Device == ControlsPanel.Device.Keyboard ? "X" : "D-pad right")}  {(spike.Planted ? "pull up" : "plant")} its anchor"
                 : !sw.InReach.isTrailer ? (VehicleSwitcher.CanRide(sw.InReach) ? $"On foot      {key}  ride along: {sw.InReach.displayName}" : $"On foot      {key}  get in: {sw.InReach.displayName}")
                 : sw.InReach.TryGetComponent(out EarthAnchor anchor) ? $"On foot      {key}  {(anchor.Planted ? "pull up" : "plant")} the anchor on {sw.InReach.displayName}"
                 : $"On foot      {sw.InReach.displayName}: tow it with a truck (X at the tongue)";
             if (tool != null && tool.Active) text += $"\nTOOL: dig (left) / fill with {tool.FillName} (right, G to switch), size {tool.radius:0.0} m (scroll)";
-            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : 470, tool != null && tool.Active ? 56 : 34), text, box);
+            GUI.Box(new Rect(12, 12, tool != null && tool.Active ? 600 : Mathf.Max(470f, box.CalcSize(new GUIContent(text)).x), tool != null && tool.Active ? 56 : 34), text, box);
             if (!ShowHelp) ControlsPanel.DrawHint(Device);
             else ControlsPanel.Draw(ControlsPanel.Mode.OnFoot, Device, false, tool != null && tool.Active);
         }

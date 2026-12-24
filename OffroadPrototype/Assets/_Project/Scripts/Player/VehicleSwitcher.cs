@@ -122,6 +122,7 @@ namespace Offroad.Player
             {
                 if (!OnFoot) ToggleHitch(Current);
                 else if (InReach != null && InReach.isTrailer) Offroad.UI.Notice.Show($"Get in a truck and back its tow hook up to the {InReach.displayName} tongue, then press X");
+                else if (InReach != null && InReach.Skids && InReach.TryGetComponent(out EarthAnchor spike)) Offroad.UI.Notice.Show(spike.Toggle() + (spike.Planted ? "" : ": hook a truck's winch to it to drag it"));
             }
             if (!input.InteractPressed) return;
             if (OnFoot && OnFootInteract != null && OnFootInteract()) return;   // salvage: pick up / put down
@@ -211,7 +212,8 @@ namespace Offroad.Player
         {
             if (Current != null) Current.hasDriver = false;
             Riding = null;
-            if (v != null && Offroad.Garage.GarageBuilder.IsDrawn(v) && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly vasm) && vasm.Peek != null && Offroad.Vehicle.Parts.VehicleFactory.RunsOnDolly(vasm.Peek))
+            if (v != null && v.Skids) Offroad.UI.Notice.Show("A machine: it works where it sits. R hooks its winch; to move it, pull its anchor up (X on foot) and drag it with a truck's winch");
+            else if (v != null && Offroad.Garage.GarageBuilder.IsDrawn(v) && v.TryGetComponent(out Offroad.Vehicle.Parts.VehicleAssembly vasm) && vasm.Peek != null && Offroad.Vehicle.Parts.VehicleFactory.RunsOnDolly(vasm.Peek))
             {
                 var stuck = Offroad.Building.BuildGuide.Next(vasm.Peek);
                 Offroad.UI.Notice.Show(stuck != null ? "It won't drive yet. " + stuck.how : "It won't drive yet: it needs its own axles with a wheel on each end");

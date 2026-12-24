@@ -150,6 +150,25 @@ namespace Offroad.Tests
             for (float t = 0f; t < 1f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
             Debug.Log($"[Machine] {stand.mass:0} kg, moved {Vector3.Distance(at, stand.transform.position):0.00} m under a shove; name {stand.displayName}");
             Assert.That(Vector3.Distance(at, stand.transform.position), Is.LessThan(0.2f), "the anchor holds it");
+            Assert.That(stand.Skids && !stand.Locked, Is.True, "a finished machine sits on its frame, not frozen on the stand");
+            Assert.That(stand.GetComponent<Offroad.Vehicle.Parts.Jig>(), Is.Null, "no jig under it");
+            float groundAt(Vector3 p) => Offroad.Terrain.DeformableTerrain.HeightAt(p, p.y);
+            float lowest() { float lo = float.MaxValue; foreach (var c in stand.GetComponentsInChildren<Collider>()) if (!c.isTrigger) lo = Mathf.Min(lo, c.bounds.min.y); return lo; }
+            Debug.Log($"[Machine] resting: lowest point {lowest() - groundAt(stand.transform.position):0.00} m above the ground");
+            Assert.That(lowest() - groundAt(stand.transform.position), Is.InRange(-0.08f, 0.08f), "it rests on the ground on its frame");
+            // Pull its anchor up and drag it: it slides along on its frame.
+            Assert.That(anchor.Toggle(), Does.Contain("pulled up"));
+            for (float t = 0f; t < 0.3f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+            at = stand.transform.position;
+            for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) { stand.Body.AddForce(stand.transform.forward * stand.mass * 9f, ForceMode.Force); yield return new WaitForFixedUpdate(); }
+            for (float t = 0f; t < 1.5f; t += Time.fixedDeltaTime) yield return new WaitForFixedUpdate();
+            float moved = Vector3.Distance(at, stand.transform.position);
+            Debug.Log($"[Machine] dragged {moved:0.00} m; up {Vector3.Dot(stand.transform.up, Vector3.up):0.00}; lowest {lowest() - groundAt(stand.transform.position):0.00} m; speed after {stand.Body.linearVelocity.magnitude:0.00}");
+            Assert.That(moved, Is.GreaterThan(0.5f), "with the anchor up, it can be dragged");
+            Assert.That(Vector3.Dot(stand.transform.up, Vector3.up), Is.GreaterThan(0.8f), "still upright");
+            Assert.That(lowest() - groundAt(stand.transform.position), Is.GreaterThan(-0.12f), "never sinks into the ground");
+            Assert.That(stand.Body.linearVelocity.magnitude, Is.LessThan(0.3f), "friction stops it when you stop pulling");
+            at = stand.transform.position;
             var cam = Camera.main;
             var chase = cam.GetComponent<ChaseCamera>();
             if (chase != null) chase.enabled = false;

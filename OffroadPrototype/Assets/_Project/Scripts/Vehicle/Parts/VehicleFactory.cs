@@ -210,6 +210,10 @@ namespace Offroad.Vehicle.Parts
         /// <summary>Still sitting on the dolly: its own axles and wheels are only along for the ride.</summary>
         public static bool RunsOnDolly(Blueprint bp) => HasDolly(bp) && !OwnGearComplete(bp);
 
+        /// <summary>A finished machine: nothing left to add and no wheels of its own, so it sits on its frame (see PickupTruck.Skids).</summary>
+        public static bool OnSkids(Blueprint bp) => HasDolly(bp) && bp.parts.Exists(p => p.IsTube)
+            && Offroad.Building.BuildGuide.Purpose(bp) == Offroad.Building.BuildPurpose.Machine && Offroad.Building.BuildGuide.Next(bp) == null;
+
         /// <summary>Whether a blueprint makes something that can stand on its wheels.</summary>
         public static bool CanBuild(Blueprint bp, out string why) => GearOf(bp, RunsOnDolly(bp), out why);
 
@@ -231,6 +235,7 @@ namespace Offroad.Vehicle.Parts
             Transform anchorSpike = null;
             uint rng = Hash((uint)seed ^ Hash(bp.name));
             bool hasDolly = HasDolly(bp), onDolly = RunsOnDolly(bp);
+            bool skids = onDolly && OnSkids(bp);
 
             for (int i = 0; i < bp.parts.Count; i++)
             {
@@ -276,6 +281,8 @@ namespace Offroad.Vehicle.Parts
                 }
                 var build = new PartBuild { root = root.transform, part = go.transform, spec = spec, placement = pl, condition = condition, Paint = paint, bodyMaterial = bodyMaterial };
                 spec.build?.Invoke(build);
+                // On skids the hidden stand isn't under it any more: it rests on its own frame.
+                if (skids && PartIds.IsDolly(pl.part)) foreach (var c in go.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
                 // An axle fitted to its frame is drawn at its own width (its look is made at the catalogue width).
                 if (spec.kind == PartKind.Axle && pl.size > 0f && spec.axle != null && spec.axle.track > 0f) go.transform.localScale = new Vector3(pl.size / spec.axle.track, 1f, 1f);
                 Looks.Weathering.Apply(go, condition);
@@ -435,9 +442,11 @@ namespace Offroad.Vehicle.Parts
             else if (hitch != null) Object.DestroyImmediate(hitch);
             if (anchorSpike != null) root.AddComponent<EarthAnchor>().spike = anchorSpike;
 
-            truck.Locked = onDolly;
+            // A finished machine (a winch or tool, no wheels of its own) comes off the jig and rests on its frame.
+            truck.Skids = skids;
+            truck.Locked = onDolly && !truck.Skids;
             // On the jig, you can see what holds it up: stands under the corners of its frame. Off it, they go.
-            if (onDolly && bp.parts.Exists(p => p.IsTube)) Jig.Under(root, bp); else Jig.Remove(root);
+            if (onDolly && !truck.Skids && bp.parts.Exists(p => p.IsTube)) Jig.Under(root, bp); else Jig.Remove(root);
             // A drawn frame: tell the rig where each axle really clamps, so springs and straps hang from those beams.
             if (bp.parts.Exists(p => p.IsTube))
                 foreach (var ax in bp.parts)
