@@ -146,8 +146,8 @@ namespace Offroad.Garage
             {
                 Vector3 p = sw.player.transform.position;
                 if (SandboxTown.LiftBay.Contains(new Vector2(p.x, p.z))) sw.player.Teleport(SandboxTown.Home(663f, SandboxTown.Ground + 0.1f, 512.5f), 0f);
-                walkerHidden = sw.player.gameObject.activeSelf;
-                sw.player.gameObject.SetActive(false);
+                // Opened again while already open: it is still hidden from the first time, so keep that (or it never comes back).
+                if (sw.player.gameObject.activeSelf) { walkerHidden = true; sw.player.gameObject.SetActive(false); }
             }
             else if (walkerHidden) { sw.player.gameObject.SetActive(true); walkerHidden = false; }
         }

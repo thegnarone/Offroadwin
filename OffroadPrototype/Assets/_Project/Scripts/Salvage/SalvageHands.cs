@@ -258,6 +258,14 @@ namespace Offroad.Salvage
                 Offroad.Crafting.Workbench.Open();
                 return true;
             }
+            // Something lying beyond the vehicle you're standing at (a can you put down on its far side): E gets you in, not that.
+            var at = VehicleSwitcher.Instance != null ? VehicleSwitcher.Instance.InReach : null;
+            if (at != null && !at.isTrailer)
+            {
+                Vector3 body = Me.transform.position + Vector3.up;
+                float toCar = Vector3.Distance(body, VehicleSwitcher.VehicleBounds(at).ClosestPoint(body));
+                if (Vector3.Distance(body, aimPart.AimPoint) > toCar + 0.4f) return false;
+            }
             var buried = aimPart.GetComponent<BuriedScrap>();
             if (buried != null && buried.DugOut) { buried.Free(LocalPlayer()); return true; }
             if (buried != null && buried.Stuck) { Notice.Show($"It's stuck in the ground: needs about {buried.Breakout / 1000f:0.0} kN of pull. Hook a winch to it, or dig round it (T)"); return true; }
