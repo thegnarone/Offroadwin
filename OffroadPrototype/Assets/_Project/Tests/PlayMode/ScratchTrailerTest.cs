@@ -167,6 +167,10 @@ namespace Offroad.Tests
                 Assert.That(still, Is.EqualTo(loads.Count), "the scrap stays in the bed");
                 Assert.That(Vector3.Angle(trailer.transform.up, Vector3.up), Is.LessThan(30f));
 
+                FirstSteps.Saved = (int)FirstSteps.Step.Done;
+                yield return new WaitForSeconds(0.6f);
+                Debug.Log($"[ScratchTrailer] next up before the sale: {FirstSteps.Instance.Title}: {FirstSteps.Instance.How}");
+                Assert.That(FirstSteps.Instance.Title, Is.EqualTo("Sell some scrap"));
                 // At the dealer: the trailer on his scale, and what's in the bed is bought.
                 hitch.Detach();
                 buggy.hasDriver = false;
@@ -181,6 +185,9 @@ namespace Offroad.Tests
                 Debug.Log($"[ScratchTrailer] at the dealer: {loads.Count(l => l == null)} of {loads.Count} sold for {Wallet.Text(Wallet.Cash - before)}; trailer still there {trailer != null}");
                 Assert.That(loads.All(l => l == null), Is.True, "the dealer buys what's in the bed of a trailer on his scale");
                 Assert.That(trailer != null, Is.True, "but not the trailer itself");
+                yield return new WaitForSeconds(0.6f);
+                Debug.Log($"[ScratchTrailer] next up after the sale: {FirstSteps.Instance.Title}: {FirstSteps.Instance.How}");
+                Assert.That(FirstSteps.Instance.Title, Is.EqualTo("Fix up the old grinder"), "the card moves on to the first garage job");
             }
             finally
             {

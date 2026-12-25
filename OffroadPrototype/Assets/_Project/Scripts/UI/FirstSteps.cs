@@ -51,9 +51,51 @@ namespace Offroad.UI
         float next;
         void Update()
         {
-            if (Now == Step.Done || Time.time < next) return;
+            if (Time.time < next) return;
             next = Time.time + 0.4f;
-            Look();
+            if (Now == Step.Done) NextUp(); else Look();
+        }
+
+        // ------------------------------------------------------------------ after the first drive
+        // A short list of what's worth doing next, first unfinished one shown. Each line is worked out from how things
+        // are, so nothing needs saving. To change the order or add one, edit this table.
+        public bool AllDone { get; private set; }
+        static bool hadTrailer;
+        static readonly (string title, System.Func<bool> done, System.Func<string> how, System.Func<Vector3?> where, string mark)[] Goals =
+        {
+            ("Sell some scrap", () => Wallet.Earned,
+                () => "The dealer in town buys junk and bundles left on his scale. Load your machine up and park it on the scale",
+                () => ScrapDealer.ScaleCentre + Vector3.up, "Scrap dealer"),
+            ("Fix up the old grinder", () => YardJobs.Has(YardJobs.Job.Grinder), () => JobHow(YardJobs.Job.Grinder), () => JobAt(YardJobs.Job.Grinder), "Grinder"),
+            ("Build a trailer", () => hadTrailer |= LiveBuild.Builds.Exists(t => t != null && t.isTrailer),
+                () => "Haul more each trip. On the empty stand: a frame, two axles, four wheels, a tow tongue and a plank bed. No seat or engine. Back up to its tongue and press X",
+                () => null, null),
+            ("Mend the garage roof", () => YardJobs.Has(YardJobs.Job.Roof), () => JobHow(YardJobs.Job.Roof), () => JobAt(YardJobs.Job.Roof), "Roof job"),
+            ("Put up a second bay", () => YardJobs.Has(YardJobs.Job.SecondBay), () => JobHow(YardJobs.Job.SecondBay), () => JobAt(YardJobs.Job.SecondBay), "Second bay"),
+            ("Put up a chain hoist", () => YardJobs.Has(YardJobs.Job.Hoist), () => JobHow(YardJobs.Job.Hoist), () => JobAt(YardJobs.Job.Hoist), "Hoist"),
+        };
+
+        static YardJobs.Plan PlanOf(YardJobs.Job j) => System.Array.Find(YardJobs.Plans, p => p.job == j);
+        static Vector3? JobAt(YardJobs.Job j) { var p = PlanOf(j); return p == null ? (Vector3?)null : p.board != Vector3.zero ? p.board + Vector3.up * 1.2f : p.at; }
+        static string JobHow(YardJobs.Job j)
+        {
+            var p = PlanOf(j);
+            if (p == null) return "";
+            string cost = string.Join(", ", System.Array.ConvertAll(p.cost, c => $"{c.kg:0} kg {MaterialStock.Name(c.mat).ToLowerInvariant()} (you have {MaterialStock.Kg(c.mat):0})"));
+            bool shortOf = System.Array.Exists(p.cost, c => MaterialStock.Kg(c.mat) < c.kg - 0.05f);
+            return $"{char.ToUpperInvariant(p.gives[0])}{p.gives.Substring(1)}. Needs {cost}." + (shortOf ? " Grind scrap for steel, saw logs for timber." : "") + $" Hold {Hold} at its board";
+        }
+
+        void NextUp()
+        {
+            foreach (var g in Goals)
+            {
+                if (g.done()) continue;
+                AllDone = false;
+                Say(g.title, g.how(), g.where(), g.mark);
+                return;
+            }
+            AllDone = true; Title = ""; Where = null;
         }
 
         static string Use => InputReader.Button("E", "B", "A");
@@ -195,7 +237,9 @@ namespace Offroad.UI
         GUIStyle head, body, tag;
         void OnGUI()
         {
-            if (Now == Step.Done || Title == "" || Event.current.type != EventType.Repaint) return;
+            if (Title == "" || Event.current.type != EventType.Repaint) return;
+            // After the first drive it's only a suggestion: kept out of the way while you drive.
+            if (Now == Step.Done && VehicleSwitcher.Instance != null && !VehicleSwitcher.Instance.OnFoot) { Marker(); return; }
             if (GarageBuilder.Open || Offroad.Crafting.Workbench.IsOpen || VehicleSwitcher.Busy || Offroad.Saving.SaveGame.Asking) return;
             Ui.Begin();
             if (head == null)
@@ -209,7 +253,7 @@ namespace Offroad.UI
             float tall = body.CalcHeight(new GUIContent(How), w - 28f), x = Ui.W - w - 14f, y = 40f;
             Fill(new Rect(x, y, w, tall + 48f), new Color(0.05f, 0.05f, 0.05f, 0.72f));
             Fill(new Rect(x, y, 4f, tall + 48f), new Color(1f, 0.7f, 0.15f));
-            GUI.Label(new Rect(x + 16f, y + 7f, w - 28f, 26f), Title, head);
+            GUI.Label(new Rect(x + 16f, y + 7f, w - 28f, 26f), Now == Step.Done ? "Next up: " + Title : Title, head);
             GUI.Label(new Rect(x + 16f, y + 35f, w - 28f, tall + 4f), How, body);
             Marker();
         }
