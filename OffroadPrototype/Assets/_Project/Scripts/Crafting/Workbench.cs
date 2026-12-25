@@ -101,8 +101,8 @@ namespace Offroad.Crafting
         /// <summary>Everything a first machine needs, rough and cheap: worse than the real parts, but you can have them on day one.</summary>
         public static List<Recipe> MakeshiftRecipes => makeshift ??= new List<Recipe>
         {
-            ForBin(PartIds.RodFrontAxle, "Rod axle, steering", "Goes at the front. No springs", 1f, (MatKind.Steel, 8f)),
-            ForBin(PartIds.RodRearAxle, "Rod axle, chain drive", "Goes at the back. The engine turns it", 1f, (MatKind.Steel, 10f)),
+            ForBin(PartIds.RodFrontAxle, "Steering rod axle", "Goes at the front. No springs", 1f, (MatKind.Steel, 8f)),
+            ForBin(PartIds.RodRearAxle, "Chain-drive rod axle", "Goes at the back. The engine turns it", 1f, (MatKind.Steel, 10f)),
             ForBin(PartIds.Fork, "Steering fork", "One wheel that steers: the front of a trike", 1f, (MatKind.Steel, 5f)),
             WoodWheels(),
             ForBin(PartIds.PlankSeat, "Plank seat", "A board to sit on", 1f, (MatKind.Timber, 4f)),

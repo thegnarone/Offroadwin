@@ -513,7 +513,7 @@ namespace Offroad.Vehicle.Parts
             // ---- Makeshift parts: what you can knock up at the bench on day one ----
             Add(new PartSpec
             {
-                id = PartIds.RodFrontAxle, name = "Rod axle, steering", kind = PartKind.Axle, blurb = "Makeshift. Steers, no springs: every bump comes through.",
+                id = PartIds.RodFrontAxle, name = "Steering rod axle", kind = PartKind.Axle, blurb = "Makeshift. Steers, no springs: every bump comes through.",
                 job = "A steel rod with two stub hubs that swing to steer. No springs, weak brakes.",
                 massKg = 18f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.1f, 0.15f),
                 axle = new AxleStats
@@ -526,7 +526,7 @@ namespace Offroad.Vehicle.Parts
             });
             Add(new PartSpec
             {
-                id = PartIds.RodRearAxle, name = "Rod axle, chain drive", kind = PartKind.Axle, blurb = "Makeshift. The engine drives it by chain. No springs.",
+                id = PartIds.RodRearAxle, name = "Chain-drive rod axle", kind = PartKind.Axle, blurb = "Makeshift. The engine drives it by chain. No springs.",
                 job = "A steel rod turned by a chain from the engine. No springs, a handbrake that just about holds.",
                 massKg = 22f, massCenter = new Vector3(0f, 0.28f, 0f), massSize = new Vector3(1.2f, 0.12f, 0.2f),
                 axle = new AxleStats
