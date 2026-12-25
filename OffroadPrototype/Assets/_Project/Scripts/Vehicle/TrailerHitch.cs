@@ -133,6 +133,29 @@ namespace Offroad.Vehicle
             joint.angularYLimit = new SoftJointLimit { limit = 80f };
             joint.angularZLimit = new SoftJointLimit { limit = 25f };
             joint.enableCollision = false;
+            // Axles far apart (a wagon): its own wheels carry the front, so the drawbar hinges up and down on a real one.
+            // Locked solid, a coupler a little higher or lower than the hook made the trailer's front axle lever the
+            // tow vehicle's back wheels off the ground (a light buggy couldn't pull at all: its driven wheels just spun).
+            if (TwoAxles())
+            {
+                joint.yMotion = ConfigurableJointMotion.Limited;
+                joint.linearLimit = new SoftJointLimit { limit = DrawbarPlay };
+                joint.angularXMotion = ConfigurableJointMotion.Free;
+            }
+        }
+
+        /// <summary>How far a wagon's drawbar end can ride up or down on the hook, m.</summary>
+        public const float DrawbarPlay = 0.35f;
+
+        bool TwoAxles()
+        {
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (var w in GetComponentsInChildren<RaycastWheel>())
+            {
+                float z = transform.InverseTransformPoint(w.transform.position).z;
+                lo = Mathf.Min(lo, z); hi = Mathf.Max(hi, z);
+            }
+            return hi - lo > 1.2f;   // a close tandem pair still rides on the hook like a single axle
         }
     }
 

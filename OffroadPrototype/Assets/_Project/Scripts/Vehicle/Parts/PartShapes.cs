@@ -215,6 +215,7 @@ namespace Offroad.Vehicle.Parts
         {
             LookKit.Attach(b, "bed:planks", PartDrawings.PlankBed);
             for (int s = -1; s <= 1; s += 2) b.Solid("Side", new Vector3(s * 0.555f, 0.17f, 0f), new Vector3(0.03f, 0.14f, 1.26f));
+            for (int s = -1; s <= 1; s += 2) b.Solid("End", new Vector3(0f, 0.17f, s * 0.625f), new Vector3(1.1f, 0.14f, 0.03f));   // the boards at the front and back hold a load too
             b.Solid("Bed", new Vector3(0f, 0.05f, 0f), new Vector3(1.12f, 0.1f, 1.25f));
         }
 
