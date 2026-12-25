@@ -316,10 +316,15 @@ namespace Offroad.Salvage
         {
             var lp = Carrying; var t = buildOn;
             waiting = true;
+            // The part in your hands is right where the bolted-on copy appears. Left solid, the two overlap for a moment
+            // and the physics shoves the whole machine aside (it was up to 20 cm per part). So it goes ghost while it's fitted.
+            var held = lp != null ? lp.GetComponentsInChildren<Collider>() : new Collider[0];
+            var wasOn = new bool[held.Length];
+            for (int i = 0; i < held.Length; i++) { wasOn[i] = held[i].enabled; held[i].enabled = false; }
             LiveBuild.Ask(t, new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(lp.partId, buildAt, lp.condition) { turn = BuildRules.TurnFor(buildUp, buildYaw) }, help = LiftingHelp(me) }, (ok, why, _) =>
             {
                 waiting = false;
-                if (!ok) { Notice.Show(why); return; }
+                if (!ok) { for (int i = 0; i < held.Length; i++) if (held[i] != null) held[i].enabled = wasOn[i]; Notice.Show(why); return; }
                 string name = lp != null && lp.Spec != null ? lp.Spec.name : "It";
                 if (lp != null)
                 {
