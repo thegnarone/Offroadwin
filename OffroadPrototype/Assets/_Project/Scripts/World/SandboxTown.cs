@@ -300,6 +300,34 @@ namespace Offroad.World
             var stain = Stain();
             foreach (var (sx, sz, s) in new[] { (659f, 512f, 1.6f), (662.5f, 509f, 1.1f), (668f, 513f, 1.3f), (671f, 486f, 0.9f), (667.5f, 483.5f, 1.2f), (674.6f, 488.2f, 0.8f), (724f, 509f, 1.0f) })
                 Line(g, new Vector3(sx, G + 0.002f, sz), s, s * 0.7f, stain);
+            // Old asphalt: darker patches where it's been mended, and thin tar-sealed cracks, so the pavement isn't one flat sheet.
+            var patch = PatchMat();
+            var rnd = new System.Random(4242);
+            float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+            for (int i = 0; i < 26; i++)
+            {
+                bool alongMain = i % 2 == 0;
+                float x = alongMain ? R(cx - 58f, cx + 58f) : cx + R(-sh + 0.8f, sh - 0.8f);
+                float z = alongMain ? cz + R(-sh + 0.8f, sh - 0.8f) : R(cz - 58f, cz + 58f);
+                if (Mathf.Abs(x - cx) < sh + 2f && Mathf.Abs(z - cz) < sh + 2f) continue;
+                var q = new GameObject("Mend").transform; q.SetParent(g, false);
+                Line(q, new Vector3(x, G + 0.004f, z), R(0.8f, 2.6f), R(0.6f, 1.8f), patch);
+                q.GetChild(0).rotation = Quaternion.Euler(90f, R(-20f, 20f) + (alongMain ? 0f : 90f), 0f);
+            }
+            for (int i = 0; i < 40; i++)
+            {
+                float x = R(cx - 60f, cx + 60f), z = R(cz - 60f, cz + 60f);
+                if (Mathf.Abs(z - cz) > sh && Mathf.Abs(x - cx) > sh && !(x > 646f && x < 694f && z > 503f && z < 516f) && !(x > 660f && x < 690f && z > 478f && z < 496f)) continue;   // roads and forecourts only
+                float a = R(0f, 180f), len = R(1.2f, 3.5f);
+                for (int s = 0; s < 3; s++)
+                {
+                    var c = new GameObject("Crack").transform; c.SetParent(g, false);
+                    Line(c, new Vector3(x, G + 0.005f, z), 0.05f, len / 3f, stain);
+                    c.GetChild(0).rotation = Quaternion.Euler(90f, a, 0f);
+                    Vector3 step = Quaternion.Euler(0f, a, 0f) * Vector3.up * 0f + Quaternion.Euler(0f, a, 0f) * Vector3.forward * (len / 3f);
+                    x += step.x; z += step.z; a += R(-35f, 35f);
+                }
+            }
             Bin(g, new Vector3(cx + sh + 2.2f, G, cz - sh - 2.4f));
             Bin(g, new Vector3(cx - sh - 2.2f, G, cz + sh + 2.4f));
         }
@@ -337,8 +365,11 @@ namespace Offroad.World
             foreach (float s in new[] { -0.7f, 0.7f }) Part(t, "Frame", new Vector3(s, 0.37f, 0f), new Vector3(0.06f, 0.74f, 1.5f), wood, false);
         }
 
+        static Material patchMat;
+        static Material PatchMat() => patchMat != null ? patchMat : patchMat = Surfaces.Worn("Asphalt patch", new Color(0.17f, 0.17f, 0.175f, 1f), 0.15f, 0f, Surfaces.Bump.Grime, 0.35f);
+
         static Material stainMat;
-        static Material Stain() => stainMat != null ? stainMat : stainMat = Surfaces.Worn("Oil stain", new Color(0.05f, 0.05f, 0.055f, 1f), 0.75f, 0f, Surfaces.Bump.Grime, 0.2f);
+        static Material Stain() => stainMat != null ? stainMat : stainMat = Surfaces.Worn("Oil stain", new Color(0.12f, 0.115f, 0.11f, 1f), 0.6f, 0f, Surfaces.Bump.Grime, 0.2f);
 
         static readonly Material[] flowerMats = new Material[3];
         static Material FlowerMat(int i)

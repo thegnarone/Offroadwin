@@ -24,7 +24,7 @@ namespace Offroad.World
         // ------------------------------------------------------------ what things are made of
 
         static Material[] rusty, shingle;
-        static Material galv, fresh, beam, oldWood, newWood, paint, peeled, trim, glass, pane, dark, concrete, plaster, brick, mesh;
+        static Material galv, fresh, beam, oldWood, newWood, paint, peeled, trim, glass, pane, dark, oil, concrete, plaster, brick, mesh;
         static Material W(string n, float r, float g, float b, float smooth, float metal, float bump, Surfaces.Bump kind = Surfaces.Bump.Grime) => Surfaces.Worn("Yard " + n, new Color(r, g, b), smooth, metal, kind, bump);
 
         static void Make()
@@ -46,6 +46,7 @@ namespace Offroad.World
             glass = W("glass", 0.09f, 0.12f, 0.13f, 0.88f, 0f, 0.12f);
             pane = W("window from inside", 0.62f, 0.7f, 0.74f, 0.5f, 0f, 0.1f);
             dark = W("dark", 0.06f, 0.055f, 0.05f, 0.1f, 0f, 0.6f);
+            oil = W("oil stain", 0.21f, 0.2f, 0.18f, 0.6f, 0f, 0.2f);
             concrete = W("concrete", 0.43f, 0.41f, 0.37f, 0.14f, 0f, 1f);
             plaster = W("plaster", 0.66f, 0.6f, 0.48f, 0.12f, 0f, 0.5f);
             brick = Surfaces.Worn("Yard brick", new Color(0.6f, 0.36f, 0.28f), 0.1f, 0f, Surfaces.Bump.Brick, 1.3f, 1.6f, brickColours: true);
@@ -61,6 +62,8 @@ namespace Offroad.World
         public static Material Trim { get { Make(); return trim; } }
         public static Material Glass { get { Make(); return glass; } }
         public static Material Dark { get { Make(); return dark; } }
+        /// <summary>An old oil stain on concrete: darker than the slab and a little shiny, not a black hole.</summary>
+        public static Material Oil { get { Make(); return oil; } }
         public static Material Concrete { get { Make(); return concrete; } }
         public static Material Plaster { get { Make(); return plaster; } }
         public static Material Brick { get { Make(); return brick; } }

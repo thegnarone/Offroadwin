@@ -156,7 +156,7 @@ namespace Offroad.World
             Material beam = YardKit.Beam, old = YardKit.OldWood;
             k.Block(GX0 - 0.2f, GX1 + 0.2f, GZ0 - 0.7f, GZ1 + 0.2f, -0.12f, 0.02f, YardKit.Concrete);
             foreach (var (x, z, r) in new[] { (807.6f, 538.4f, 0.9f), (808.5f, 541.2f, 0.6f), (813.5f, 537.5f, 0.7f), (815f, 543.4f, 0.45f), (805f, 535.5f, 0.5f) })
-                for (int i = 0; i < 3; i++) m.Cyl(V(x + k.R(-0.4f, 0.4f) * r, 0.0215f + i * 0.0007f, z + k.R(-0.4f, 0.4f) * r), r * k.R(0.7f, 1.5f), 0.002f, YardKit.Dark);
+                for (int i = 0; i < 3; i++) m.Cyl(V(x + k.R(-0.4f, 0.4f) * r, 0.0215f + i * 0.0007f, z + k.R(-0.4f, 0.4f) * r), r * k.R(0.7f, 1.5f), 0.002f, YardKit.Oil);
             for (int i = 0; i < 6; i++)   // cracks
             {
                 Vector3 p = V(k.R(803f, 816f), 0.0216f, k.R(534f, 545f));
