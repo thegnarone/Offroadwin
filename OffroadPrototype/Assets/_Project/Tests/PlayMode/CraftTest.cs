@@ -82,6 +82,21 @@ namespace Offroad.Tests
                 Assert.That(Hotbar.Has(Tool.Axe) && Hotbar.Has(Tool.Shovel) && Hotbar.Has(Tool.Pickaxe) && Hotbar.Has(Tool.Torch), Is.True);
                 Assert.That(Workbench.BestTool, Is.EqualTo(HandTool.ImpactGun));
 
+                // ---- a click makes the card clicked, there and then, and nothing else ----
+                {
+                    var rod = Workbench.MakeshiftRecipes.First(r => r.id == PartIds.RodFrontAxle);
+                    var seat = Workbench.MakeshiftRecipes.First(r => r.id == PartIds.PlankSeat);
+                    int rods = PartsBin.Count(PartIds.RodFrontAxle), seats = PartsBin.Count(PartIds.PlankSeat), tanks = PartsBin.Count(PartIds.TankSmall);
+                    Workbench.Instance.Begin(rod);
+                    Assert.That(PartsBin.Count(PartIds.RodFrontAxle), Is.EqualTo(rods + 1), "made on the click, no waiting");
+                    Workbench.Instance.Begin(seat);
+                    Assert.That(PartsBin.Count(PartIds.PlankSeat), Is.EqualTo(seats + 1), "a second click while the first is still ringing makes the second card at once");
+                    yield return Fixed(3f);
+                    Assert.That(PartsBin.Count(PartIds.RodFrontAxle), Is.EqualTo(rods + 1), "nothing extra turns up later");
+                    Assert.That(PartsBin.Count(PartIds.PlankSeat), Is.EqualTo(seats + 1));
+                    Assert.That(PartsBin.Count(PartIds.TankSmall), Is.EqualTo(tanks), "nothing unclicked gets made");
+                }
+
                 // ---- the cart ----
                 float steel = MaterialStock.Kg(MatKind.Steel);
                 var recipe = Workbench.FieldRecipes.First(r => r.id == Crafted.Cart);

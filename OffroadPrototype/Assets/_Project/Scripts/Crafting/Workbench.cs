@@ -208,22 +208,27 @@ namespace Offroad.Crafting
         public void Close()
         {
             if (!open) return;
-            open = false; making = null; queue.Clear();
+            open = false; making = null;
             if (!GarageBuilder.Open) VehicleSwitcher.Busy = false;
             if (chase != null) chase.PanelOpen = false;
             var sw = VehicleSwitcher.Instance;
             if (sw != null && sw.player != null) sw.player.enabled = true;
         }
 
-        /// <summary>Start making it (if you can).</summary>
+        /// <summary>
+        /// Clicked: it's made there and then (a quick flourish of hammering after, for show). Nothing waits in line,
+        /// so what you get is always the card you clicked, the moment you click it. Can't make it: it says why.
+        /// </summary>
         public void Begin(Recipe r)
         {
-            if (r.have != null && r.have()) return;
+            if (r.have != null && r.have()) { Notice.Show($"You already have one: {r.name}"); return; }
             string no = Short(r);
-            if (no != null) { Offroad.Audio.Sfx.At("clunk", Vice, 0.3f, 1.3f); return; }
-            // Busy: it goes in line and gets made next, so no click is ever lost.
-            if (making != null) { if (queue.Count < 9 && (r.have == null || !queue.Contains(r))) queue.Add(r); return; }
+            if (no != null) { Offroad.Audio.Sfx.At("clunk", Vice, 0.3f, 1.3f); Notice.Show($"{r.name}: short of {no}"); return; }
+            if (!Make(r)) return;
             making = r; madeTime = 0f; knock = 0f; knocks = 0;
+            Offroad.Audio.Sfx.At("pickup", Vice, 0.8f, 1f, 4f);
+            JoinFx.Sparks(Vice + Vector3.up * 0.1f, Vector3.up, 18);
+            Debug.Log($"[Workbench] made {r.id}");
         }
 
         void Update()
@@ -245,26 +250,19 @@ namespace Offroad.Crafting
                 if (input.MenuPickPressed) Begin(cols[col][row]);
             }
             if (making == null) return;
-            // Hammering away: knocks and sparks at the vice until it's done.
+            // A few knocks at the vice after each one is made, for show.
             madeTime += dt; knock -= dt;
-            if (knock <= 0f)
+            if (knock <= 0f && madeTime < Flourish - 0.2f)
             {
-                knock = ++knocks % 4 == 0 ? 0.55f : 0.27f;
-                Offroad.Audio.Sfx.At("clink", Vice, 0.7f, UnityEngine.Random.Range(0.72f, 0.9f), 3f);
-                JoinFx.Sparks(Vice + Vector3.up * 0.1f, Vector3.up, 5);
+                knock = 0.22f; knocks++;
+                Offroad.Audio.Sfx.At("clink", Vice, 0.6f, UnityEngine.Random.Range(0.72f, 0.9f), 3f);
+                JoinFx.Sparks(Vice + Vector3.up * 0.1f, Vector3.up, 4);
             }
-            if (madeTime < making.seconds) return;
-            var r = making; making = null;
-            if (!Make(r)) { NextInLine(); return; }
-            Offroad.Audio.Sfx.At("pickup", Vice, 0.8f, 1f, 4f);
-            JoinFx.Sparks(Vice + Vector3.up * 0.1f, Vector3.up, 18);
-            NextInLine();
+            if (madeTime >= Flourish) making = null;
         }
 
-        /// <summary>Clicked while the bench was busy: made one after another.</summary>
-        readonly List<Recipe> queue = new List<Recipe>();
-        public int Queued => queue.Count;
-        void NextInLine() { while (queue.Count > 0 && making == null) { var q = queue[0]; queue.RemoveAt(0); Begin(q); } }
+        /// <summary>Seconds a card shows "Made!" after its click.</summary>
+        const float Flourish = 0.9f;
 
         // ------------------------------------------------------------ the look of the bench
 
@@ -420,7 +418,6 @@ namespace Offroad.Crafting
             bool have = c.have != null && c.have(), busy = making == c;
             string no = have ? null : Short(c);
             bool can = !have && no == null, hot = r.Contains(Event.current.mousePosition) && can;
-            int inLine = queue.Count(x => x == c);
             Fill(r, hot ? CardHot : Card);
             Fill(new Rect(r.x, r.y, 4f, r.height), have ? Dim : can ? Good : new Color(1f, 1f, 1f, 0.12f));
             var pic = PartIcons.Get(c.icon);
@@ -428,16 +425,8 @@ namespace Offroad.Crafting
             float tx = r.x + 100f, tw = r.width - 108f;
             Text(new Rect(tx, r.y + 6f, tw, 24f), c.name, name, have ? Dim : Ink);
             if (!Wanted(c)) Text(new Rect(tx, r.y + 29f, tw, 20f), c.line, line, Dim);
-            if (busy)
-            {
-                var bar = new Rect(tx, r.y + 64f, tw - 8f, 14f);
-                Fill(bar, new Color(0f, 0f, 0f, 0.5f));
-                Fill(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(madeTime / c.seconds), bar.height), Amber);
-                if (inLine > 0) Text(new Rect(r.xMax - 100f, r.y + 6f, 92f, 22f), $"+{inLine} next", go, Amber);
-                Frame(r, Amber, 2f);
-                return false;
-            }
-            if (have) { Text(new Rect(tx, r.y + 58f, tw, 24f), "✓ You have one", line, Good); return false; }
+            if (busy) { Frame(r, Good, 3f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), "Made!", go, Good); }
+            if (have) { Text(new Rect(tx, r.y + 58f, tw, 24f), "✓ You have one", line, Good); return !busy && Pressed(r); }
             // What it takes: green when you have enough, red with how much you have when you don't.
             float px = tx, want = -6f, squeeze = 14f;
             string Tag(MatKind m, float kg, bool ok) => ok ? $"{MaterialStock.Name(m)} {kg:0}" : $"{MaterialStock.Name(m)} {MaterialStock.Kg(m):0}/{kg:0}";
@@ -456,12 +445,12 @@ namespace Offroad.Crafting
                 Text(box, s, chip, ok ? Good : Bad);
                 px += ww + 6f;
             }
-            if (inLine > 0) Text(new Rect(r.xMax - 100f, r.y + 30f, 92f, 20f), $"+{inLine} in line", go, Amber);
             bool wanted = Wanted(c);
             if (wanted) { Fill(new Rect(r.x, r.y, 4f, r.height), Amber); Text(new Rect(tx, r.y + 29f, tw, 20f), "Your build needs one", line, Amber); }
-            if (hot || (chosen && can)) { Frame(r, Amber, 2f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), making != null ? "Make next" : "Make it", go, Amber); }
+            if (!busy && (hot || (chosen && can))) { Frame(r, Amber, 2f); Text(new Rect(r.xMax - 92f, r.y + 6f, 84f, 22f), "Make it", go, Amber); }
             else if (chosen) Frame(r, Dim, 2f);
-            return can && Pressed(r);
+            // A press on a card you can't make still lands: it says what's missing instead of doing nothing.
+            return !have && Pressed(r);
         }
     }
 }

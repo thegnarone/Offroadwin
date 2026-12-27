@@ -145,7 +145,10 @@ namespace Offroad.Building
 
         // ------------------------------------------------------------------ the fixtures
 
-        int onShelf;
+        /// <summary>The part the shelf is showing, kept by name so it stays put when the order changes under it.</summary>
+        string shelfPick;
+        string ShelfPick(List<string> ids) { if (shelfPick == null || !ids.Contains(shelfPick)) shelfPick = ids[0]; return shelfPick; }
+        void NextOnShelf() { var ids = ShelfIds(); if (ids.Count == 0) return; shelfPick = ids[(ids.IndexOf(ShelfPick(ids)) + 1) % ids.Count]; }
         float spark;
 
         static string Use => InputReader.Button("E", "B", "A");
@@ -164,7 +167,7 @@ namespace Offroad.Building
             YardSpots.All.Add(new YardSpot
             {
                 at = Shelf, reach = 2.6f, text = ShelfText, press = TakeFromShelf,
-                turn = () => onShelf++,
+                turn = NextOnShelf,
             });
             YardSpots.All.Add(new YardSpot
             {
@@ -224,7 +227,7 @@ namespace Offroad.Building
         {
             var ids = ShelfIds();
             if (ids.Count == 0) return "Parts shelf: empty\nCarry a good part here to keep it";
-            int i = Mathf.Abs(onShelf) % ids.Count;
+            int i = ids.IndexOf(ShelfPick(ids));
             return $"Parts shelf:  {PartCatalog.Get(ids[i])?.name} ({VehiclePart.Describe(PartsBin.Best(ids[i]))}), {PartsBin.Count(ids[i])} of them\n{Use}  take it down" + (ids.Count > 1 ? $".   {Turn}  next ({i + 1} of {ids.Count})" : "");
         }
 
@@ -232,7 +235,7 @@ namespace Offroad.Building
         {
             var ids = ShelfIds();
             if (ids.Count == 0 || SalvageHands.Instance == null) return;
-            string id = ids[Mathf.Abs(onShelf) % ids.Count];
+            string id = ShelfPick(ids);
             float worn = PartsBin.Take(id);
             SalvageHands.Instance.Receive(id, worn, Shelf);
         }

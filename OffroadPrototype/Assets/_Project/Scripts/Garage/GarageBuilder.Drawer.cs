@@ -173,13 +173,14 @@ namespace Offroad.Garage
             string nid = next?.id ?? "ready";
             if (!HandStillGood())
             {
-                // Out of what the beams are made of: the other material, if there is some. Out of a part: follow the build again (once).
+                // Out of what the beams are made of: the other material, if there is some. Out of a part you picked: your hand
+                // is empty and it says so. It never swaps in something you didn't click.
                 if (dTool == DrawTool.Tube)
                 {
                     int other = TubeSizes.IsWood(TubeSizes.All[tubeSize]) ? SteelSize : WoodSize;
                     if (MaterialStock.Kg(TubeSizes.MatOf(TubeSizes.All[other])) >= 0.5f) tubeSize = other;
                 }
-                else if (youChose) { youChose = false; lastNext = null; }
+                else if (youChose && dPart != null) { Notice.Show($"That was your last {PartCatalog.Get(dPart)?.name.ToLowerInvariant() ?? "one"}. Pick the next part from the drawer"); dPart = null; }
             }
             if (nid != lastNext) { lastNext = nid; if (!youChose) Follow(next); }
             openTab ??= TabOf(next) ?? AllTabs[0];
