@@ -32,6 +32,8 @@ namespace Offroad.Saving
         public int jobs;
         /// <summary>How far through the first steps you are (UI.FirstSteps.Step).</summary>
         public int steps;
+        /// <summary>Town jobs: which steps of each are done (the creek pull's bits).</summary>
+        public int townJobs;
         public List<Stock> stock = new List<Stock>();
         public List<Bin> bin = new List<Bin>();
         public List<Car> cars = new List<Car>();

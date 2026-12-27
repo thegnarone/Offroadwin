@@ -89,10 +89,12 @@ namespace Offroad.Player
         }
 
         /// <summary>Make outfit number `outfit` under `parent`, or null if the model files aren't there (then use the mannequin).</summary>
-        public static WorkerLook Build(Transform parent, int outfit)
+        public static WorkerLook Build(Transform parent, int outfit) => Build(parent, Outfits.Get(outfit), outfit);
+
+        /// <summary>Make this person (someone in town, say: number -1) under `parent`, or null if the model files aren't there.</summary>
+        public static WorkerLook Build(Transform parent, Outfits.Outfit o, int outfit)
         {
             Load();
-            var o = Outfits.Get(outfit);
             var body = Body(o.female);
             if (body == null || clips.Length == 0) return null;
             var go = Instantiate(body, parent, false);

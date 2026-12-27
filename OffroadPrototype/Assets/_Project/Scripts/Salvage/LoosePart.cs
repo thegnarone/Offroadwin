@@ -137,7 +137,9 @@ namespace Offroad.Salvage
         }
 
         /// <summary>Made at the workbench to be used out in the world: the garage doesn't take it in.</summary>
-        public bool Keep => Offroad.Crafting.Crafted.Is(partId);
+        public bool Keep => Offroad.Crafting.Crafted.Is(partId) || IsJobItem;
+        /// <summary>Somebody else's, out in the world for a job (Doreen's wagon): not yours to sell, grind or shelve.</summary>
+        public bool IsJobItem => partId != null && partId.StartsWith("job.");
         Bounds localBounds;
         public Bounds LocalBox => localBounds;
 

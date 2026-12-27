@@ -178,7 +178,7 @@ namespace Offroad.Saving
             var d = new SaveData
             {
                 world = World, savedAt = DateTime.Now.ToString("d MMM yyyy, HH:mm"), hours = hours, nextId = LoosePart.NextId,
-                tools = Hotbar.OwnedBits, hands = Workbench.HandBits, jobs = (int)Offroad.Yard.YardJobs.Done, steps = Offroad.UI.FirstSteps.Saved,
+                tools = Hotbar.OwnedBits, hands = Workbench.HandBits, jobs = (int)Offroad.Yard.YardJobs.Done, steps = Offroad.UI.FirstSteps.Saved, townJobs = Offroad.Town.CreekPull.Saved,
             };
             var sw = VehicleSwitcher.Instance;
             if (sw != null)
@@ -291,6 +291,7 @@ namespace Offroad.Saving
             Workbench.HandBits = d.hands;
             Offroad.Yard.YardJobs.Set((Offroad.Yard.YardJobs.Job)d.jobs);
             Offroad.UI.FirstSteps.Saved = d.steps;
+            Offroad.Town.CreekPull.Saved = d.townJobs;
             foreach (var t in ToolPickup.All.ToList()) if (!d.lying.Contains((int)t.tool)) Destroy(t.gameObject);
         }
 

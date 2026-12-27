@@ -26,5 +26,13 @@ namespace Offroad.Player
             if (worker != null) return worker;
             return Mannequin.Build(parent, Outfits.Get(outfit).top);
         }
+
+        /// <summary>Somebody who isn't a player (the people in town), dressed from their own outfit.</summary>
+        public static PlayerLook Build(Transform parent, Outfits.Outfit o)
+        {
+            var worker = WorkerLook.Build(parent, o, -1);
+            if (worker != null) return worker;
+            return Mannequin.Build(parent, o.top);
+        }
     }
 }

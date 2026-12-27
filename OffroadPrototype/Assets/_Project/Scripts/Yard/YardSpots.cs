@@ -65,6 +65,8 @@ namespace Offroad.Yard
         {
             "...kkhh... anybody got eyes on my left rear wheel? Last seen going past me downhill... kkh",
             "...and the weather for the valley: mud. Back to you... kkhh",
+            "...Ray, this is Doreen. I know you can hear me. Where is my car, Ray... kkhh",
+            "...fishing report from the creek: one station wagon, nose down, not biting... kkh",
             "...breaker breaker, this is Big Dennis. I have lost Big Dennis... kkh",
             "...no, YOU turn it off and on again. It's a river... kkhhh",
             "...selling one winch, slightly used. Also one tree, still attached... kkh",

@@ -8,7 +8,7 @@ namespace Offroad.World
     /// station and a diner, with street lights and painted lines. Simple placeholder buildings with no
     /// working shops yet. Built the same way on every PC, so co-op players see the same town.
     /// </summary>
-    public static class SandboxTown
+    public static partial class SandboxTown
     {
         const float G = SandboxLayout.Base; // ground height everywhere in town
 
@@ -46,6 +46,8 @@ namespace Offroad.World
             Diner();
             Street();
             Clutter();
+            Growth();
+            Offroad.Town.CreekPull.BuildScene(root);
             Debug.Log($"[Town] built {root.childCount} pieces at the crossroads ({SandboxLayout.TownX:0}, {SandboxLayout.TownZ:0})");
         }
 
@@ -66,7 +68,8 @@ namespace Offroad.World
             MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
             MapPoints.AddArea("Parts shop", "The counter out front sells welding rods. The scrap dealer next door buys anything you leave on his scale.", 708f, 505f, 748f, 528f, 2);
             MapPoints.AddArea("Fuel station", "Bring a jerry can and hold the button at a pump.", 650f, 458f, 692f, 495f, 2);
-            MapPoints.AddArea("Diner", "Closed for now.", 708f, 468f, 752f, 495f, 2);
+            MapPoints.AddArea("Diner", "Doreen runs it. She has a job going, ask her.", 708f, 468f, 752f, 495f, 2);
+            RegisterGrowth();
         }
 
         // ------------------------------------------------------------ buildings
@@ -504,6 +507,7 @@ namespace Offroad.World
             ['G'] = new[] { ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###." },
             ['H'] = new[] { "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#" },
             ['I'] = new[] { ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###." },
+            ['J'] = new[] { "..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.." },
             ['K'] = new[] { "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#" },
             ['L'] = new[] { "#....", "#....", "#....", "#....", "#....", "#....", "#####" },
             ['M'] = new[] { "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#" },
@@ -514,6 +518,7 @@ namespace Offroad.World
             ['S'] = new[] { ".####", "#....", "#....", ".###.", "....#", "....#", "####." },
             ['T'] = new[] { "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.." },
             ['U'] = new[] { "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###." },
+            ['V'] = new[] { "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.." },
             ['W'] = new[] { "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#" },
             ['Y'] = new[] { "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.." },
         };

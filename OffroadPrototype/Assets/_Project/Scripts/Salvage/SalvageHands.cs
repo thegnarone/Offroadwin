@@ -417,6 +417,7 @@ namespace Offroad.Salvage
                             : Junk.Is(aimPart.partId) ? $"{Use}  pick it up.   " + (aimPart.partId == Junk.Planks ? $"On the rack in the garage it gives {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition)}" : $"Grinder: {Offroad.Garage.Scrap.YieldText(spec, aimPart.condition, Grinder.Share)}")
                             : $"{Use}  pick it up.   Parts shelf in the garage: keep it.   Grinder: break it down for materials";
                 if (aimPart.TryGetComponent(out Offroad.Crafting.Handcart cart)) what = $"{cart.Load:0} of {Offroad.Crafting.Handcart.MaxLoad:0} kg aboard.   {Use}  take the handles" + (under != null ? $".   Hold {Hold}: strap it down" : "") + (cart.Cargo.Count == 0 ? "\nCarry something to it to load it" : "");
+                else if (aimPart.IsJobItem) what = Offroad.Town.CreekPull.AimText(aimPart);
                 else if (aimPart.Keep) what = $"{Use}  pick it up.   Lay it under a stuck wheel";
                 else if (aimPart.Cart != null) what = $"{Use}  take it off the cart";
                 text = $"{spec?.name}  ({aimPart.Describe})\n{what}";

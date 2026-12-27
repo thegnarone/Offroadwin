@@ -58,7 +58,7 @@ namespace Offroad.Salvage
             {
                 strapFirst = aimStrap;
                 Offroad.Audio.Sfx.At("clink", me.transform.position + Vector3.up, 0.5f, 1.1f);
-                Notice.Show($"Hooked on the {aimStrapName.ToLowerInvariant()}. Now hook the other end, within {ComeAlong.Strap:0} m");
+                Notice.Show($"Hooked on {(aimStrapName.Contains("'s ") ? aimStrapName : "the " + aimStrapName.ToLowerInvariant())}. Now hook the other end, within {ComeAlong.Strap:0} m");
                 return true;
             }
             var a = ComeAlong.WorldPoint(strapFirst.Value);

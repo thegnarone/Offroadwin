@@ -76,6 +76,7 @@ namespace Offroad.Player
             Offroad.UI.FirstSteps.EnsureExists();
             Offroad.UI.MaterialHud.EnsureExists();
             Offroad.Building.LiveBuild.EnsureExists();
+            Offroad.Town.TownFolk.EnsureExists();
             FuelSystem.Needed = ScratchStart;
             vehicles.AddRange(FindObjectsByType<PickupTruck>());
             foreach (var v in vehicles) v.hasDriver = false;

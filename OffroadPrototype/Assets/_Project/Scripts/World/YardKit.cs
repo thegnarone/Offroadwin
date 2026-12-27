@@ -16,6 +16,8 @@ namespace Offroad.World
         public readonly ItemMesh m;
         uint seed;
         public YardKit(ItemMesh mesh, uint seed) { m = mesh; this.seed = seed; }
+        /// <summary>Weatherboards in this paint instead of the yard's old grey-green (and how many show bare wood: 0 to 1).</summary>
+        public Material coat; public float peel = 0.3f;
 
         /// <summary>0 to 1, the next one in the row.</summary>
         public float R() { seed = ScrapPiles.Hash(seed + 1u); return (seed % 10000) / 10000f; }
@@ -285,7 +287,7 @@ namespace Offroad.World
                         float mid = (s + end) * 0.5f, size = end - s - 0.008f;
                         Vector3 p = new Vector3(a.x + d.x * mid, y + Show * 0.5f + 0.02f, a.y + d.y * mid) + face * 0.02f;
                         float hang = slip < 0.03f ? (shade - 0.5f) * 7f / Mathf.Max(1f, size) : (shade - 0.5f) * 0.25f;
-                        m.Add(Surfaces.MetricBox(new Vector3(Q(size), 0.18f, 0.02f)), p, (turn * Quaternion.Euler(6f, 0f, hang)).eulerAngles, Vector3.one, shade < 0.3f ? peeled : paint);
+                        m.Add(Surfaces.MetricBox(new Vector3(Q(size), 0.18f, 0.02f)), p, (turn * Quaternion.Euler(6f, 0f, hang)).eulerAngles, Vector3.one, coat != null ? (shade < peel ? peeled : coat) : (shade < 0.3f ? peeled : paint));
                     }
                     s = end;
                 }

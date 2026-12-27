@@ -88,6 +88,7 @@ namespace Offroad.Salvage
                 MakeBuried(bs.partId, p, bs.yaw, bs.tilt, bs.depth, bs.grip, 0.4f + 0.1f * i, id);
             }
             ValleySalvage.EnsureAll();
+            Offroad.Town.CreekPull.EnsureWagon();
         }
 
         public static Vector3 Ground(Vector2 at)

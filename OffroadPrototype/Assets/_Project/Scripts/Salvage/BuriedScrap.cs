@@ -20,6 +20,12 @@ namespace Offroad.Salvage
         public float grip = 20000f;
         /// <summary>Its height, metres (how far it reaches up out of the ground when it's free).</summary>
         public float height = 0.5f;
+        /// <summary>Can be lifted out by hand once dug round (not a car).</summary>
+        public bool byHand = true;
+        /// <summary>What it's stuck in, for the words on screen.</summary>
+        public string stuckIn = "the ground";
+        /// <summary>What it says when it comes free, if not the usual.</summary>
+        public string freedSay;
 
         /// <summary>It broke free on this PC (co-op tells the others).</summary>
         public static event Action<LoosePart> Freed;
@@ -110,13 +116,13 @@ namespace Offroad.Salvage
             Offroad.Garage.JoinFx.Sparks(pos + Vector3.up * 0.2f, Vector3.up, 10);
             if (!fromNetwork)
             {
-                Notice.Show($"The {Part.Spec?.name ?? "scrap"} broke free of the ground!");
+                Notice.Show(freedSay ?? $"The {Part.Spec?.name ?? "scrap"} broke free of {stuckIn}!");
                 Freed?.Invoke(Part);
             }
         }
 
         /// <summary>Dug out far enough to lift out by hand.</summary>
-        public bool DugOut => Stuck && Burial < DugOutBelow;
+        public bool DugOut => byHand && Stuck && Burial < DugOutBelow;
         public const float DugOutBelow = 0.2f;
 
         /// <summary>The line for the winch readout while a rope pulls on buried scrap, or null.</summary>
@@ -126,11 +132,12 @@ namespace Offroad.Salvage
             var b = w.TargetAnchor.GetComponentInParent<BuriedScrap>();
             if (b == null) return Offroad.Wilderness.Wild.HudLine(w);
             if (!b.Stuck) return null;
-            return $"Stuck in the ground: pulling {w.Tension / 1000f:0.0} of the {b.Breakout / 1000f:0.0} kN it needs. Dig round it (T) to loosen it.";
+            return $"Stuck in {b.stuckIn}: pulling {w.Tension / 1000f:0.0} of the {b.Breakout / 1000f:0.0} kN it needs. Dig round it (T) to loosen it.";
         }
 
         /// <summary>What to show on foot when you look at it.</summary>
         public string Describe()
-            => DugOut ? "Dug out: press E to pull it free." : $"Stuck in the ground ({Burial * 100f:0}% buried). Needs about {Breakout / 1000f:0.0} kN of pull: hook a winch to it (R in a truck).\nOr dig round it (T): the more you uncover, the easier it comes, and under {DugOutBelow * 100f:0}% you can pull it out by hand.";
+            => DugOut ? "Dug out: press E to pull it free." : !byHand ? $"Stuck in {stuckIn}. Needs about {Breakout / 1000f:0.0} kN of pull: a come-along to something solid, or a winch.\nDigging round it (T) makes it come easier"
+             : $"Stuck in the ground ({Burial * 100f:0}% buried). Needs about {Breakout / 1000f:0.0} kN of pull: hook a winch to it (R in a truck).\nOr dig round it (T): the more you uncover, the easier it comes, and under {DugOutBelow * 100f:0}% you can pull it out by hand.";
     }
 }

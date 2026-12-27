@@ -93,13 +93,16 @@ namespace Offroad.Tests
             Assert.That(gb.PartInHand, Is.EqualTo(seat), "the screen never swaps what you picked");
             Assert.That(gb.OpenTabName, Is.EqualTo("Seats"));
 
-            // Run out of what you picked and it follows the build again: a driven axle for the back.
+            // Run out of what you picked and your hand is empty: it never picks something else for you.
             while (PartsBin.Count(seat) > 0) PartsBin.Take(seat);
             for (int i = 0; i < 3; i++) yield return null;
             Debug.Log($"[Menu] after running out: tab {gb.OpenTabName}, in hand {gb.PartInHand}");
-            Assert.That(gb.OpenTabName, Is.EqualTo("Axles"));
-            var rear = PartCatalog.Get(gb.PartInHand)?.axle;
-            Assert.That(rear != null && rear.driven, Is.True, "a driven axle for the back");
+            Assert.That(gb.PartInHand, Is.Null, "nothing you didn't click turns up in your hand");
+            Assert.That(gb.OpenTabName, Is.EqualTo("Seats"), "and the drawer stays where you were");
+            string rearId = PartsBin.Ids().First(i => PartCatalog.Get(i)?.axle?.driven == true);
+            yield return Press("tab:Axles");
+            yield return Press("part:" + rearId);
+            Assert.That(gb.PartInHand, Is.EqualTo(rearId), "the next click picks exactly that");
 
             // Beams from the frame tab, by pressing.
             yield return Press("tab:Frame");
