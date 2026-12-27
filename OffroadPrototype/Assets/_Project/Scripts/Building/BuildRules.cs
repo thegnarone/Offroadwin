@@ -182,10 +182,37 @@ namespace Offroad.Building
                 case Mount.OnBeam:
                     if (rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
                     else if (!bp.parts.Any(p => p.IsTube && Rests(s, p, at, yaw)) && DeckUnder(bp, s, at) == null) why = "It bolts onto a beam, or a bed or deck";
+                    else if (Clash(bp, s, at, yaw) is PartSpec hit) why = $"There's no room: the {hit.name.ToLowerInvariant()} is in the way";
                     break;
             }
             if (why == null && rule.mount != Mount.OnBeam && rule.most > 0 && have >= rule.most) why = $"It has {rule.plain} already";
             return why == null;
+        }
+
+        /// <summary>Kinds that take up room on the frame: two of them can't be in the same space.</summary>
+        static bool Bulky(PartKind k) => k == PartKind.Seat || k == PartKind.Engine || k == PartKind.Tank || k == PartKind.Winch || k == PartKind.Tool || k == PartKind.Hook;
+
+        static Bounds BoxOf(PartSpec s, Vector3 at, Quaternion turn)
+        {
+            Vector3 h = s.massSize * 0.5f, e = Vector3.zero;
+            for (int i = 0; i < 8; i++) { var c = turn * new Vector3((i & 1) == 0 ? -h.x : h.x, (i & 2) == 0 ? -h.y : h.y, (i & 4) == 0 ? -h.z : h.z); e = Vector3.Max(e, new Vector3(Mathf.Abs(c.x), Mathf.Abs(c.y), Mathf.Abs(c.z))); }
+            return new Bounds(at + turn * s.massCenter, e * 2f);
+        }
+
+        /// <summary>The part already on that a new one at `at` would sit inside, or null. The one hard "no" besides nothing to hold it.</summary>
+        public static PartSpec Clash(Blueprint bp, PartSpec s, Vector3 at, float yaw)
+        {
+            if (s == null || !Bulky(s.kind)) return null;
+            var mine = BoxOf(s, at, Quaternion.Euler(0f, yaw, 0f));
+            mine.Expand(-0.12f);   // touching, or a few cm of rough size, is fine: only real overlap counts
+            foreach (var p in bp.parts)
+            {
+                if (p.IsTube) continue;
+                var o = PartCatalog.Get(p.part);
+                if (o == null || !Bulky(o.kind)) continue;
+                if (mine.Intersects(BoxOf(o, p.position, Quaternion.Euler(p.turn)))) return o;
+            }
+            return null;
         }
 
         /// <summary>

@@ -183,23 +183,11 @@ namespace Offroad.UI
                 case Step.Frame:
                     bool low = steel < 8f && MaterialStock.Kg(MatKind.Timber) < 12f;
                     if (low) { var pl = held != null ? null : Nearest(me, l => l.partId == Junk.Planks); var j = held != null || pl != null ? null : Nearest(me, IsSteelJunk); Say("Get material for a frame, about 24 kg", "Old planks on the rack give you timber. Or metal junk in the grinder for steel", pl != null ? pl.Centre : j != null ? j.Centre : hopper, pl != null ? "Old planks" : j != null ? j.Spec?.name : "Grinder"); }
-                    else if (SalvageHands.Instance != null && SalvageHands.Instance.Beaming && best != null) Say("Build a frame", "Click where a beam starts, then where it ends: two long rails, front to back, and bars across", best.transform.position + Vector3.up * 0.8f, "Build stand");
-                    else Say("Build a frame", $"{Use} at the rack takes a beam to the stand. Two long rails, front to back, and bars across", LiveBuild.Rack + Vector3.up * 1.3f, "Rack");
+                    else Say("Build a frame", $"{Use} at the yellow build stand's sign opens building. Drag beams from dot to dot: any shape you like", StandFixture.SignAt, "Build stand");
                     break;
                 case Step.Parts:
                     if (held != null && BuildRules.Goes(held.Spec)) Say("Bolt the parts on", $"Hold it up to the stand. Where it turns green, hold {Hold}.  Still needs: {lacks}", best.transform.position + Vector3.up * 0.8f, "Build stand");
-                    else
-                    {
-                        // Point at the nearest way to get the next part: the shelf, one lying close by, or the bench, which can always make a makeshift one.
-                        var next = BuildGuide.Next(bp);
-                        string onShelf = PartSources.OnShelf(next);
-                        var lying = onShelf != null ? null : PartSources.Lying(next, me, 40f);
-                        string what = next != null ? char.ToUpperInvariant(next.label[0]) + next.label.Substring(1) : "Parts";
-                        var bench = Offroad.Crafting.Workbench.Bench;
-                        if (onShelf != null) Say("Bolt the parts on", $"{what}: there's one on the shelf. Still needs: {lacks}", LiveBuild.Shelf, "On the shelf");
-                        else if (lying != null) Say("Bolt the parts on", $"{what}: there's one lying close by. Still needs: {lacks}", lying.Centre, lying.Spec?.name);
-                        else Say("Bolt the parts on", $"{PartSources.Where(next, bp, me)}. Still needs: {lacks}", new Vector3(bench.center.x, G + 1.3f, bench.center.y), "Workbench");
-                    }
+                    else Say("Bolt the parts on", $"{Use} at the build stand's sign: the parts list shows what it needs, and makes what you don't have. Still needs: {lacks}", StandFixture.SignAt, "Build stand");
                     break;
                 case Step.Weld:
                     Say("Weld it up", $"Hold {Hold} at the welder. Until then it's only tacked and can shake apart, but you can change it for free", LiveBuild.Welder + Vector3.up, "Welder");

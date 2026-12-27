@@ -65,7 +65,7 @@ namespace Offroad.World
             MapPoints.AddArea("Town", "Small crossroads town. Flat pavement all round: easy going for a small truck.",
                               SandboxLayout.TownX - SandboxLayout.TownHalf, SandboxLayout.TownZ - SandboxLayout.TownHalf,
                               SandboxLayout.TownX + SandboxLayout.TownHalf, SandboxLayout.TownZ + SandboxLayout.TownHalf, 0);
-            MapPoints.AddArea("Garage", "Drive into the open left bay, onto the lift, and press B to build.", 648f, 505f, 692f, 534f, 2);
+            MapPoints.AddArea("Garage", "Press E at the yellow build stand's sign to build. Or drive onto the lift and press B.", 648f, 505f, 692f, 534f, 2);
             MapPoints.AddArea("Parts shop", "The counter out front sells welding rods. The scrap dealer next door buys anything you leave on his scale.", 708f, 505f, 748f, 528f, 2);
             MapPoints.AddArea("Fuel station", "Bring a jerry can and hold the button at a pump.", 650f, 458f, 692f, 495f, 2);
             MapPoints.AddArea("Diner", "Doreen runs it. She has a job going, ask her.", 708f, 468f, 752f, 495f, 2);

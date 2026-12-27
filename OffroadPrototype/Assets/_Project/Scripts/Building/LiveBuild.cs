@@ -145,10 +145,6 @@ namespace Offroad.Building
 
         // ------------------------------------------------------------------ the fixtures
 
-        /// <summary>The part the shelf is showing, kept by name so it stays put when the order changes under it.</summary>
-        string shelfPick;
-        string ShelfPick(List<string> ids) { if (shelfPick == null || !ids.Contains(shelfPick)) shelfPick = ids[0]; return shelfPick; }
-        void NextOnShelf() { var ids = ShelfIds(); if (ids.Count == 0) return; shelfPick = ids[(ids.IndexOf(ShelfPick(ids)) + 1) % ids.Count]; }
         float spark;
 
         static string Use => InputReader.Button("E", "B", "A");
@@ -161,13 +157,11 @@ namespace Offroad.Building
             {
                 at = Rack + Vector3.up * 1.1f, reach = 2.6f,
                 text = () => $"Steel and timber rack:  steel {MaterialStock.Kg(MatKind.Steel):0} kg,  timber {MaterialStock.Kg(MatKind.Timber):0} kg\n" + (MaterialStock.Kg(MatKind.Steel) < 1f && MaterialStock.Kg(MatKind.Timber) < 1f
-                    ? "Empty. Metal junk goes in the grinder, old planks go straight on here" : $"{Use}  take a length to build with"),
-                press = () => { if (SalvageHands.Instance != null) SalvageHands.Instance.TakeBeam(); },
+                    ? "Empty. Metal junk goes in the grinder, old planks go straight on here" : "Beams are drawn straight from here at the build stand"),
             });
             YardSpots.All.Add(new YardSpot
             {
-                at = Shelf, reach = 2.6f, text = ShelfText, press = TakeFromShelf,
-                turn = NextOnShelf,
+                at = Shelf, reach = 2.6f, text = ShelfText,
             });
             YardSpots.All.Add(new YardSpot
             {
@@ -229,17 +223,8 @@ namespace Offroad.Building
         {
             var ids = ShelfIds();
             if (ids.Count == 0) return "Parts shelf: empty\nCarry a good part here to keep it";
-            int i = ids.IndexOf(ShelfPick(ids));
-            return $"Parts shelf:  {PartCatalog.Get(ids[i])?.name} ({VehiclePart.Describe(PartsBin.Best(ids[i]))}), {PartsBin.Count(ids[i])} of them\n{Use}  take it down" + (ids.Count > 1 ? $".   {Turn}  next ({i + 1} of {ids.Count})" : "");
-        }
-
-        void TakeFromShelf()
-        {
-            var ids = ShelfIds();
-            if (ids.Count == 0 || SalvageHands.Instance == null) return;
-            string id = ShelfPick(ids);
-            float worn = PartsBin.Take(id);
-            SalvageHands.Instance.Receive(id, worn, Shelf);
+            int n = ids.Sum(PartsBin.Count);
+            return $"Parts shelf:  {n} part{(n == 1 ? "" : "s")}, all in the build stand's parts list\nCarry a good part here to keep it";
         }
 
         /// <summary>The nearest build in the garage with something only tacked.</summary>

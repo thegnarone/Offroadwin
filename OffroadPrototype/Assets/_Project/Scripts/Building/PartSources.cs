@@ -133,7 +133,7 @@ namespace Offroad.Building
             if (need.id.StartsWith("attach ")) return need.how;
             if (need.kind == null) return need.category == BuildCategory.Frame ? (MaterialStock.Kg(MatKind.Timber) + MaterialStock.Kg(MatKind.Steel) < 3f ? "Beams need timber (saw logs) or steel (grind scrap)" : null) : null;
             string shelf = OnShelf(need);
-            if (shelf != null) return $"There's one on the shelf: {PartCatalog.Get(shelf).name.ToLowerInvariant()}";
+            if (shelf != null) return $"You have one: {PartCatalog.Get(shelf).name.ToLowerInvariant()}, in the parts list";
             var lying = Lying(need, near);
             if (lying != null) return $"There's one lying in the garage: {lying.Spec.name.ToLowerInvariant()}";
             string id = Makeshift(need, bp);
@@ -141,9 +141,9 @@ namespace Offroad.Building
             if (r == null) return "Salvage one from a wreck";
             string name = Called(id);
             var shortOf = r.cost.Where(c => !Workbench.Free && MaterialStock.Kg(c.mat) + 0.01f < c.kg).ToList();
-            if (shortOf.Count == 0) return $"Make {name} at the workbench";
+            if (shortOf.Count == 0) return $"The build stand makes {name} as it goes on";
             string want = string.Join(" and ", shortOf.Select(c => $"{c.kg - MaterialStock.Kg(c.mat):0} kg more {MaterialStock.Name(c.mat).ToLowerInvariant()}"));
-            return $"Make {name} at the workbench: it needs {want}";
+            return $"The build stand can make {name}: it needs {want}";
         }
     }
 }

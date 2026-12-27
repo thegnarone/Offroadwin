@@ -113,9 +113,10 @@ namespace Offroad.Tests
                 cam.transform.position = LiveBuild.Rack + V(-3.2f, 2f, 0f); cam.transform.LookAt(LiveBuild.Rack + Vector3.up * 1.1f);
                 yield return null; yield return null;
                 yield return ScrapBuildShot.Take(cam, "live_1_rack");
-                input.ScriptPressInteract();
+                // The rack is a drop-off now (beams are drawn at the build stand); the by-hand beam still works from code.
+                hands.TakeBeam();
                 for (int i = 0; i < 10 && !hands.Beaming; i++) yield return null;
-                Assert.That(hands.Beaming, Is.True, "E at the rack takes a length");
+                Assert.That(hands.Beaming, Is.True, "a length in hand");
                 hands.PickBeam(1, true);
 
                 // ---- two rails at once (both sides is on), then two crossbars ----

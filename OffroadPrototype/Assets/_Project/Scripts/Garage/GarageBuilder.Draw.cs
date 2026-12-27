@@ -552,7 +552,7 @@ namespace Offroad.Garage
             {
                 case KeyCode.M: mirror = !mirror; Notice.Show(mirror ? "Mirror on: you draw one side, the other side copies" : "Mirror off"); e.Use(); break;
                 case KeyCode.Tab: tubeSize = (tubeSize + 1) % TubeSizes.All.Length; e.Use(); break;
-                case KeyCode.Escape: if (hasStart) hasStart = false; else { if (moving != null) Notice.Show("Left where it was"); SetDrawTool(DrawTool.Tube); } e.Use(); break;
+                case KeyCode.Escape: if (chosenPart != null) chosenPart = null; else if (hasStart) hasStart = false; else { if (moving != null) Notice.Show("Left where it was"); SetDrawTool(DrawTool.Tube); } e.Use(); break;
                 case KeyCode.X: if (hoverIndex >= 0 && !PartTool) StartMove(hoverIndex); e.Use(); break;
                 case KeyCode.Delete: case KeyCode.Backspace: if (hoverIndex >= 0) RemoveAt(hoverIndex); e.Use(); break;
                 case KeyCode.T: TestDrive(); e.Use(); break;
@@ -605,15 +605,17 @@ namespace Offroad.Garage
                 dDragging = false;
                 if (dTool == DrawTool.Tube)
                 {
+                    if (PressOnPart(e)) { e.Use(); return; }
                     pressStarted = !hasStart && hoverValid;
                     if (pressStarted) { hasStart = true; startPt = hoverPt; goingUp = hoverUp; }
                 }
                 e.Use(); return;
             }
-            if (e.type == EventType.MouseDrag && e.button == 0) { if (Vector2.Distance(e.mousePosition, pressPos) > 8f) dDragging = true; e.Use(); return; }
+            if (e.type == EventType.MouseDrag && e.button == 0) { if (Vector2.Distance(e.mousePosition, pressPos) > 8f) dDragging = true; DragPart(e); e.Use(); return; }
             if (e.type == EventType.MouseUp && e.button == 0)
             {
                 e.Use();
+                if (ReleasePart()) return;
                 if (dTool == DrawTool.Erase) { if (hoverIndex >= 0) RemoveAt(hoverIndex); return; }
                 if (dTool != DrawTool.Tube) { PlaceHovered(); return; }
                 if (!hasStart) return;
@@ -951,7 +953,7 @@ namespace Offroad.Garage
         static int workshopState = -1;
         static bool workshop { get { if (workshopState < 0) workshopState = PlayerPrefs.GetInt("Offroad.Workshop", 0); return workshopState == 1; } }
 
-        bool DrawOverUi(Vector2 m) => !HidePanels && (m.x < DBinW + 12f || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
+        bool DrawOverUi(Vector2 m) => !HidePanels && (OverCard(m) || m.x < DBinW + 12f || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
 
         void DrawModeGui()
         {
@@ -971,6 +973,7 @@ namespace Offroad.Garage
                 DrawTopBar();
                 DrawDrawer();
                 DrawBottomBar();
+                DrawPartCard();
             }
             DrawMouse(e, cam, overUi);
             DrawCursorTag(cam, m, overUi);
@@ -1022,9 +1025,9 @@ namespace Offroad.Garage
                 foreach (var j in bp.joints)
                 {
                     // The simple screen shows only what's broken; joint kinds are a workshop tool.
-                    if (!workshop && j.kind != JointKind.Broken) continue;
+                    if (!workshop && !jointsView && j.kind != JointKind.Broken) continue;
                     Vector2 p = Screen2(cam, j.at);
-                    float r = j.kind == JointKind.Broken ? 9f : 4f;
+                    float r = j.kind == JointKind.Broken ? 9f : jointsView ? 8f : 4f;
                     GUI.color = KindColour(j.kind);
                     GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
                 }
@@ -1057,6 +1060,7 @@ namespace Offroad.Garage
             if (Event.current.type != EventType.Repaint) return;
             var glowTex = Glow;
             DrawJointMarks(cam, glowTex);
+            DrawBalance(cam, glowTex);
             if (PartTool) DrawSuggestion(cam, glowTex);
             // Snap spots: tube ends and middles, the one under the mouse bigger.
             if (dTool == DrawTool.Tube && !StretchActive)
@@ -1332,6 +1336,8 @@ namespace Offroad.Garage
             x += 6f;
             if (Btn(mirror ? "M  Both sides: on" : "M  Both sides: off", 160f, mirror)) { mirror = !mirror; Notice.Show(mirror ? "Both sides: you build one side and the other side copies" : "Both sides off: one side at a time"); }
             if (Btn("V  Strength", 110f, stressView)) stressView = !stressView;
+            if (Btn("Connections", 120f, jointsView)) { jointsView = !jointsView; if (jointsView) Notice.Show("Connections: orange tacked, blue bolted, white welded, red broken"); }
+            if (Btn("Balance", 90f, balanceView)) balanceView = !balanceView;
             if (Btn("Workshop", 96f, workshop)) Workshop = !workshop;
             float right = r.xMax - 10f - 150f - 6f - 110f;
             if (right - x > 160f) GUI.Label(new Rect(x + 8f, y + 2f, right - x - 14f, h), "Right drag: turn    Wheel: zoom\nPull a dot's arrow up to build up", rowSmall);

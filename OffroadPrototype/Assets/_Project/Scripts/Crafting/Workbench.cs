@@ -90,7 +90,6 @@ namespace Offroad.Crafting
         public static List<Recipe> SawRecipes => saw ??= new List<Recipe>
         {
             new Recipe { id = "saw.timber", icon = "saw.timber", name = "Saw timber", line = $"{SawTimber:0} kg of beams to build with", cost = Cost((MatKind.Logs, SawLogs)), seconds = 3f, make = () => { MaterialStock.Add(MatKind.Timber, SawTimber); Notice.Show($"{SawTimber:0} kg of timber: draw with it on the stand"); } },
-            ForBin(PartIds.PlankBed, "Plank bed", "Light, with boards all round", 1f, (MatKind.Timber, 22f), (MatKind.Steel, 2f)),
             ForFloor(Crafted.Ramp, "Plank ramps, a pair", "Drive up onto things", 2, 4f, (MatKind.Timber, 44f)),
             ForFloor(Crafted.Crib, "Cribbing, a pair", "Stack under a wheel to lift it", 2, 2.5f, (MatKind.Timber, 22f)),
             ForFloor(Crafted.Sled, "Log sled", "Load it, then winch it home", 1, 4f, (MatKind.Timber, 44f), (MatKind.Steel, 2f)),
@@ -127,6 +126,7 @@ namespace Offroad.Crafting
         };
         public static List<Recipe> BuildRecipes => builds ??= new List<Recipe>
         {
+            ForBin(PartIds.PlankBed, "Plank bed", "Light, with boards all round", 1f, (MatKind.Timber, 22f), (MatKind.Steel, 2f)),
             ForBin(PartIds.TowTongue, "Tow tongue", "Makes a build a trailer", 1f, (MatKind.Steel, 8f)),
             ForBin(PartIds.TankFlat, "Car tank", "Forty litres and a bit", 0.9f, (MatKind.Steel, 10f)),
             ForBin(PartIds.LogBed, "Log bed", "Something to carry loads on", 1f, (MatKind.Logs, 60f), (MatKind.Steel, 5f)),
@@ -134,6 +134,9 @@ namespace Offroad.Crafting
             ForBin(PartIds.SmallWinch, "Small winch", "Pulls you out, or things in", 0.9f, (MatKind.Steel, 25f), (MatKind.Copper, 8f)),
             ForBin(PartIds.SpringsHeavy, "Heavy springs", "One axle. Stiffer, for loads", 0.9f, (MatKind.Steel, 22f), (MatKind.Rubber, 2f)),
         };
+        /// <summary>What the bench itself shows: tools, gear for the field, and the saw. Machine parts (the makeshift and better
+        /// ones) are still recipes, made on the spot at the build stand.</summary>
+        static List<Recipe>[] BenchColumns => new[] { ToolRecipes, FieldRecipes, SawRecipes };
         public static IEnumerable<Recipe> AllRecipes => ToolRecipes.Concat(FieldRecipes).Concat(MakeshiftRecipes).Concat(BuildRecipes).Concat(SawRecipes);
 
         static void MakeCart()
@@ -241,9 +244,10 @@ namespace Offroad.Crafting
             if (input != null && Time.frameCount > openedAt + 1)
             {
                 if (input.InteractPressed || input.PadCancelPressed) { Close(); return; }
-                var cols = new[] { ToolRecipes, FieldRecipes, MakeshiftRecipes, BuildRecipes, SawRecipes };
-                if (input.MenuLeftPressed) col = (col + 4) % 5;
-                if (input.MenuRightPressed) col = (col + 1) % 5;
+                var cols = BenchColumns;
+                if (input.MenuLeftPressed) col = (col + cols.Length - 1) % cols.Length;
+                if (input.MenuRightPressed) col = (col + 1) % cols.Length;
+                col = Mathf.Clamp(col, 0, cols.Length - 1);
                 if (input.MenuUpPressed) row--;
                 if (input.MenuDownPressed) row++;
                 row = Mathf.Clamp(row, 0, cols[col].Count - 1);
@@ -342,7 +346,7 @@ namespace Offroad.Crafting
                 go = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             }
             const float ch = 96f, gap = 10f, pad = 22f, top = 92f;
-            const int Cols = 5;
+            int Cols = BenchColumns.Length;
             float cw = Mathf.Min(340f, (Ui.W - pad * 2f - gap * (Cols - 1) - 8f) / Cols);
             float w = cw * Cols + gap * (Cols - 1) + pad * 2f, h = top + 6f * (ch + gap) + pad;
             float x = (Ui.W - w) * 0.5f, y = Mathf.Max(8f, (Ui.H - h) * 0.45f);
@@ -353,10 +357,9 @@ namespace Offroad.Crafting
             Text(new Rect(x + w - 520f - pad, y + 22f, 520f, 22f), Free ? "Sandbox: everything is free" : "", new GUIStyle(line) { alignment = TextAnchor.UpperRight }, Dim);
             Column(0, x + pad, y, "TOOLS", ToolRecipes);
             Column(1, x + pad + cw + gap, y, "OUT IN THE FIELD", FieldRecipes);
-            Needed();
-            Column(2, x + pad + (cw + gap) * 2f, y, "MAKESHIFT PARTS", MakeshiftRecipes);
-            Column(3, x + pad + (cw + gap) * 3f, y, "BETTER PARTS", BuildRecipes);
-            Column(4, x + pad + (cw + gap) * 4f, y, "AT THE SAW", SawRecipes);
+            Column(2, x + pad + (cw + gap) * 2f, y, "AT THE SAW", SawRecipes);
+            // Machine parts aren't made here any more: the build stand makes them on the spot, as they go on.
+            Text(new Rect(x + pad + (cw + gap) * 2f, y + top + SawRecipes.Count * (ch + gap) + 10f, cw, 60f), "Machine parts are made at the build stand now, as you bolt them on", new GUIStyle(line) { wordWrap = true }, Dim);
 
             // What you have, under the middle column, and where more comes from.
             float sx = x + pad + cw + gap, sy = y + top + FieldRecipes.Count * (ch + gap) + 10f;

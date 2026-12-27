@@ -100,6 +100,15 @@ namespace Offroad.Garage
             gb.DrawTube(foot, foot + Vector3.up * 0.75f);
             gb.DrawTube(new Vector3(-0.5f, y + 0.75f, -0.25f), new Vector3(0.5f, y + 0.75f, -0.25f));
             yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8_done");
+            var seatOn = gb.CurrentBlueprint.parts.Find(p => p.part == PartIds.BucketSeat);
+            gb.ChoosePlaced(seatOn);
+            yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8c_part_card");
+            gb.ChoosePlaced(null);
+            gb.ConnectionsView = true;
+            yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8d_connections");
+            gb.ConnectionsView = false; gb.BalanceView = true;
+            yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8e_balance");
+            gb.BalanceView = false;
             gb.StressView = true;
             yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8b_stress");
             gb.StressView = false;
