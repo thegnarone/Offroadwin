@@ -86,7 +86,30 @@ namespace Offroad.Garage
 
         // ------------------------------------------------------------------ the plane you draw on
 
-        float PlaneY => RailY + level * LevelStep;
+        /// <summary>The height you draw at: where the beam you're drawing started (so a beam from a raised joint stays up there), else the rails.</summary>
+        float PlaneY => hasStart && !goingUp ? startPt.y : RailY + level * LevelStep;
+        /// <summary>Drawing straight up from a joint (its arrow was pulled), and the mouse is on that joint's arrow.</summary>
+        bool goingUp, hoverUp;
+        const float UpTip = 0.4f;
+
+        /// <summary>Going up from `a`: the height the mouse points at, straight above it, on a wall facing the camera.</summary>
+        bool UpFrom(Camera cam, Vector2 guiMouse, Vector3 a, out Vector3 local)
+        {
+            local = a;
+            var ray = cam.ScreenPointToRay(new Vector3(guiMouse.x, Screen.height - guiMouse.y, 0f));
+            Vector3 o = ToLocal(ray.origin), d = onLift.transform.InverseTransformDirection(ray.direction);
+            Vector3 n = new Vector3(d.x, 0f, d.z);
+            if (n.sqrMagnitude < 1e-6f) return false;
+            n.Normalize();
+            float den = Vector3.Dot(d, n);
+            if (Mathf.Abs(den) < 1e-4f) return false;
+            float t = Vector3.Dot(a - o, n) / den;
+            if (t <= 0f) return false;
+            float y = (o + d * t).y;
+            y = Mathf.Round(y / GridStep) * GridStep;
+            local = new Vector3(a.x, Mathf.Clamp(y, a.y + GridStep, GridTop), a.z);
+            return true;
+        }
 
         Vector3 ToWorld(Vector3 local) => onLift.transform.TransformPoint(local);
         Vector3 ToLocal(Vector3 world) => onLift.transform.InverseTransformPoint(world);
@@ -123,6 +146,25 @@ namespace Offroad.Garage
         {
             Vector3 s = cam.WorldToScreenPoint(ToWorld(local));
             return s.z <= 0f ? new Vector2(-9999f, -9999f) : new Vector2(s.x, Screen.height - s.y);
+        }
+
+        /// <summary>Arrows only once there's a bit of frame to build up from.</summary>
+        bool ShowUpArrows => bp.parts.Count(p => p.IsTube) >= 2;
+
+        /// <summary>The mouse is on the tip of a joint's up arrow (nearer the tip than the joint itself).</summary>
+        bool UpArrowUnder(Camera cam, Vector2 m, out Vector3 foot)
+        {
+            foot = default;
+            if (!ShowUpArrows) return false;
+            float best = 13f; bool found = false;
+            foreach (var s in BuildRules.Joints(bp))
+            {
+                if (s.y + UpTip > GridTop) continue;
+                Vector2 tip = Screen2(cam, s + Vector3.up * UpTip), at = Screen2(cam, s);
+                float d = Vector2.Distance(tip, m);
+                if (d < best && d < Vector2.Distance(at, m)) { best = d; foot = s; found = true; }
+            }
+            return found;
         }
 
         bool NearestSpot(Camera cam, Vector2 m, out Vector3 spot)
@@ -414,17 +456,21 @@ namespace Offroad.Garage
         public bool AddPart(string id, Vector3 at)
         {
             var spec = PartCatalog.Get(id);
-            if (spec == null || PartsBin.Count(id) == 0) { Notice.Show("None of those in the bin"); return false; }
+            if (spec == null) return false;
+            if (PartsBin.Count(id) == 0 && PartSources.Lacks(id) != null) { Notice.Show(PartSources.Lacks(id)); return false; }
             int quarters = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? dTurns : 0;
             if (!BuildRules.Fits(bp, id, at, quarters * 90f, Help, out var why)) { Notice.Show(why); return false; }
+            // None in the bin: made on the spot from materials, now that it's sure to go on.
+            bool made = PartsBin.Count(id) == 0;
+            if (made && !PartSources.MakeOnTheSpot(id)) { Notice.Show(PartSources.Lacks(id) ?? "Can't make one of those"); return false; }
             bool rolled = VehicleFactory.HasDolly(bp);
             var turn = BuildRules.RuleOf(spec)?.mount == Mount.OnBeam ? BuildRules.TurnFor(StandUp(at), quarters * 90f) : new Vector3(0f, quarters * 90f, 0f);
             var op = new BuildOp { kind = BuildOp.Kind.Add, part = new PartPlacement(id, at, 1f) { turn = turn }, help = Help };
             return AskBoard(spec.name, op, () => { op.part.condition = PartsBin.Take(id); return true; }, () => PartsBin.Put(id, op.part.condition), _ =>
             {
-                Joined($"{spec.name} bolted on" + (rolled && !VehicleFactory.HasDolly(bp) ? ". Off the dolly: it stands on its own wheels now" : ""), new[] { at });
+                Joined((made ? $"Made a {spec.name.ToLowerInvariant()} ({PartSources.Cost(PartSources.RecipeFor(id))}) and bolted it on" : $"{spec.name} bolted on") + (rolled && !VehicleFactory.HasDolly(bp) ? ". Off the dolly: it stands on its own wheels now" : ""), new[] { at });
                 var twin = Mirror(at);
-                if (mirror && spec.kind == PartKind.Wheel && PartsBin.Count(id) > 0 && FreeHubs().Any(h => (h - twin).sqrMagnitude < 0.01f)) AddPart(id, twin);
+                if (mirror && spec.kind == PartKind.Wheel && (PartsBin.Count(id) > 0 || PartSources.Lacks(id) == null) && FreeHubs().Any(h => (h - twin).sqrMagnitude < 0.01f)) AddPart(id, twin);
             });
         }
 
@@ -468,6 +514,14 @@ namespace Offroad.Garage
             hasStart = start.HasValue; if (start.HasValue) startPt = start.Value;
         }
 
+        /// <summary>Development pictures: show a beam being pulled straight up from `foot`, the mouse at `mouseAtLocal`.</summary>
+        public void ShotUp(Vector3 foot, Vector3 mouseAtLocal)
+        {
+            var cam = Camera.main;
+            FakeMouse = cam != null ? Screen2(cam, mouseAtLocal) : (Vector2?)null;
+            hasStart = true; startPt = foot; goingUp = true;
+        }
+
         /// <summary>Development pictures: show a joint being stretched from `from` to `to`.</summary>
         public void ShotStretch(Vector3 from, Vector3 to)
         {
@@ -493,15 +547,10 @@ namespace Offroad.Garage
 
         void DrawKeys(Event e)
         {
-            if (e.type != EventType.KeyDown) return;
+            if (e.type != EventType.KeyDown || Typing) return;
             switch (e.keyCode)
             {
-                case KeyCode.Alpha1: DrawSetView(DrawView.Top); e.Use(); break;
-                case KeyCode.Alpha2: DrawSetView(DrawView.Side); e.Use(); break;
-                case KeyCode.Alpha3: DrawSetView(DrawView.Free); e.Use(); break;
                 case KeyCode.M: mirror = !mirror; Notice.Show(mirror ? "Mirror on: you draw one side, the other side copies" : "Mirror off"); e.Use(); break;
-                case KeyCode.Q: if (view == DrawView.Side) sideX = Mathf.Max(-GridHalfX, sideX - GridStep); else level = Mathf.Max(0, level - 1); e.Use(); break;
-                case KeyCode.E: if (view == DrawView.Side) sideX = Mathf.Min(GridHalfX, sideX + GridStep); else level = Mathf.Min(7, level + 1); e.Use(); break;
                 case KeyCode.Tab: tubeSize = (tubeSize + 1) % TubeSizes.All.Length; e.Use(); break;
                 case KeyCode.Escape: if (hasStart) hasStart = false; else { if (moving != null) Notice.Show("Left where it was"); SetDrawTool(DrawTool.Tube); } e.Use(); break;
                 case KeyCode.X: if (hoverIndex >= 0 && !PartTool) StartMove(hoverIndex); e.Use(); break;
@@ -557,7 +606,7 @@ namespace Offroad.Garage
                 if (dTool == DrawTool.Tube)
                 {
                     pressStarted = !hasStart && hoverValid;
-                    if (pressStarted) { hasStart = true; startPt = hoverPt; }
+                    if (pressStarted) { hasStart = true; startPt = hoverPt; goingUp = hoverUp; }
                 }
                 e.Use(); return;
             }
@@ -574,6 +623,7 @@ namespace Offroad.Garage
                 bool placed = AddTube(a, b, out _);
                 // Click-click chains on from the end; a drag lays one tube and lets go.
                 hasStart = placed && !dDragging;
+                goingUp = false;   // from the top of an upright, carry on across at that height
                 if (hasStart) startPt = b;
             }
         }
@@ -615,6 +665,7 @@ namespace Offroad.Garage
         {
             var mount = HoldMount;
             if (dPart == null) hoverWhy = "Pick one from the bin";
+            if (SnapToSuggestion(cam, m)) return;
             switch (mount)
             {
                 case Mount.Rails:
@@ -670,6 +721,16 @@ namespace Offroad.Garage
                 case DrawTool.Tube:
                 {
                     hoverIndex = hasStart ? -1 : hoverIndex;
+                    hoverUp = false;
+                    if (!hasStart) goingUp = false;
+                    if (hasStart && goingUp)
+                    {
+                        // Pulling an arrow up from a joint: the beam stands straight up from it.
+                        if (!UpFrom(cam, m, startPt, out hoverPt)) return;
+                        hoverValid = TubeOk(startPt, hoverPt, out hoverWhy);
+                        break;
+                    }
+                    if (!hasStart && UpArrowUnder(cam, m, out var foot)) { hoverPt = foot; hoverUp = true; hoverSnapped = true; hoverValid = true; break; }
                     bool free = Event.current != null && (Event.current.control || Event.current.command);
                     if (NearestSpot(cam, m, out var spot) && !free) { hoverPt = spot; hoverSnapped = true; }
                     else if (MouseOnPlane(cam, m, out var raw)) hoverPt = free ? raw : hasStart ? AngleSnap(startPt, raw) : GridSnap(raw);
@@ -890,7 +951,7 @@ namespace Offroad.Garage
         static int workshopState = -1;
         static bool workshop { get { if (workshopState < 0) workshopState = PlayerPrefs.GetInt("Offroad.Workshop", 0); return workshopState == 1; } }
 
-        bool DrawOverUi(Vector2 m) => !HidePanels && (m.x < DBinW + 12f || (workshop && m.x > Screen.width - DInfoW - 12f) || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
+        bool DrawOverUi(Vector2 m) => !HidePanels && (m.x < DBinW + 12f || m.y < DTopBarH + 8f || m.y > Screen.height - DBottomH - 10f);
 
         void DrawModeGui()
         {
@@ -909,7 +970,6 @@ namespace Offroad.Garage
             {
                 DrawTopBar();
                 DrawDrawer();
-                if (workshop) DrawInfoPanel();
                 DrawBottomBar();
             }
             DrawMouse(e, cam, overUi);
@@ -997,6 +1057,7 @@ namespace Offroad.Garage
             if (Event.current.type != EventType.Repaint) return;
             var glowTex = Glow;
             DrawJointMarks(cam, glowTex);
+            if (PartTool) DrawSuggestion(cam, glowTex);
             // Snap spots: tube ends and middles, the one under the mouse bigger.
             if (dTool == DrawTool.Tube && !StretchActive)
                 foreach (var s in BuildRules.Joints(bp))
@@ -1006,6 +1067,18 @@ namespace Offroad.Garage
                     float r = hot ? 12f : 6f;
                     GUI.color = hot ? Pal.Good : Pal.Snap;
                     GUI.DrawTexture(new Rect(p.x - r, p.y - r, r * 2f, r * 2f), glowTex);
+                }
+            // Up arrows on the joints: pull one up to build upwards.
+            if (dTool == DrawTool.Tube && !hasStart && !StretchActive && ShowUpArrows)
+                foreach (var s in BuildRules.Joints(bp))
+                {
+                    Vector2 a = Screen2(cam, s), b = Screen2(cam, s + Vector3.up * UpTip);
+                    if (Vector2.Distance(a, FakeMouse ?? Event.current.mousePosition) > 150f) continue;   // only the arrows near the mouse: no forest of them
+                    bool hot = hoverUp && (s - hoverPt).sqrMagnitude < 1e-4f;
+                    GUI.color = hot ? Pal.Good : new Color(Pal.Snap.r, Pal.Snap.g, Pal.Snap.b, 0.75f);
+                    for (int i = 1; i < 5; i++) { Vector2 q = Vector2.Lerp(a, b, i / 5f); GUI.DrawTexture(new Rect(q.x - 2.5f, q.y - 2.5f, 5f, 5f), glowTex); }
+                    float r = hot ? 11f : 7f;
+                    GUI.DrawTexture(new Rect(b.x - r, b.y - r, r * 2f, r * 2f), glowTex);
                 }
             // Where a new tube would start.
             if (dTool == DrawTool.Tube && !orbiting && !StretchActive)
@@ -1119,12 +1192,15 @@ namespace Offroad.Garage
 
         void DrawTopBar()
         {
-            float x0 = DBinW + 20f, w = Screen.width - DBinW - DInfoW - 40f;
+            float x0 = DBinW + 20f, w = Screen.width - DBinW - 32f;
             GUI.Box(new Rect(x0, 8f, w, DTopBarH - 8f), GUIContent.none, panel);
-            string next = NextStep(out bool done, out int step, out _, out _);
-            // Which group it's on, then the one thing to do next in big plain words.
+            // The tab you're on, then one thing it still needs (any of them, in any order), in big plain words.
+            var tab = listTab == BuildTab.All ? BuildChecks.Guess(bp) : listTab;
+            var todo = BuildChecks.For(bp, tab).FirstOrDefault(c => !c.done);
+            bool done = todo == null;
+            string next = done ? $"It works as {(tab == BuildTab.Vehicle ? "a vehicle" : tab == BuildTab.Trailer ? "a trailer" : "a machine")}. Press T to try it, or keep building: nothing here is finished until you say so." : todo.label + ": " + todo.how + ".";
             var badge = new Rect(x0 + 10f, 16f, 92f, DTopBarH - 24f);
-            GUI.Box(badge, done ? "READY" : BuildGuide.Name((BuildCategory)(step - 1)).ToUpperInvariant(), done ? tagGood : stepBadge);
+            GUI.Box(badge, done ? "WORKS" : tab.ToString().ToUpperInvariant(), done ? tagGood : stepBadge);
             GUI.Label(new Rect(x0 + 114f, 12f, w - 130f, 22f), $"BUILD  ·  {(onLift.displayName == "Build stand" ? (bp.parts.Exists(p => p.IsTube) ? "so far it looks like " + BuildGuide.Called(BuildGuide.Purpose(bp)) : "starting from nothing") : onLift.displayName)}", head);
             // Long steps get a smaller font rather than a cut-off second line.
             var stepRect = new Rect(x0 + 114f, 30f, w - 130f, DTopBarH - 34f);
@@ -1133,8 +1209,8 @@ namespace Offroad.Garage
             GUI.Label(stepRect, next, stepText);
             stepText.fontSize = full;
             // A joint that will give in a hard landing: one plain line under the bar (the stress view shows which).
-            if (!workshop && !stressView && Time.unscaledTime - weakAt > 0.5f) { weakAt = Time.unscaledTime; var wk = Joinery.Weakest(bp, Joinery.ViewKnock); weakLine = wk.HasValue && wk.Value.Ratio(Joinery.ViewKnock) > 1f ? (wk.Value.joint.kind == JointKind.Tack ? "A tacked joint will give in a hard landing: weld or bolt it (V shows which)" : "A joint will give in a hard landing: brace what hangs on it (V shows which)") : null; }
-            if (!workshop && weakLine != null && !Notice.Visible) GUI.Box(new Rect(x0 + w * 0.5f - 300f, DTopBarH + 6f, 600f, 28f), weakLine, tagBad);
+            if (!stressView && Time.unscaledTime - weakAt > 0.5f) { weakAt = Time.unscaledTime; var wk = Joinery.Weakest(bp, Joinery.ViewKnock); weakLine = wk.HasValue && wk.Value.Ratio(Joinery.ViewKnock) > 1f ? (wk.Value.joint.kind == JointKind.Tack ? "A tacked joint will give in a hard landing: weld or bolt it (V shows which)" : "A joint will give in a hard landing: brace what hangs on it (V shows which)") : null; }
+            if (weakLine != null && !Notice.Visible) GUI.Box(new Rect(x0 + w * 0.5f - 300f, DTopBarH + 6f, 600f, 28f), weakLine, tagBad);
         }
 
         float weakAt = -1f;
@@ -1207,8 +1283,7 @@ namespace Offroad.Garage
             }
             KeyRows("", rows, x, ref y);
             rows.Clear();
-            rows.Add(("1  2  3", "top, side, free view"));
-            rows.Add(("Q / E", view == DrawView.Side ? "move the side grid across" : $"grid down / up (level {level})"));
+            rows.Add(("Arrow", "pull a dot's arrow up to build up"));
             rows.Add(("Right drag", "turn the view"));
             rows.Add(("Middle drag", "slide the view"));
             rows.Add(("Wheel", "zoom"));
@@ -1251,33 +1326,16 @@ namespace Offroad.Garage
             GUI.Box(r, GUIContent.none, panel);
             float x = r.x + 10f, y = r.y + 9f, h = 40f;
             bool Btn(string label, float bw, bool on = false) { bool c = GUI.Button(new Rect(x, y, bw, h), label, on ? chosen : button); x += bw + 6f; return c; }
-            if (!workshop)
-            {
-                // The simple screen: undo, the way into the workshop tools, a line of help, test drive and done.
-                if (Btn("Undo", 70f)) Undo();
-                if (Btn("Workshop tools", 150f)) Workshop = true;
-                GUI.Label(new Rect(x + 8f, y + 2f, r.xMax - x - 290f, h), "Right drag: turn the view    Wheel: zoom\nRight-click: take off    X: move    F: turn", rowSmall);
-                x = r.xMax - 10f - 150f - 6f - 110f;
-                if (Btn(TryLabel, 150f)) TestDrive();
-                if (Btn($"{LeaveBtn}  Done", 110f)) Done();
-                return;
-            }
-            if (Btn("Simple", 74f)) { Workshop = false; DrawSetView(DrawView.Free); stressView = false; }
-            if (Btn("1  Top", 66f, view == DrawView.Top)) DrawSetView(DrawView.Top);
-            if (Btn("2  Side", 66f, view == DrawView.Side)) DrawSetView(DrawView.Side);
-            if (Btn("3  Free", 66f, view == DrawView.Free)) DrawSetView(DrawView.Free);
-            x += 8f;
-            string lvl = view == DrawView.Side ? $"Side x {sideX:+0.00;-0.00} m" : $"Level {level} ({PlaneY:0.00} m)";
-            if (Btn("Q  ▼", 48f)) { if (view == DrawView.Side) sideX = Mathf.Max(-GridHalfX, sideX - GridStep); else level = Mathf.Max(0, level - 1); }
-            GUI.Label(new Rect(x, y + 10f, 128f, 22f), lvl, keyVal); x += 130f;
-            if (Btn("E  ▲", 48f)) { if (view == DrawView.Side) sideX = Mathf.Min(GridHalfX, sideX + GridStep); else level = Mathf.Min(7, level + 1); }
-            x += 8f;
-            if (Btn("M  Mirror", 100f, mirror)) mirror = !mirror;
-            if (Btn("V  Stress", 86f, stressView)) stressView = !stressView;
-            x += 8f;
+            // One bar for everyone: undo and redo, both sides, the strength view, the workshop extras, then try it and done.
             if (Btn("Undo", 64f)) Undo();
             if (Btn("Redo", 64f)) Redo();
-            x = r.xMax - 10f - 150f - 6f - 110f;
+            x += 6f;
+            if (Btn(mirror ? "M  Both sides: on" : "M  Both sides: off", 160f, mirror)) { mirror = !mirror; Notice.Show(mirror ? "Both sides: you build one side and the other side copies" : "Both sides off: one side at a time"); }
+            if (Btn("V  Strength", 110f, stressView)) stressView = !stressView;
+            if (Btn("Workshop", 96f, workshop)) Workshop = !workshop;
+            float right = r.xMax - 10f - 150f - 6f - 110f;
+            if (right - x > 160f) GUI.Label(new Rect(x + 8f, y + 2f, right - x - 14f, h), "Right drag: turn    Wheel: zoom\nPull a dot's arrow up to build up", rowSmall);
+            x = right;
             if (Btn(TryLabel, 150f)) TestDrive();
             if (Btn($"{LeaveBtn}  Done", 110f)) Done();
         }

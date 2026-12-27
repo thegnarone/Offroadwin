@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Offroad.Building;
+using Offroad.Crafting;
 using Offroad.UI;
 using Offroad.Vehicle;
 using Offroad.Vehicle.Parts;
@@ -9,168 +10,69 @@ using UnityEngine;
 namespace Offroad.Garage
 {
     /// <summary>
-    /// The parts drawer down the left of the build screen. A rail of coloured tabs, one per kind of thing (frame,
-    /// axles, wheels, seats, power, loads, tools, hitches), and the tab you're on as a grid of tiles: what you have
-    /// in the bin, how many, and what each is for. Click a tile and it's in your hand until you pick something else
-    /// or run out: the screen never swaps it for you. Until you pick, it follows the build and hands you what comes next.
+    /// The parts list down the left of the build screen. Four tabs (Vehicle, Trailer, Machine, All) and a search box
+    /// over everything. The first three open with "Needed to work": a tick, a name and one line on what each thing does,
+    /// in no required order. Click a line and the parts that tick it open under it. Extras come after. Tabs never limit
+    /// what goes on: any part goes on any build.
     ///
-    /// Built to grow: a new tab is one line in <see cref="Tabs"/>, a new kind of part goes on a tab by its kind, and
-    /// a kind no tab claims still shows up on "Other". Tabs and tiles both scroll when there are more than fit.
+    /// Every tile says where it stands: "Have 2" (in your bin), its cost (it's made on the spot from your materials when
+    /// it goes on), or what's missing. Click a tile and it's in your hand until you pick something else or run out: the
+    /// screen never swaps it for you.
     /// </summary>
     public partial class GarageBuilder
     {
-        /// <summary>One tab of the drawer.</summary>
-        public class DrawerTab
-        {
-            public string name, glyph, empty;
-            public Color colour;
-            public PartKind[] kinds = new PartKind[0];
-            /// <summary>The frame tab: beams of timber or steel, not parts from the bin.</summary>
-            public bool frame;
-            public bool Holds(PartKind k) => kinds.Contains(k);
-        }
-
         static Color Hex(int rgb) => new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
 
-        /// <summary>The tabs, top to bottom, roughly in the order a build goes together.</summary>
-        public static readonly List<DrawerTab> Tabs = new List<DrawerTab>
-        {
-            new DrawerTab { name = "Frame", glyph = "FR", colour = Hex(0xE0A33A), frame = true },
-            new DrawerTab { name = "Axles", glyph = "AX", colour = Hex(0x4FA3E0), kinds = new[] { PartKind.Axle, PartKind.Springs }, empty = "Salvage an axle, or make a rod axle or a steering fork at the workbench" },
-            new DrawerTab { name = "Wheels", glyph = "WH", colour = Hex(0x8C9BAB), kinds = new[] { PartKind.Wheel }, empty = "Salvage wheels, or make wooden ones at the workbench" },
-            new DrawerTab { name = "Seats", glyph = "ST", colour = Hex(0xB57EDC), kinds = new[] { PartKind.Seat }, empty = "Salvage a seat, or make a plank seat at the workbench" },
-            new DrawerTab { name = "Power", glyph = "PW", colour = Hex(0xE2603F), kinds = new[] { PartKind.Engine, PartKind.Tank }, empty = "Salvage an engine, or make a pump engine at the workbench" },
-            new DrawerTab { name = "Loads", glyph = "LD", colour = Hex(0x6BBF59), kinds = new[] { PartKind.Plate }, empty = "Beds carry loads: make a plank or log bed at the workbench" },
-            new DrawerTab { name = "Tools", glyph = "TL", colour = Hex(0x3FC1B0), kinds = new[] { PartKind.Winch, PartKind.Tool }, empty = "Winches and anchor posts: salvage them, or make a winch at the workbench" },
-            new DrawerTab { name = "Hitches", glyph = "HT", colour = Hex(0xD9C04A), kinds = new[] { PartKind.Hook }, empty = "A tow tongue makes a trailer: make one at the workbench" },
-        };
+        public static readonly BuildTab[] ListTabs = { BuildTab.Vehicle, BuildTab.Trailer, BuildTab.Machine, BuildTab.All };
 
-        static List<DrawerTab> allTabs;
-        /// <summary>The tabs, plus "Other" for any kind of part that goes on but no tab claims.</summary>
-        public static List<DrawerTab> AllTabs
-        {
-            get
-            {
-                if (allTabs != null) return allTabs;
-                allTabs = new List<DrawerTab>(Tabs);
-                var spare = MountRules.Kinds.Where(k => k != PartKind.Tube && !Tabs.Any(t => t.Holds(k))).ToArray();
-                if (spare.Length > 0) allTabs.Add(new DrawerTab { name = "Other", glyph = "··", colour = Hex(0x9A9A9A), kinds = spare, empty = "Nothing else in the bin" });
-                return allTabs;
-            }
-        }
-
-        public static DrawerTab TabOf(PartKind k) => AllTabs.FirstOrDefault(t => t.Holds(k)) ?? AllTabs[0];
-        static DrawerTab TabOf(BuildNeed n) => n == null ? null : n.kind.HasValue ? TabOf(n.kind.Value) : AllTabs.First(t => t.frame);
-
-        DrawerTab openTab;
-        string lastNext;
+        BuildTab listTab = BuildTab.Vehicle;
+        string search = "";
+        /// <summary>The checklist line opened by hand (with checkChosen; otherwise the first one not done is open).</summary>
+        string openCheck;
+        bool checkChosen;
         PickupTruck drawerFor;
         /// <summary>You picked what's in your hand: the screen leaves it alone until you run out.</summary>
         bool youChose;
-        Vector2 railScroll, tileScroll;
+        Vector2 listScroll;
 
         /// <summary>The tab showing (tests read it).</summary>
-        public string OpenTabName => openTab?.name;
+        public string OpenTabName => listTab.ToString();
         /// <summary>The part in hand, or null for beams and the take-off tool (tests read it).</summary>
         public string PartInHand => PartTool ? dPart : null;
-        /// <summary>Times the drawer has drawn itself (tests check it runs).</summary>
+        /// <summary>Times the list has drawn itself (tests check it runs).</summary>
         public int DrawerPasses { get; private set; }
+        /// <summary>Typing in the search box: keys are letters, not shortcuts.</summary>
+        public static bool Typing { get; private set; }
 
-        /// <summary>Where each tab and tile was last drawn, on the screen (tests click them).</summary>
+        /// <summary>Where each tab, line and tile was last drawn, on the screen (tests click them).</summary>
         readonly Dictionary<string, Rect> drawerRects = new Dictionary<string, Rect>();
         public Rect? DrawerRect(string key) => drawerRects.TryGetValue(key, out var r) ? r : (Rect?)null;
-
-        // ------------------------------------------------------------------ what's on a tab
-
-        enum TabState { Todo, Next, Done, Waiting, Optional }
-
-        TabState StateOf(DrawerTab t, List<BuildNeed> needs, BuildNeed next)
-        {
-            var mine = needs.Where(n => TabOf(n) == t).ToList();
-            if (next != null && TabOf(next) == t) return TabState.Next;
-            if (mine.Count == 0) return t.frame ? TabState.Done : TabState.Optional;
-            if (mine.All(n => n.done)) return TabState.Done;
-            return Waits(t, needs) != null ? TabState.Waiting : TabState.Todo;
-        }
-
-        string Waits(DrawerTab t, List<BuildNeed> needs) => t.frame || t.kinds.Length == 0 ? null : BuildGuide.WaitsFor(bp, BuildGuide.Of(t.kinds[0]), needs);
-
-        /// <summary>The parts in the bin for a tab, best first within each kind.</summary>
-        readonly Dictionary<DrawerTab, Texture> tabIcons = new Dictionary<DrawerTab, Texture>();
-        /// <summary>A picture of a typical part for each tab (a beam for the frame), in place of letters.</summary>
-        Texture TabIcon(DrawerTab t)
-        {
-            if (tabIcons.TryGetValue(t, out var tex) && tex != null) return tex;
-            if (t.frame) tex = PartIcons.Get(PartIds.Tube, TubeSizes.All[1]);
-            else if (t.kinds != null && t.kinds.Length > 0)
-            {
-                var spec = PartCatalog.All.Where(s => s.kind == t.kinds[0]).OrderBy(s => s.massKg).FirstOrDefault();
-                if (spec != null) tex = PartIcons.Get(spec.id);
-            }
-            if (tex != null) tabIcons[t] = tex;
-            return tex;
-        }
-
-        static List<string> PartsOn(DrawerTab t) =>
-            PartsBin.Ids().Where(i => { var s = PartCatalog.Get(i); return s != null && t.Holds(s.kind); })
-                .OrderBy(i => System.Array.IndexOf(t.kinds, PartCatalog.Get(i).kind)).ToList();
 
         /// <summary>Beam choices: one of timber and one of steel, or every size with the workshop tools.</summary>
         IEnumerable<int> BeamSizes() => workshop ? Enumerable.Range(0, TubeSizes.All.Length) : new[] { WoodSize, SteelSize };
 
-        /// <summary>Can what's in your hand still be used? Out of beams' material, or the last of a part gone, is no.</summary>
+        /// <summary>Can what's in your hand still be used? Out of beams' material, or the last of a part gone (and none to make), is no.</summary>
         bool HandStillGood()
         {
             if (dTool == DrawTool.Tube) return MaterialStock.Kg(TubeSizes.MatOf(TubeSizes.All[tubeSize])) >= 0.5f;
             if (dTool == DrawTool.Erase || dTool == DrawTool.Stretch) return true;
-            return dPart != null && PartsBin.Count(dPart) > 0;
+            return dPart != null && (PartsBin.Count(dPart) > 0 || PartSources.Lacks(dPart) == null);
         }
 
-        /// <summary>The part that suits a need best: a steering axle for the front, a driven one for the back.</summary>
-        static string BestFor(BuildNeed need)
-        {
-            var ids = PartsBin.Ids().Where(i => PartCatalog.Get(i)?.kind == need.kind).ToList();
-            if (ids.Count == 0) return null;
-            if (need.kind == PartKind.Axle)
-            {
-                bool Steers(string i) => PartCatalog.Get(i)?.axle?.steering ?? false;
-                bool Driven(string i) => PartCatalog.Get(i)?.axle?.driven ?? false;
-                bool Single(string i) => PartCatalog.Get(i)?.axle?.single ?? false;
-                if (need.id == "front axle") return ids.FirstOrDefault(i => Steers(i) && !Single(i)) ?? ids.FirstOrDefault(Steers) ?? ids[0];
-                if (need.id == "rear axle" || need.id == "driven axle")
-                    return (PartsBin.Count(PartIds.MicroRearAxle) > 0 ? PartIds.MicroRearAxle : null) ?? ids.FirstOrDefault(i => Driven(i) && !Steers(i)) ?? ids.FirstOrDefault(Driven) ?? ids.FirstOrDefault(i => !Single(i)) ?? ids[0];
-            }
-            return ids[0];
-        }
-
-        /// <summary>Get ready for the next thing the build needs: its tab, and the right thing in your hand.</summary>
-        void Follow(BuildNeed need)
-        {
-            if (need == null) return;
-            openTab = TabOf(need);
-            tileScroll = Vector2.zero;
-            if (openTab.frame)
-            {
-                bool wood = MaterialStock.Kg(MatKind.Timber) >= MaterialStock.Kg(MatKind.Steel) || !workshop && MaterialStock.Kg(MatKind.Steel) < 1f;
-                if (!workshop || !TubeSizes.IsWood(TubeSizes.All[tubeSize]) == wood) tubeSize = wood ? WoodSize : SteelSize;
-                SetDrawTool(DrawTool.Tube);
-                if (!workshop) { mirror = true; level = 0; }
-                if (view != DrawView.Top) DrawSetView(DrawView.Top);
-                return;
-            }
-            string id = BestFor(need);
-            if (id == null) return;   // nothing in the bin for it: the tab says where to get one
-            SetDrawTool(ToolFor(need.kind.Value), id);
-            if (view == DrawView.Side || view == DrawView.Top && need.kind != PartKind.Axle) DrawSetView(DrawView.Free);
-        }
-
-        /// <summary>Every frame the screen is up: follow the build until you pick something yourself; after that, only when what you hold runs out.</summary>
+        /// <summary>Every frame the screen is up: a new stand starts fresh; what you hold only changes when it runs out.</summary>
         void DrawerFollow()
         {
             if (bp == null) return;
-            if (drawerFor != onLift) { drawerFor = onLift; youChose = false; lastNext = null; openTab = null; railScroll = tileScroll = Vector2.zero; }
-            var next = BuildGuide.Next(bp);
-            string nid = next?.id ?? "ready";
+            if (drawerFor != onLift)
+            {
+                drawerFor = onLift; youChose = false; openCheck = null; checkChosen = false; search = ""; listScroll = Vector2.zero;
+                listTab = BuildChecks.Guess(bp);
+                // Beams in hand, of whatever you have more of.
+                bool wood = MaterialStock.Kg(MatKind.Timber) >= MaterialStock.Kg(MatKind.Steel);
+                tubeSize = wood ? WoodSize : SteelSize;
+                SetDrawTool(DrawTool.Tube);
+                mirror = true; level = 0;
+            }
             if (!HandStillGood())
             {
                 // Out of what the beams are made of: the other material, if there is some. Out of a part you picked: your hand
@@ -180,10 +82,8 @@ namespace Offroad.Garage
                     int other = TubeSizes.IsWood(TubeSizes.All[tubeSize]) ? SteelSize : WoodSize;
                     if (MaterialStock.Kg(TubeSizes.MatOf(TubeSizes.All[other])) >= 0.5f) tubeSize = other;
                 }
-                else if (youChose && dPart != null) { Notice.Show($"That was your last {PartCatalog.Get(dPart)?.name.ToLowerInvariant() ?? "one"}. Pick the next part from the drawer"); dPart = null; }
+                else if (dPart != null) { Notice.Show($"That was your last {PartCatalog.Get(dPart)?.name.ToLowerInvariant() ?? "one"}. Pick the next part from the list"); dPart = null; }
             }
-            if (nid != lastNext) { lastNext = nid; if (!youChose) Follow(next); }
-            openTab ??= TabOf(next) ?? AllTabs[0];
         }
 
         /// <summary>
@@ -199,27 +99,43 @@ namespace Offroad.Garage
             if (Enough(other)) tubeSize = other;
         }
 
-        /// <summary>Tests with no screen: do what pressing a tab ("tab:Seats") or tile ("part:id", "beam:1") does.</summary>
+        /// <summary>Tests with no screen: do what pressing a tab ("tab:Trailer"), a line ("check:wheels"), a tile ("part:id", "beam:1") or searching ("search:seat") does.</summary>
         public void PressWithoutScreen(string key)
         {
             if (key.StartsWith("tab:")) { ShowTab(key.Substring(4)); return; }
-            if (key.StartsWith("beam:")) { Choose(AllTabs.First(t => t.frame), null, int.Parse(key.Substring(5))); return; }
-            var s = PartCatalog.Get(key.Substring(5));
-            if (s != null && PartsBin.Count(s.id) > 0) Choose(TabOf(s.kind), s.id);
-        }
-
-        /// <summary>Pick a tile: beams of one size (frame) or a part from the bin. It stays in your hand.</summary>
-        public void Choose(DrawerTab tab, string part, int size = -1)
-        {
-            openTab = tab;
-            youChose = true;
-            if (tab.frame) { tubeSize = Mathf.Clamp(size, 0, TubeSizes.All.Length - 1); SetDrawTool(DrawTool.Tube); return; }
-            var s = PartCatalog.Get(part);
-            if (s != null) SetDrawTool(ToolFor(s.kind), part);
+            if (key.StartsWith("search:")) { search = key.Substring(7); return; }
+            if (key.StartsWith("check:")) { openCheck = key.Substring(6); checkChosen = true; return; }
+            if (key.StartsWith("beam:")) { ChooseBeam(int.Parse(key.Substring(5))); return; }
+            if (key.StartsWith("part:")) ChoosePart(key.Substring(5));
         }
 
         /// <summary>Show a tab without changing what's in your hand.</summary>
-        public void ShowTab(string name) { var t = AllTabs.FirstOrDefault(x => x.name == name); if (t != null) { openTab = t; tileScroll = Vector2.zero; } }
+        public void ShowTab(string name)
+        {
+            if (!System.Enum.TryParse(name, out BuildTab t)) return;
+            listTab = t; openCheck = null; checkChosen = false; listScroll = Vector2.zero;
+        }
+
+        /// <summary>Search the list (tests and the box both use it).</summary>
+        public void Search(string text) => search = text ?? "";
+
+        void ChooseBeam(int size)
+        {
+            youChose = true;
+            tubeSize = Mathf.Clamp(size, 0, TubeSizes.All.Length - 1);
+            SetDrawTool(DrawTool.Tube);
+        }
+
+        /// <summary>Pick a part: in your hand if you have one or can make one; otherwise it says what's missing.</summary>
+        void ChoosePart(string id)
+        {
+            var s = PartCatalog.Get(id);
+            if (s == null) return;
+            string lacks = PartSources.Lacks(id);
+            if (lacks != null) { Notice.Show(lacks); return; }
+            youChose = true;
+            SetDrawTool(ToolFor(s.kind), id);
+        }
 
         /// <summary>Tests: screen points to press with the left button, one a frame, through the real screen code.</summary>
         public static readonly Queue<Vector2> TestPresses = new Queue<Vector2>();
@@ -236,34 +152,185 @@ namespace Offroad.Garage
             Event.current = real;
         }
 
+        // ------------------------------------------------------------------ what the list holds
+
+        /// <summary>One thing the list draws: a heading, a checklist line, a note or a tile.</summary>
+        class Item
+        {
+            public enum Kind { Heading, Check, Tile, Note }
+            public Kind kind;
+            public Rect r;   // in the list's own space
+            public string key, name, line, note;
+            public Texture icon;
+            public BuildCheck check;
+            public bool open, picked, bad, good;
+            public System.Action press;
+        }
+
+        Item BeamTile(int size)
+        {
+            bool isWood = TubeSizes.IsWood(TubeSizes.All[size]);
+            float have = MaterialStock.Kg(isWood ? MatKind.Timber : MatKind.Steel);
+            return new Item
+            {
+                kind = Item.Kind.Tile, key = "beam:" + size, name = workshop ? TubeSizes.Names[size] : isWood ? "Wood beams" : "Steel tube",
+                line = have < 0.5f ? (isWood ? "No timber" : "No steel") : $"{have:0} kg in stock", bad = have < 0.5f, good = have >= 0.5f,
+                icon = PartIcons.Get(PartIds.Tube, TubeSizes.All[size]), picked = dTool == DrawTool.Tube && tubeSize == size,
+                press = () => { if (have < 0.5f) Notice.Show(PartSources.Source(isWood ? MatKind.Timber : MatKind.Steel)); else ChooseBeam(size); },
+            };
+        }
+
+        Item PartTile(string id)
+        {
+            var spec = PartCatalog.Get(id);
+            int have = PartsBin.Count(id);
+            var r = PartSources.RecipeFor(id);
+            bool lacks = PartSources.Lacks(id) != null;
+            string line = have > 0 ? $"Have {have}" : !lacks ? (r != null ? PartSources.Cost(r) : "") : r == null ? "Salvage one" : "Short: " + Workbench.Short(r);
+            return new Item
+            {
+                kind = Item.Kind.Tile, key = "part:" + id, name = spec.name, line = line, good = have > 0, bad = lacks,
+                icon = PartIcons.Get(id), picked = PartTool && dPart == id, press = () => ChoosePart(id),
+            };
+        }
+
+        List<string> offered;
+        float offeredAt = -1f;
+        /// <summary>The parts on offer (yours, then what can be made), worked out a few times a second.</summary>
+        List<string> Offered()
+        {
+            if (offered == null || Time.unscaledTime - offeredAt > 0.3f || Time.unscaledTime < offeredAt) { offeredAt = Time.unscaledTime; offered = PartSources.Offered(); }
+            return offered;
+        }
+
+        /// <summary>Parts on offer that pass `ok`: ones you have first, then ones you can make, then the rest.</summary>
+        IEnumerable<string> PartsWhere(System.Func<PartSpec, bool> ok) => Offered().Where(i => { var s = PartCatalog.Get(i); return s != null && ok(s); })
+            .OrderBy(i => PartsBin.Count(i) > 0 ? 0 : PartSources.Lacks(i) == null ? 1 : 2);
+
+        static string KindHeading(PartKind k) => k switch
+        {
+            PartKind.Axle => "Axles", PartKind.Wheel => "Wheels", PartKind.Springs => "Springs", PartKind.Seat => "Seats", PartKind.Engine => "Engines",
+            PartKind.Tank => "Fuel tanks", PartKind.Winch => "Winches", PartKind.Plate => "Beds", PartKind.Tool => "Anchor posts", PartKind.Hook => "Hitches",
+            _ => k.ToString(),
+        };
+
+        const float TileH = 116f, TileGap = 6f, RowH = 54f;
+
+        /// <summary>Lay the list out for this frame: what's in it and where, top to bottom, `w` wide.</summary>
+        List<Item> LayOut(float w)
+        {
+            var items = new List<Item>();
+            float y = 4f;
+            void Heading(string text, string note = null) { y += 6f; items.Add(new Item { kind = Item.Kind.Heading, r = new Rect(0f, y, w, 26f), name = text, note = note }); y += 30f; }
+            void Note(string text, bool bad = false) { items.Add(new Item { kind = Item.Kind.Note, r = new Rect(6f, y, w - 12f, 40f), name = text, bad = bad }); y += 44f; }
+            void Tiles(IEnumerable<Item> tiles, float inset = 0f)
+            {
+                int k = 0; float tw = (w - inset - TileGap * 2f) / 3f;
+                foreach (var t in tiles)
+                {
+                    t.r = new Rect(inset + (k % 3) * (tw + TileGap), y + (k / 3) * (TileH + TileGap), tw, TileH);
+                    items.Add(t); k++;
+                }
+                if (k > 0) y += ((k + 2) / 3) * (TileH + TileGap);
+            }
+
+            string q = search.Trim().ToLowerInvariant();
+            if (q.Length > 0)
+            {
+                Heading("Search");
+                var hits = new List<Item>();
+                foreach (int i in BeamSizes()) { var t = BeamTile(i); if (t.name.ToLowerInvariant().Contains(q) || "beam frame tube timber wood steel".Contains(q)) hits.Add(t); }
+                foreach (var id in Offered())
+                {
+                    var s = PartCatalog.Get(id);
+                    if (s != null && (s.name.ToLowerInvariant().Contains(q) || KindHeading(s.kind).ToLowerInvariant().Contains(q))) hits.Add(PartTile(id));
+                }
+                if (hits.Count == 0) Note($"Nothing called \"{search.Trim()}\"");
+                Tiles(hits);
+                return items;
+            }
+
+            if (listTab == BuildTab.All)
+            {
+                Heading("Frame");
+                Tiles(BeamSizes().Select(BeamTile));
+                foreach (var k in MountRules.Kinds)
+                {
+                    var ids = PartsWhere(s => s.kind == k).ToList();
+                    if (ids.Count == 0) continue;
+                    Heading(KindHeading(k));
+                    Tiles(ids.Select(PartTile));
+                }
+                return items;
+            }
+
+            var checks = BuildChecks.For(bp, listTab);
+            Heading("Needed to work", $"{checks.Count(c => c.done)} of {checks.Count}");
+            string open = checkChosen ? openCheck : checks.FirstOrDefault(c => !c.done)?.id;
+            foreach (var c in checks)
+            {
+                bool isOpen = c.id == open;
+                string cid = c.id;
+                items.Add(new Item
+                {
+                    kind = Item.Kind.Check, r = new Rect(0f, y, w, RowH), key = "check:" + c.id, check = c, open = isOpen,
+                    press = () => { bool was = (checkChosen ? openCheck : open) == cid; checkChosen = true; openCheck = was ? null : cid; },
+                });
+                y += RowH + 4f;
+                if (!isOpen) continue;
+                if (c.frame) Tiles(BeamSizes().Select(BeamTile), 10f);
+                else if (!c.id.StartsWith("attach "))
+                {
+                    var ids = PartsWhere(c.takes).ToList();
+                    if (ids.Count == 0) Note("None to hand, and none the stand can make. Salvage one from a wreck", true);
+                    Tiles(ids.Select(PartTile), 10f);
+                }
+                y += 4f;
+            }
+            if (checks.All(c => c.done)) Note($"It works as {(listTab == BuildTab.Vehicle ? "a vehicle" : listTab == BuildTab.Trailer ? "a trailer" : "a machine")}. Test drive it, or keep adding");
+            var extras = BuildChecks.Extras(listTab).SelectMany(k => PartsWhere(s => s.kind == k)).Distinct().ToList();
+            if (extras.Count > 0)
+            {
+                Heading("Extras");
+                Tiles(extras.Select(PartTile));
+            }
+            return items;
+        }
+
         // ------------------------------------------------------------------ drawing it
 
-        static Texture2D white => Texture2D.whiteTexture;
-        static void Box(Rect r, Color c, float radius = 6f) { if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, white, ScaleMode.StretchToFill, true, 0f, c, 0f, radius); }
-        static void Edge(Rect r, Color c, float w, float radius = 6f) { if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, white, ScaleMode.StretchToFill, true, 0f, c, w, radius); }
+        static void Box(Rect r, Color c, float radius = 6f) { if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, 0f, radius); }
+        static void Edge(Rect r, Color c, float w, float radius = 6f) { if (Event.current.type == EventType.Repaint) GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, w, radius); }
 
-        GUIStyle dGlyph, dTabName, dTitle, dLine, dTileName, dTileLine, dCount, dHand;
+        GUIStyle dTab, dTitle, dTitleR, dLine, dLineMid, dTileName, dTileLine, dHand, dSearch, dRowName, dRowNameR, dRowLine, dTick;
         void DrawerStyles()
         {
-            if (dGlyph != null) return;
+            if (dTab != null) return;
             GUIStyle L(int size, FontStyle f = FontStyle.Normal, TextAnchor a = TextAnchor.UpperLeft, bool wrap = false) =>
                 new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = f, alignment = a, wordWrap = wrap, clipping = TextClipping.Clip, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) };
-            dGlyph = L(19, FontStyle.Bold, TextAnchor.MiddleCenter);
-            dTabName = L(11, FontStyle.Bold, TextAnchor.MiddleCenter);
-            dTitle = L(22, FontStyle.Bold);
+            dTab = L(16, FontStyle.Bold, TextAnchor.MiddleCenter);
+            dTitle = L(19, FontStyle.Bold, TextAnchor.MiddleLeft);
+            dTitleR = L(14, FontStyle.Bold, TextAnchor.MiddleRight);
             dLine = L(13, FontStyle.Normal, TextAnchor.UpperLeft, true);
+            dLineMid = L(15, FontStyle.Normal, TextAnchor.MiddleLeft);
             dTileName = L(13, FontStyle.Bold, TextAnchor.UpperCenter, true);
-            dTileLine = L(11, FontStyle.Normal, TextAnchor.UpperCenter, true);
-            dCount = L(12, FontStyle.Bold, TextAnchor.MiddleCenter);
+            dTileLine = L(11, FontStyle.Bold, TextAnchor.UpperCenter, true);
             dHand = L(14, FontStyle.Bold);
+            dRowName = L(15, FontStyle.Bold, TextAnchor.UpperLeft);
+            dRowNameR = L(15, FontStyle.Bold, TextAnchor.UpperRight);
+            dRowLine = L(12, FontStyle.Normal, TextAnchor.UpperLeft, true);
+            dTick = L(15, FontStyle.Bold, TextAnchor.MiddleCenter);
+            dSearch = new GUIStyle(GUI.skin.textField) { fontSize = 16, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(12, 40, 4, 4) };
+            foreach (var st in new[] { dSearch.normal, dSearch.focused, dSearch.hover, dSearch.active }) { st.textColor = DInk2; st.background = Texture2D.whiteTexture; }
         }
         static void Say(Rect r, string s, GUIStyle st, Color c) { st.normal.textColor = c; GUI.Label(r, s, st); }
 
-        static readonly Color DPanel = new Color(0.055f, 0.065f, 0.075f, 0.93f), DRail = new Color(0.035f, 0.04f, 0.05f, 0.9f), DTile = new Color(0.13f, 0.145f, 0.16f, 1f),
-            DTileHot = new Color(0.18f, 0.2f, 0.22f, 1f), DInk = new Color(0.94f, 0.94f, 0.92f), DDim = new Color(0.62f, 0.66f, 0.7f), DGood = new Color(0.45f, 0.86f, 0.5f), DWarn = new Color(1f, 0.68f, 0.28f);
+        // The stand's colours: deep teal panels, a cream tag for what you're on, yellow for the stand itself.
+        static readonly Color DPanel = new Color(0.09f, 0.26f, 0.29f, 0.96f), DDeep = new Color(0.06f, 0.18f, 0.21f, 1f), DHot = new Color(0.12f, 0.33f, 0.36f, 1f),
+            DTag = Hex(0xF7EEDB), DInk = new Color(0.97f, 0.97f, 0.95f), DInk2 = Hex(0x1D2A2C), DDim = new Color(0.78f, 0.85f, 0.84f),
+            DGood = Hex(0x48C878), DWarn = Hex(0xF7BD27);
 
         /// <summary>A press on this rect, this event: picks on the press itself, so a click can never land on the wrong thing.</summary>
-        /// Rects and the mouse are both in screen points, worked out by hand, so nothing depends on how clipping moves the mouse.
         static bool PressOn(Rect r, Vector2 mp, bool reachable = true)
         {
             var e = Event.current;
@@ -293,149 +360,108 @@ namespace Offroad.Garage
         {
             DrawerStyles();
             DrawerPasses++;
-            DrawerFollow();
-            var needs = BuildGuide.Needs(bp);
-            var next = needs.FirstOrDefault(n => !n.done);
-
             var e = Event.current;
             Vector2 mp = e.mousePosition;
             Rect panelR = new Rect(8f, 8f, DBinW, Screen.height - 16f);
             Box(panelR, DPanel, 10f);
-            const float railW = 76f, tabH = 66f, tabGap = 6f;
-            Rect rail = new Rect(panelR.x + 6f, panelR.y + 6f, railW, panelR.height - 12f - 58f);
-            Box(rail, DRail, 8f);
+            Box(new Rect(panelR.xMax - 5f, panelR.y + 10f, 5f, panelR.height - 20f), DWarn, 2f);
+            float inner = DBinW - 25f, tx = panelR.x + 10f;
 
-            // The tab rail.
-            float railContent = AllTabs.Count * (tabH + tabGap);
-            bool inRail = rail.Contains(mp);
-            railScroll.y = Scroll(rail, railScroll.y, railContent + 4f, mp);
-            // Presses first, before anything is drawn or clipped: a press is just "which rect holds the mouse".
-            for (int i = 0; i < AllTabs.Count; i++)
-                if (PressOn(new Rect(rail.x + 4f, rail.y + 4f - railScroll.y + i * (tabH + tabGap), railW - 8f, tabH), mp, inRail)) { openTab = AllTabs[i]; tileScroll = Vector2.zero; }
-            GUI.BeginClip(rail);
-            float ty = 4f - railScroll.y;
-            foreach (var t in AllTabs)
+            // The tabs.
+            float tw = (inner - 3f * 4f) / 4f;
+            for (int i = 0; i < ListTabs.Length; i++)
             {
-                var st = StateOf(t, needs, next);
-                bool on = t == openTab;
-                Rect tr = new Rect(4f, ty, railW - 8f, tabH);
-                Rect trS = new Rect(rail.x + tr.x, rail.y + tr.y, tr.width, tr.height);
-                bool hot = inRail && trS.Contains(mp);
-                Box(tr, on ? new Color(t.colour.r, t.colour.g, t.colour.b, 0.3f) : hot ? DTileHot : DTile, 7f);
-                Box(new Rect(tr.x, tr.y + 8f, 4f, tr.height - 16f), new Color(t.colour.r, t.colour.g, t.colour.b, on ? 1f : 0.55f), 2f);
-                if (on) Edge(tr, t.colour, 2f, 7f);
-                float fade = st == TabState.Waiting && !on ? 0.5f : 1f;
-                var tabIcon = TabIcon(t);
-                if (tabIcon != null) { GUI.color = new Color(1f, 1f, 1f, fade); GUI.DrawTexture(new Rect(tr.center.x - 17f, tr.y + 4f, 34f, 34f), tabIcon, ScaleMode.ScaleToFit); GUI.color = Color.white; }
-                else Say(new Rect(tr.x, tr.y + 8f, tr.width, 28f), t.glyph, dGlyph, new Color(t.colour.r, t.colour.g, t.colour.b, fade));
-                Say(new Rect(tr.x, tr.y + 38f, tr.width, 18f), t.name.ToUpperInvariant(), dTabName, new Color(DInk.r, DInk.g, DInk.b, 0.85f * fade));
-                // A mark in the corner: done, next (pulsing), or waiting on something else.
-                Rect dot = new Rect(tr.xMax - 15f, tr.y + 5f, 10f, 10f);
-                if (st == TabState.Done) Box(dot, DGood, 5f);
-                else if (st == TabState.Next) Box(dot, new Color(DWarn.r, DWarn.g, DWarn.b, 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 5f)), 5f);
-                else if (st == TabState.Todo) Edge(dot, DWarn, 2f, 5f);
-                if (e.type == EventType.Repaint) drawerRects["tab:" + t.name] = trS;
-                ty += tabH + tabGap;
+                var t = ListTabs[i];
+                Rect r = new Rect(tx + i * (tw + 4f), panelR.y + 10f, tw, 40f);
+                bool on = t == listTab;
+                if (PressOn(r, mp)) { ShowTab(t.ToString()); search = ""; GUI.FocusControl(null); }
+                Box(r, on ? DTag : r.Contains(mp) ? DHot : DDeep, 5f);
+                bool works = t != BuildTab.All && BuildChecks.Works(bp, t);
+                Say(r, t.ToString() + (works ? " ✓" : ""), dTab, on ? DInk2 : DInk);
+                if (e.type == EventType.Repaint) drawerRects["tab:" + t] = r;
             }
-            GUI.EndClip();
-            ScrollBar(rail, railScroll.y, railContent + 4f);
 
-            // The tab's own page: its name, how it stands, then its tiles.
-            var tab = openTab;
-            float cx = rail.xMax + 10f, cw = panelR.xMax - cx - 8f;
-            Box(new Rect(cx, panelR.y + 8f, 40f, 4f), tab.colour, 2f);
-            Say(new Rect(cx, panelR.y + 16f, cw, 28f), tab.name, dTitle, DInk);
-            var tabNeeds = needs.Where(n => TabOf(n) == tab && !n.done).ToList();
-            string waits = Waits(tab, needs);
-            string status = waits != null ? waits
-                          : tabNeeds.Count > 0 ? "Needs: " + string.Join(", ", tabNeeds.Select(n => n.label.ToLowerInvariant()))
-                          : tab.frame ? (bp.parts.Any(p => p.IsTube) ? "Frame done. Add beams any time" : "Draw beams on the grid")
-                          : needs.Any(n => TabOf(n) == tab) ? "Done" : "Optional: add any time";
-            Say(new Rect(cx, panelR.y + 46f, cw, 36f), status, dLine, waits != null ? DWarn : tabNeeds.Count > 0 ? new Color(1f, 0.85f, 0.5f) : DDim);
+            // Search every part.
+            Rect sr = new Rect(tx, panelR.y + 56f, inner, 36f);
+            Rect clear = new Rect(sr.xMax - 34f, sr.y + 3f, 30f, 30f);
+            if (search.Length > 0 && PressOn(clear, mp)) { search = ""; GUI.FocusControl(null); }
+            GUI.SetNextControlName("PartSearch");
+            search = GUI.TextField(sr, search, 40, dSearch);
+            Typing = GUI.GetNameOfFocusedControl() == "PartSearch";
+            if (search.Length == 0 && !Typing) Say(new Rect(sr.x + 13f, sr.y, sr.width, sr.height), "Search every part", dLineMid, new Color(0.4f, 0.43f, 0.42f));
+            if (search.Length > 0) Say(clear, "×", dTab, DInk2);
+            if (Typing && e.type == EventType.KeyDown && (e.keyCode == KeyCode.Escape || e.keyCode == KeyCode.Return)) { GUI.FocusControl(null); e.Use(); }
+            if (e.type == EventType.MouseDown && !sr.Contains(mp) && Typing) GUI.FocusControl(null);
+            if (e.type == EventType.Repaint) drawerRects["search"] = sr;
 
-            Rect view = new Rect(cx - 2f, panelR.y + 86f, cw + 4f, rail.yMax - panelR.y - 86f);
+            // The list.
+            Rect view = new Rect(tx - 2f, panelR.y + 100f, inner + 4f, panelR.yMax - 112f - (panelR.y + 100f));
             bool inView = view.Contains(mp);
-            const float gap = 8f;
-            float tileW = (cw - gap - 10f) * 0.5f, tileH = 146f;
-            var tiles = new List<(string key, string name, string line, Texture icon, int count, bool picked, System.Action pick, bool bad)>();
-            if (tab.frame)
-            {
-                float steel = MaterialStock.Kg(MatKind.Steel), wood = MaterialStock.Kg(MatKind.Timber);
-                foreach (int i in BeamSizes())
-                {
-                    bool isWood = TubeSizes.IsWood(TubeSizes.All[i]);
-                    float have = isWood ? wood : steel;
-                    int size = i;
-                    tiles.Add(("beam:" + i, workshop ? TubeSizes.Names[i] : isWood ? "Timber beams" : "Steel beams",
-                        workshop ? $"{TubeSizes.KgPerMetre(TubeSizes.All[i]):0.0} kg/m, {TubeSizes.Jobs[i]}" : isWood ? $"{wood:0} kg in store. Mend it anywhere" : $"{steel:0} kg in store. Stronger, weld it",
-                        PartIcons.Get(PartIds.Tube, TubeSizes.All[i]), -1, dTool == DrawTool.Tube && tubeSize == i, () => Choose(tab, null, size), have < 0.5f));
-                }
-            }
-            else
-            {
-                foreach (var id in PartsOn(tab))
-                {
-                    var spec = PartCatalog.Get(id);
-                    string line = spec.axle != null ? (spec.axle.single ? "one wheel, " : "") + (spec.axle.steering ? "steers, " : "") + (spec.axle.driven ? "driven, " : "") + $"{spec.massKg:0} kg"
-                                : spec.engine != null ? $"{SpecHp(spec.engine):0} hp, {spec.massKg:0} kg"
-                                : spec.kind == PartKind.Tank ? $"{spec.tank.Litres:0} litres"
-                                : $"{spec.massKg:0} kg, {VehiclePart.Describe(PartsBin.Best(id))}";
-                    string pid = id;
-                    tiles.Add(("part:" + id, spec.name, line, PartIcons.Get(id), PartsBin.Count(id), PartTool && dPart == id, () => Choose(tab, pid), false));
-                }
-            }
-            int rows = (tiles.Count + 1) / 2;
-            float contentH = Mathf.Max(rows * (tileH + gap), 10f) + (tiles.Count == 0 ? 90f : 0f);
-            tileScroll.y = Scroll(view, tileScroll.y, contentH, mp);
-            Rect TileAt(int k) => new Rect(view.x + 2f + (k % 2) * (tileW + gap), view.y + (k / 2) * (tileH + gap) - tileScroll.y, tileW, tileH);
-            for (int k = 0; k < tiles.Count; k++) if (PressOn(TileAt(k), mp, inView)) tiles[k].pick();
+            var items = LayOut(view.width - 10f);
+            float contentH = items.Count == 0 ? 10f : items.Max(i => i.r.yMax) + 8f;
+            listScroll.y = Scroll(view, listScroll.y, contentH, mp);
+            Rect OnScreen(Rect r) => new Rect(view.x + 2f + r.x, view.y + r.y - listScroll.y, r.width, r.height);
+            // Presses first, before anything is drawn or clipped: a press is just "which rect holds the mouse".
+            foreach (var it in items) if (it.press != null && PressOn(OnScreen(it.r), mp, inView)) { it.press(); break; }
             GUI.BeginClip(view);
-            for (int k = 0; k < tiles.Count; k++)
+            foreach (var it in items)
             {
-                var t = tiles[k];
-                Rect r = new Rect(2f + (k % 2) * (tileW + gap), (k / 2) * (tileH + gap) - tileScroll.y, tileW, tileH);
-                Rect rS = new Rect(view.x + r.x, view.y + r.y, r.width, r.height);
+                Rect r = new Rect(2f + it.r.x, it.r.y - listScroll.y, it.r.width, it.r.height);
+                if (r.yMax < 0f || r.y > view.height) continue;
+                Rect rS = OnScreen(it.r);
                 bool hot = inView && rS.Contains(mp);
-                float a = waits != null || t.bad ? 0.5f : 1f;
-                Box(r, t.picked ? new Color(tab.colour.r * 0.35f, tab.colour.g * 0.35f, tab.colour.b * 0.35f, 1f) : hot ? DTileHot : DTile, 8f);
-                if (t.picked) Edge(r, tab.colour, 2.5f, 8f); else if (hot) Edge(r, new Color(1f, 1f, 1f, 0.25f), 1f, 8f);
-                if (t.icon != null) { GUI.color = new Color(1f, 1f, 1f, a); GUI.DrawTexture(new Rect(r.center.x - 32f, r.y + 8f, 64f, 64f), t.icon); GUI.color = Color.white; }
-                if (t.count >= 0)
+                if (e.type == EventType.Repaint && it.key != null) drawerRects[it.key] = rS;
+                switch (it.kind)
                 {
-                    Rect c = new Rect(r.xMax - 34f, r.y + 6f, 28f, 20f);
-                    Box(c, new Color(0f, 0f, 0f, 0.55f), 10f);
-                    Say(c, "x" + t.count, dCount, t.count > 0 ? DInk : DDim);
+                    case Item.Kind.Heading:
+                        Say(r, it.name, dTitle, DInk);
+                        if (it.note != null) Say(new Rect(r.x, r.y, r.width - 8f, r.height), it.note, dTitleR, DDim);
+                        break;
+                    case Item.Kind.Note:
+                        Box(r, DDeep, 6f);
+                        Say(new Rect(r.x + 10f, r.y + 5f, r.width - 20f, r.height - 8f), it.name, dLine, it.bad ? DWarn : DDim);
+                        break;
+                    case Item.Kind.Check:
+                    {
+                        var c = it.check;
+                        Box(r, hot ? DHot : DDeep, 6f);
+                        if (it.open && !c.done) Edge(r, DWarn, 2f, 6f);
+                        Rect tick = new Rect(r.x + 10f, r.y + 14f, 26f, 26f);
+                        if (c.done) { Box(tick, DGood, 13f); Say(tick, "✓", dTick, DInk2); }
+                        else Edge(tick, it.open ? DWarn : new Color(0.62f, 0.72f, 0.72f), 2f, 13f);
+                        Say(new Rect(r.x + 46f, r.y + 7f, r.width - 130f, 20f), c.label, dRowName, DInk);
+                        if (c.count != null) Say(new Rect(r.xMax - 88f, r.y + 7f, 78f, 20f), c.count, dRowNameR, c.done ? DGood : DWarn);
+                        bool sayHow = !c.done && it.open && c.how != null;
+                        Say(new Rect(r.x + 46f, r.y + 28f, r.width - 54f, 24f), sayHow ? c.how : c.what, dRowLine, sayHow ? DWarn : DDim);
+                        break;
+                    }
+                    case Item.Kind.Tile:
+                    {
+                        Box(r, it.picked ? DWarn : hot ? Color.white : DTag, 6f);
+                        if (hot && !it.picked) Edge(r, DWarn, 2f, 6f);
+                        if (it.icon != null) { GUI.color = new Color(1f, 1f, 1f, it.bad ? 0.45f : 1f); GUI.DrawTexture(new Rect(r.center.x - 27f, r.y + 4f, 54f, 50f), it.icon, ScaleMode.ScaleToFit); GUI.color = Color.white; }
+                        Say(new Rect(r.x + 4f, r.y + 56f, r.width - 8f, 30f), it.name, dTileName, DInk2);
+                        Say(new Rect(r.x + 4f, r.y + 86f, r.width - 8f, 30f), it.line, dTileLine,
+                            it.picked ? DInk2 : it.bad ? new Color(0.72f, 0.2f, 0.12f) : it.good ? new Color(0.12f, 0.48f, 0.27f) : new Color(0.36f, 0.39f, 0.38f));
+                        break;
+                    }
                 }
-                Say(new Rect(r.x + 6f, r.y + 74f, r.width - 12f, 34f), t.name, dTileName, new Color(DInk.r, DInk.g, DInk.b, a));
-                Say(new Rect(r.x + 6f, r.y + 110f, r.width - 12f, 34f), t.line, dTileLine, t.bad ? new Color(1f, 0.45f, 0.4f) : DDim);
-                if (e.type == EventType.Repaint) drawerRects[t.key] = rS;
-            }
-            if (tiles.Count == 0)
-            {
-                Rect m = new Rect(2f, -tileScroll.y, view.width - 20f, 84f);
-                Box(m, DTile, 8f);
-                var want = needs.FirstOrDefault(n => !n.done && n.kind.HasValue && tab.Holds(n.kind.Value));
-                var make = want != null ? PartSources.RecipeFor(PartSources.Makeshift(want, bp)) : null;
-                string say = make != null ? $"None in the bin. The workbench makes a rough one: {PartSources.Called(make.id)}. Or salvage a better one" : tab.empty ?? "None in the bin: salvage one";
-                Say(new Rect(m.x + 10f, m.y + 10f, m.width - 20f, m.height - 20f), say, dLine, DDim);
             }
             GUI.EndClip();
-            ScrollBar(view, tileScroll.y, contentH);
+            ScrollBar(view, listScroll.y, contentH);
 
             // What's in your hand, and the take-off and stretch tools, along the bottom.
-            Rect hand = new Rect(panelR.x + 6f, panelR.yMax - 104f, panelR.width - 12f, 40f);
-            Box(hand, DRail, 8f);
-            var handTab = dTool == DrawTool.Tube ? AllTabs.First(t => t.frame) : PartTool && dPart != null && PartCatalog.Get(dPart) != null ? TabOf(PartCatalog.Get(dPart).kind) : null;
-            Box(new Rect(hand.x + 8f, hand.y + 10f, 20f, 20f), handTab != null ? handTab.colour : DDim, 4f);
-            string holding = dTool == DrawTool.Tube ? (TubeSizes.IsWood(TubeSizes.All[tubeSize]) ? "Timber beams" : "Steel beams") + (workshop ? $" ({TubeSizes.Names[tubeSize]})" : "")
+            Rect hand = new Rect(tx, panelR.yMax - 104f, inner, 40f);
+            Box(hand, DDeep, 8f);
+            string holding = dTool == DrawTool.Tube ? (TubeSizes.IsWood(TubeSizes.All[tubeSize]) ? "Wood beams: drag dot to dot" : "Steel tube: drag dot to dot")
                            : dTool == DrawTool.Erase ? "Taking off: click a part or beam"
                            : dTool == DrawTool.Stretch ? "Stretching: drag a beam end"
-                           : dPart != null ? $"{PartCatalog.Get(dPart)?.name ?? dPart}  (x{PartsBin.Count(dPart)})" : "Nothing";
-            Say(new Rect(hand.x + 36f, hand.y + 11f, hand.width - 44f, 20f), "IN HAND   " + holding, dHand, DInk);
+                           : dPart != null ? (PartCatalog.Get(dPart)?.name ?? dPart) + (PartsBin.Count(dPart) > 0 ? $"  (have {PartsBin.Count(dPart)})" : "  (made as it goes on)") : "Nothing: pick from the list";
+            Say(new Rect(hand.x + 12f, hand.y + 11f, hand.width - 20f, 20f), "IN HAND   " + holding, dHand, DInk);
 
-            float bw = workshop ? (panelR.width - 18f) * 0.5f : panelR.width - 12f;
-            if (GUI.Button(new Rect(panelR.x + 6f, Screen.height - 60f, bw, 40f), new GUIContent("Take off", "Click a part or beam to take it off (right-click does it any time)"), dTool == DrawTool.Erase ? chosen : button)) { youChose = true; SetDrawTool(DrawTool.Erase); }
-            if (workshop && GUI.Button(new Rect(panelR.x + 12f + bw, Screen.height - 60f, bw, 40f), new GUIContent("R  Stretch", "Drag a beam end to make it longer or shorter, or move a joint (Shift+drag does it too)"), dTool == DrawTool.Stretch ? chosen : button)) { youChose = true; SetDrawTool(DrawTool.Stretch); }
+            float bw = workshop ? (inner - 4f) * 0.5f : inner;
+            if (GUI.Button(new Rect(tx, Screen.height - 60f, bw, 40f), new GUIContent("Take off", "Click a part or beam to take it off (right-click does it any time)"), dTool == DrawTool.Erase ? chosen : button)) { youChose = true; SetDrawTool(DrawTool.Erase); }
+            if (workshop && GUI.Button(new Rect(tx + 4f + bw, Screen.height - 60f, bw, 40f), new GUIContent("R  Stretch", "Drag a beam end to make it longer or shorter, or move a joint (Shift+drag does it too)"), dTool == DrawTool.Stretch ? chosen : button)) { youChose = true; SetDrawTool(DrawTool.Stretch); }
         }
     }
 }

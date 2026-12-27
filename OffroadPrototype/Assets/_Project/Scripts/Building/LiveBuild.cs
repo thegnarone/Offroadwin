@@ -197,6 +197,8 @@ namespace Offroad.Building
                 press = () => WeldRods.BuyPack(),
             });
             Fixtures();
+            StandFixture.Make(transform);
+            StandFixture.AddSpot();
         }
 
         /// <summary>

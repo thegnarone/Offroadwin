@@ -108,7 +108,7 @@ namespace Offroad.Garage
         /// <summary>Ctrl+Z / Ctrl+Y (and Ctrl+Shift+Z) in the garage.</summary>
         bool UndoKeys(Event e)
         {
-            if (e.type != EventType.KeyDown || !(e.control || e.command)) return false;
+            if (e.type != EventType.KeyDown || Typing || !(e.control || e.command)) return false;
             if (e.keyCode == KeyCode.Z && !e.shift) { Undo(); e.Use(); return true; }
             if (e.keyCode == KeyCode.Y || (e.keyCode == KeyCode.Z && e.shift)) { Redo(); e.Use(); return true; }
             return false;

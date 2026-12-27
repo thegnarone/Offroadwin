@@ -37,6 +37,19 @@ namespace Offroad.Garage
             var sw = VehicleSwitcher.Instance;
             if (stand == null || sw == null) { Debug.LogError("[BuildShot] no stand"); Application.Quit(); yield break; }
             if (sw.Current != null) sw.GetOut();
+            // The stand as you walk up to it: always there, even empty.
+            var fix = Object.FindFirstObjectByType<Offroad.Building.StandFixture>();
+            var walker = Object.FindFirstObjectByType<Offroad.Player.OnFootPlayer>();
+            if (fix != null && walker != null)
+            {
+                yield return new WaitForSeconds(0.5f);
+                Vector3 eye = fix.transform.TransformPoint(new Vector3(3.2f, 0f, 6.5f));
+                Vector3 to = fix.transform.position - eye;
+                walker.Teleport(eye, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg);
+                yield return new WaitForSeconds(1.5f);
+                Debug.Log($"[BuildShot] stand at {fix.transform.position}, {fix.transform.childCount} pieces, player at {walker.transform.position}, sign {Offroad.Building.StandFixture.SignAt}");
+                yield return Shot("build_0_stand_on_foot");
+            }
             GarageBuilder.EnsureExists();
             gb = GarageBuilder.Instance;
             gb.OpenOn(null, stand);
@@ -49,37 +62,43 @@ namespace Offroad.Garage
             for (float t = 0f; t < 1.3f; t += Time.deltaTime) { gb.ShotStretch(new Vector3(0.5f, y, 1.25f), new Vector3(0.5f, y, 1.75f)); yield return null; }
             yield return Shot("build_3b_stretch");
             gb.SetDrawTool(GarageBuilder.DrawTool.Tube);
+            yield return Pose(new Vector3(2.5f, 0f, 3f), null, "build_3c_frame_checklist");
 
-            // The parts drawer, pressed through the real screen: a tab, then a tile.
-            yield return PressKey("tab:Power");
-            Debug.Log($"[BuildShot] pressed Power: tab {gb.OpenTabName} " + (gb.OpenTabName == "Power" ? "OK" : "WRONG"));
-            yield return PressKey("part:" + PartIds.MicroEngine);
-            Debug.Log($"[BuildShot] pressed the engine tile: in hand {gb.PartInHand} " + (gb.PartInHand == PartIds.MicroEngine ? "OK" : "WRONG"));
-            yield return Shot("build_3c_drawer_power");
-            yield return PressKey("tab:Axles");
-            yield return Shot("build_3d_drawer_axles");
+            // The parts list, pressed through the real screen: tabs, search, then a tile.
+            yield return PressKey("tab:Trailer");
+            Debug.Log($"[BuildShot] pressed Trailer: tab {gb.OpenTabName} " + (gb.OpenTabName == "Trailer" ? "OK" : "WRONG"));
+            yield return Shot("build_3d_trailer_tab");
+            yield return PressKey("tab:All");
+            yield return Shot("build_3e_all_tab");
+            gb.Search("fork");
+            yield return Shot("build_3f_search");
+            yield return PressKey("part:" + PartIds.Fork);
+            Debug.Log($"[BuildShot] pressed the fork tile: in hand {gb.PartInHand} " + (gb.PartInHand == PartIds.Fork ? "OK" : "WRONG"));
+            gb.Search("");
+            yield return PressKey("tab:Vehicle");
 
-            gb.SetDrawTool(GarageBuilder.DrawTool.Axle, PartIds.MicroFrontAxle);
-            gb.SetView(GarageBuilder.DrawView.Free);
-            yield return Pose(new Vector3(0f, y, 0.85f), null, "build_4_axle");
-            gb.AddPart(PartIds.MicroFrontAxle, new Vector3(0f, 0f, 0.85f));
-            gb.AddPart(PartIds.MicroRearAxle, new Vector3(0f, 0f, -0.85f));
+            // A trike from the suggestions.
+            yield return Pose(new Vector3(-1.2f, y, 0f), null, "build_4_fork_suggested");
+            if (gb.Suggested.HasValue) gb.AddPart(PartIds.Fork, gb.Suggested.Value);
+            gb.SetDrawTool(GarageBuilder.DrawTool.Axle, PartIds.MicroRearAxle);
+            if (gb.Suggested.HasValue) gb.AddPart(PartIds.MicroRearAxle, gb.Suggested.Value);
             gb.SetDrawTool(GarageBuilder.DrawTool.Wheel, PartIds.MicroWheel);
-            float half = PartCatalog.Get(PartIds.MicroFrontAxle).axle.track * 0.5f;
-            yield return Pose(new Vector3(-half, 0.3f, 0.85f), null, "build_5_wheels");
-            gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, 0.85f));
-            gb.AddPart(PartIds.MicroWheel, new Vector3(half, 0f, -0.85f));
-            gb.AddPart(PartIds.BucketSeat, new Vector3(0f, y + 0.021f, -0.25f));
+            yield return Pose(new Vector3(-1.2f, y, 0f), null, "build_5_wheels");
+            for (int n = 0; n < 4 && gb.Suggested.HasValue; n++) gb.AddPart(PartIds.MicroWheel, gb.Suggested.Value);
+            gb.SetDrawTool(GarageBuilder.DrawTool.Seat, PartIds.BucketSeat);
+            if (gb.Suggested.HasValue) gb.AddPart(PartIds.BucketSeat, gb.Suggested.Value);
             gb.SetDrawTool(GarageBuilder.DrawTool.Engine, PartIds.MicroEngine);
-            yield return Pose(new Vector3(0f, y, -1.25f), null, "build_6_engine");
-            gb.AddPart(PartIds.MicroEngine, new Vector3(0f, y + 0.021f, -1.25f));
+            yield return Pose(new Vector3(-1.2f, y, 0f), null, "build_6_engine_suggested");
+            if (gb.Suggested.HasValue) gb.AddPart(PartIds.MicroEngine, gb.Suggested.Value);
 
+            // Going up: pull a joint's arrow.
             gb.SetDrawTool(GarageBuilder.DrawTool.Tube);
-            gb.SetView(GarageBuilder.DrawView.Side);
-            yield return Pose(new Vector3(0.5f, 1.5f, -0.75f), new Vector3(0.5f, y, -0.5f), "build_7_hoop_side");
-            gb.DrawTube(new Vector3(0.5f, y, -0.5f), new Vector3(0.5f, 1.5f, -0.75f));
-            gb.DrawTube(new Vector3(-0.5f, 1.5f, -0.75f), new Vector3(0.5f, 1.5f, -0.75f));
-            gb.SetView(GarageBuilder.DrawView.Free);
+            var foot = new Vector3(0.5f, y, -0.25f);
+            yield return Pose(foot + Vector3.up * 0.4f, null, "build_7_up_arrow");
+            for (float t = 0f; t < 1.3f; t += Time.deltaTime) { gb.ShotUp(foot, foot + new Vector3(0f, 0.9f, 0f)); yield return null; }
+            yield return Shot("build_7b_going_up");
+            gb.DrawTube(foot, foot + Vector3.up * 0.75f);
+            gb.DrawTube(new Vector3(-0.5f, y + 0.75f, -0.25f), new Vector3(0.5f, y + 0.75f, -0.25f));
             yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8_done");
             gb.StressView = true;
             yield return Pose(new Vector3(2f, 0f, 3f), null, "build_8b_stress");

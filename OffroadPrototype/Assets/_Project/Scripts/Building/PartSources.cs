@@ -68,6 +68,58 @@ namespace Offroad.Building
             return ("aeiou".IndexOf(n[0]) >= 0 ? "an " : "a ") + n;
         }
 
+        /// <summary>Parts the build stand can make on the spot from materials (the workbench's recipes for parts that go on a build).</summary>
+        public static System.Collections.Generic.IEnumerable<string> Makeable =>
+            Workbench.AllRecipes.Where(r => { var s = PartCatalog.Get(r.id); return s != null && MountRules.For(s.kind) != null; }).Select(r => r.id).Distinct();
+
+        /// <summary>Every part the stand offers: what you have, then what it can make.</summary>
+        public static System.Collections.Generic.List<string> Offered()
+        {
+            var ids = PartsBin.Ids().Where(i => { var s = PartCatalog.Get(i); return s != null && MountRules.For(s.kind) != null; }).ToList();
+            foreach (var m in Makeable) if (!ids.Contains(m)) ids.Add(m);
+            return ids;
+        }
+
+        /// <summary>Its cost in one line: "8 kg steel + 2 kg copper".</summary>
+        public static string Cost(Recipe r) => string.Join(" + ", r.cost.Select(c => $"{c.kg:0} kg {MaterialStock.Name(c.mat).ToLowerInvariant()}"));
+
+        /// <summary>Why you can't have one now, and where to get what's missing; null if you can.</summary>
+        public static string Lacks(string id)
+        {
+            if (PartsBin.Count(id) > 0) return null;
+            var r = RecipeFor(id);
+            if (r == null) return $"None left. Salvage {Called(id)} from a wreck";
+            string s = Workbench.Short(r);
+            if (s == null) return null;
+            var first = r.cost.FirstOrDefault(c => MaterialStock.Kg(c.mat) + 0.01f < c.kg).mat;
+            return $"Short of {s}. " + Source(first);
+        }
+
+        /// <summary>Where a material comes from.</summary>
+        public static string Source(MatKind m) => m switch
+        {
+            MatKind.Timber => "Timber: saw logs at the saw bench, or old planks",
+            MatKind.Logs => "Logs: fell a tree with the axe",
+            MatKind.Steel => "Steel: grind metal scrap",
+            MatKind.Rubber => "Rubber: grind old tyres",
+            MatKind.Copper => "Copper: grind motors and wire",
+            MatKind.Aluminium => "Aluminium: grind engine parts",
+            _ => "Grind scrap for it",
+        };
+
+        /// <summary>None in the bin: make one now from materials, straight onto the build. False (and nothing spent) if it can't be made.</summary>
+        public static bool MakeOnTheSpot(string id)
+        {
+            if (PartsBin.Count(id) > 0) return true;
+            var r = RecipeFor(id);
+            if (r == null || Workbench.Short(r) != null) return false;
+            if (!Workbench.Free) foreach (var (m, kg) in r.cost) MaterialStock.Take(m, kg);
+            int n = id == PartIds.WheelWood ? 2 : 1;
+            for (int i = 0; i < n; i++) PartsBin.Put(id, 1f);
+            Debug.Log($"[Build] made {id} on the spot: {Cost(r)}");
+            return true;
+        }
+
         /// <summary>The bench recipe that makes this part, if any.</summary>
         public static Recipe RecipeFor(string partId) => partId == null ? null : Workbench.AllRecipes.FirstOrDefault(r => r.id == partId);
 

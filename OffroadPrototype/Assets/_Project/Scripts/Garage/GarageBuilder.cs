@@ -103,7 +103,7 @@ namespace Offroad.Garage
                 if (InBay(sw.Current)) OpenOn(sw.Current, sw.Current);
                 return;
             }
-            if (input.BuildPressed) Close(test: false);
+            if (input.BuildPressed && !Typing) Close(test: false);
             if (!open) return;
             PadUpdate(input);
             // Holding a mouse button on a part turns its nuts (left: off, right: on). Letting go keeps the progress.
@@ -135,6 +135,16 @@ namespace Offroad.Garage
             if (target == null) { var st = Stands(); if (st.Count > 0) target = st[0]; }
             if (target == null) { Notice.Show(guest ? "Nothing to draw on: the build stand isn't here" : "Nothing to work on: drive something into the lift bay"); return; }
             OpenOn(null, target);
+        }
+
+        /// <summary>E at the stand's sign: build on the stand (not whatever is in the lift bay).</summary>
+        public void OpenStand()
+        {
+            if (open) return;
+            if (!Offroad.Tools.Hotbar.Has(Offroad.Tools.Tool.Wrench)) { Notice.Show("You need a wrench to build anything. Try the toolbox on the bench"); return; }
+            var st = Stands();
+            if (st.Count == 0) { Notice.Show("The build stand isn't ready yet"); return; }
+            OpenOn(null, st[0]);
         }
 
         /// <summary>On foot, your person steps out of the way (and stands still) while the build screen is up.</summary>
@@ -196,7 +206,7 @@ namespace Offroad.Garage
             else if (v != myTruck && myTruck != null && InBay(myTruck)) Place(myTruck, WaitSpot, 180f, kinematic: false);
             onLift = v;
             Place(v, new Vector3(SandboxTown.LiftX, 0f, SandboxTown.LiftZ), 0f, kinematic: true, lift: LiftHeight);
-            if (IsDrawn(v)) { DrawCleanup(); bool empty = !LoadBlueprint(v).parts.Exists(p => p.IsTube); DrawSetView(empty ? DrawView.Top : DrawView.Free); yaw = tYaw; pitch = tPitch; dist = tDist; }
+            if (IsDrawn(v)) { DrawCleanup(); bool empty = !LoadBlueprint(v).parts.Exists(p => p.IsTube); DrawSetView(DrawView.Free); yaw = tYaw; pitch = tPitch; dist = tDist; }
             bp = LoadBlueprint(v);
             slots = BuildSlots.For(bp);
             if (undoFor != v) { undoFor = v; undoBp = bp.Copy(); undoBin = PartsBin.Snapshot(); ForgetSteps(); }
@@ -248,6 +258,7 @@ namespace Offroad.Garage
 
         bool Close(bool test)
         {
+            Typing = false; GUI.FocusControl(null);
             bool machine = DrawMode && Offroad.Building.BuildGuide.Purpose(bp) == Offroad.Building.BuildPurpose.Machine;
             if (test && machine && Offroad.Building.BuildGuide.Next(bp) != null)
             {
